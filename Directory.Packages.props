@@ -7,7 +7,18 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- A version listed below also applies when the package arrives transitively (security pins). -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
+  <ItemGroup Label="Security pins">
+    <!--
+      MIT. Transitive only: JwtBearer → Microsoft.IdentityModel.* → Microsoft.Bcl.Cryptography 10.0.2,
+      which has GHSA-jhxf-6qff-p2jg (CVE-2026-128145, fixed in 10.0.16). Remove this pin when
+      Microsoft.IdentityModel.Tokens depends on 10.0.16 or later (check: dotnet nuget why
+      src/MiniErp.Platform/MiniErp.Platform.csproj Microsoft.Bcl.Cryptography).
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
   <ItemGroup Label="Data">
     <!-- Apache-2.0 -->
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
