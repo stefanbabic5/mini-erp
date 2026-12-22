@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Each significant decision gets a short record: the context, the decision, the alternatives that were rejected and why, and the consequences. Records are never rewritten after they are accepted. A changed decision gets a new record that supersedes the old one.
+Each significant decision gets a short record: the context, the decision, the alternatives that were rejected and why, and the consequences. The decision in a record is never rewritten after it is accepted; a changed decision gets a new record that supersedes the old one. Editorial changes that leave the decision as it is (wording, typos, links) are allowed and are named in the pull request.
 
 **Status values:** `Proposed` → `Accepted` → (`Superseded by ADR-XXXX` | `Deprecated`)
 

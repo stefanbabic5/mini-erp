@@ -42,18 +42,18 @@ BR-01 to BR-16.
 |---|---|---|---|
 | `README.md` | what the project is, what is built in, how to run it, what works today, test counts, roadmap | a visitor with five minutes | a feature lands, a count changes, a phase's status changes. Only claims with proof (mini-erp-claims-and-evidence) |
 | `docs/specification.md` | the intended behaviour of all four phases (its sections: §4 below) | someone who needs the intended behaviour | behaviour, a rule, a permission, an entity, a phase's scope or status changes |
-| `docs/adr/NNNN-*.md` | one significant decision each, with rejected alternatives | someone asking "why this way" | a new decision is taken; never to change an accepted one |
+| `docs/adr/NNNN-*.md` | one significant decision each, with rejected alternatives | someone asking "why this way" | a new decision is taken; an accepted one only for editorial fixes |
 | `docs/adr/README.md` | the ADR index, status values and template | | an ADR is added or changes status |
 | `CLAUDE.md` | working agreements, architecture in one screen, endpoint conventions, layout, commands, URLs | an AI session or a new contributor | a rule, a convention, the layout, a command or a URL changes |
-| `.claude/skills/*/SKILL.md` | runbooks that add the how, the checklists and the traps | a smaller model or a mid-level developer | a fact a skill states stops being true (each skill ends with re-verification commands) |
+| `.claude/skills/*/SKILL.md` | runbooks that add the how, the checklists and the traps | a contributor or an AI coding session | a fact a skill states stops being true (each skill ends with re-verification commands) |
 | `Directory.Packages.props`, `compose.yaml`, `CLAUDE.md` "Repository layout" | the licence of every package and image (in a comment) and of every local tool (in parentheses on the `dotnet-tools.json` line) | | a package, image or tool is added or bumped |
-| PR descriptions | what changed, new packages and licences, test evidence | Stefan at review; later, the history | every PR (shape in mini-erp-change-control §4) |
+| PR descriptions | what changed, new packages and licences, test evidence | the maintainer at review; later, the history | every PR (shape in mini-erp-change-control §4) |
 | Code comments and XML doc comments | why, not what; the rule or ADR a type implements | the reader of the file | the code they describe changes |
 
 **When two disagree** (guidance of this skill; `CLAUDE.md` does not rank the
 documents): the code and its tests show what *is*; the specification says what is
 *intended*; an accepted ADR says what was *decided*. A disagreement is a defect in one
-of them. Do not pick silently: tell Stefan which two disagree and propose which to
+of them. Do not pick silently: tell the maintainer which two disagree and propose which to
 change. A skill never overrides `CLAUDE.md`, the specification or an ADR.
 
 ## 2. When code changes, which documents change
@@ -67,7 +67,7 @@ change. A skill never overrides `CLAUDE.md`, the specification or an ADR.
 | New module, project or top-level file | `CLAUDE.md` "Repository layout"; `README.md` architecture diagram if the picture changes |
 | New command, port or URL | `CLAUDE.md` "Commands" and its URL table; `README.md` quick start if a visitor needs it |
 | Test count changes | `README.md` "Tests" (both the total and the per-project table), after a run that shows it |
-| A phase finishes | specification §8 (dated "Done" note, as phase 1 has); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: Stefan's go-ahead first; mini-erp-claims-and-evidence §1) |
+| A phase finishes | specification §8 (dated "Done" note, as phase 1 has); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: the maintainer's go-ahead first; mini-erp-claims-and-evidence §1) |
 | A decision changes | a new ADR; old ADR's status line; `docs/adr/README.md` index; every document that described the old decision |
 | A question is settled | specification §11 (a row; the decision date is in the column header), removed from §12 |
 | A skill is added, renamed or removed | `CLAUDE.md` "Skill library" (the inventory and the planned list) |
@@ -95,13 +95,15 @@ This section is about writing it.
 1. Take the next number: `ls docs/adr/` (0010 is the latest on 2026-11-15). File name:
    `NNNN-short-kebab-title.md`.
 2. Write it with status `Proposed` and today's date. Present the options and a
-   recommendation to Stefan; he decides.
-3. On his agreement, change the status to `Accepted` and add the row to the index in
+   recommendation to the maintainer, who decides.
+3. On the maintainer's agreement, change the status to `Accepted` and add the row to the index in
    `docs/adr/README.md`.
-4. **An `Accepted` ADR is never rewritten**, not even to fix its prose (no accepted
-   ADR's text has been edited in this repository's history). To change a decision,
+4. **The decision of an `Accepted` ADR is never rewritten.** To change a decision,
    write a new ADR whose Context explains what changed, and edit only the old ADR's
-   status line to `Superseded by ADR-XXXX` (and the index).
+   status line to `Superseded by ADR-XXXX` (and the index). Editorial changes that
+   leave the decision as it is (wording, typos, links) are allowed; name them in the
+   PR. The first ones, on 2026-12-22, reworded sentences in the Context and
+   Consequences of ADR-0002, 0006 and 0007.
 
 Skeleton, in the form the existing ADRs actually use (the template in
 `docs/adr/README.md` is the minimum):
@@ -182,7 +184,7 @@ Language and tone:
 - Refer to rules and decisions by id: `BR-13`, `ADR-0003`. In test names the id has no
   dash (`BR13_`).
 - Explain a term the first time it appears in a document; give the Business Central
-  equivalent where it helps a reader from that world.
+  equivalent where the concept has one (the domain is modelled on it).
 
 Formatting:
 
@@ -204,7 +206,7 @@ Code comments:
 - Inline comments explain **why**: the reason for an order of operations, a trap, a
   deliberate omission. See the comment above the raw SQL in `NumberSeriesService.cs`
   and above `SaveChangesAsync` in `ItemEndpoints.UpdateAsync`.
-- No commented-out code, no TODO left without Stefan knowing about it (there are none
+- No commented-out code, no TODO left without the maintainer knowing about it (there are none
   in the repository on 2026-11-15).
 
 Commit messages and PR titles: an imperative English subject line, no trailing
@@ -215,9 +217,8 @@ tags (working agreement 5).
 
 Describe the project by what it is: a personal project that rebuilds how an ERP such
 as Business Central posts documents, to get the hard parts of backend development
-right. Do not frame it, or any part of it, as something built to be shown to someone.
-(Two accepted ADRs, 0002 and 0007, and ADR-0006's context still carry older wording;
-accepted ADRs are not rewritten.)
+right. Write as in any professional codebase: about the system and its decisions,
+not about the people who work on it or how they work.
 
 ## 7. Known disagreements between documents and code
 
@@ -243,7 +244,7 @@ migrations exception. That is a code comment; change it with the next code chang
 those projects.
 
 When you find a new disagreement, add a row here (document says / reality) and tell
-Stefan; do not fix a behaviour statement silently.
+the maintainer; do not fix a behaviour statement silently.
 
 Code weaknesses that no document contradicts (block and unblock without a version
 check, and so on) are listed in mini-erp-architecture-contract §7, not here.

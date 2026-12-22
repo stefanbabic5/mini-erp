@@ -31,12 +31,10 @@ Terms, defined once:
 
 - **Integration test**: the real API hosted in memory (`WebApplicationFactory`), talking
   to a real PostgreSQL that Testcontainers starts in Docker.
-- **Fixture**: an object the test framework creates once and hands to test classes
-  (AL: the shared initialisation of a test codeunit).
+- **Fixture**: an object the test framework creates once and hands to test classes.
 - **DI scope**: one set of per-request services (a DbContext, the tenant context). The
   API creates one per HTTP request.
-- **`[Fact]`**: one test (AL: a `[Test]` procedure; Shouldly plays the role of Library
-  Assert). **`[Theory]`**: one test method run once per data row
+- **`[Fact]`**: one test. **`[Theory]`**: one test method run once per data row
   (`[InlineData]` or `[MemberData]`); each row counts as a test in the run total.
 - **Cross-tenant test**: a test where tenant B tries to reach tenant A's data (BR-13).
 - **Planted-bug check**: breaking the code on purpose to see the tests fail
@@ -148,7 +146,7 @@ from specification §5 and §6 and are what a sales order feature must add:
 | a blocked item cannot be added; a blocked customer gets no new order or release | BR-11 |
 | a release that lacks stock on any line reserves nothing and names the short lines | specification §5 |
 | the parallel release test and the ledger reconciliation | BR-02, §5 below |
-| another tenant's ids in the route, **and in the request body** (`customerId`, `itemId`, `warehouseId`) | BR-13; the status code for a body id is an open question (mini-erp-architecture-contract §6): ask Stefan, then test it |
+| another tenant's ids in the route, **and in the request body** (`customerId`, `itemId`, `warehouseId`) | BR-13; the status code for a body id is an open question (mini-erp-architecture-contract §6): ask the maintainer, then test it |
 
 ### Templates for the validation theory and the stale ETag
 
@@ -240,7 +238,7 @@ first.ShouldBe("CUST-00001");
 
 Only Platform's internals are visible to the test project (`InternalsVisibleTo` in
 `MiniErp.Platform.csproj`). A module's internal types are not; do not add
-`InternalsVisibleTo` to a module without asking Stefan.
+`InternalsVisibleTo` to a module without asking the maintainer.
 
 ## 5. The standard for a concurrency proof
 

@@ -31,9 +31,7 @@ Terms, defined once:
   dashboard). The API is **not** in it; the API runs on the host with `dotnet run`.
 - **Testcontainers**: a library that starts a throwaway PostgreSQL container for the
   test run. Tests do not use the compose stack.
-- **Migration**: a generated C# class that changes the database schema. Business Central
-  comparison: the schema sync that happens when an extension is published, written as
-  code.
+- **Migration**: a generated C# class that changes the database schema.
 - **Scalar**: the web UI that shows the API's OpenAPI document and can send requests.
 
 ## 1. Prerequisites
@@ -189,7 +187,7 @@ those three commands.
 |---|---|---|
 | `dotnet test` fails at once in every integration test, with a Docker/Testcontainers connection error | Docker is not running, or is switched to Windows containers | Start Docker Desktop; switch to Linux containers; rerun |
 | `dotnet ef migrations list` prints "An error occurred using the connection to database 'mini_erp_design_time'" | The design-time factory uses a connection string that is never meant to connect (`DesignTimeDbContextOptions`) | Harmless. The migration names are still listed; only the applied/pending status is missing |
-| `dotnet restore` or `dotnet build` fails with `error NU1901`-`NU1904: Warning As Error: Package '<name>' <version> has a known ... severity vulnerability`, locally or in CI, with no change in the repository | NuGet Audit found a known vulnerability in a package (direct or transitive) on restore; a newly published advisory can turn a green build red overnight. `NU1900` means the vulnerability data could not be downloaded | Find the path with `dotnet nuget why <project> <package>`; upgrade the package closest to the direct reference (a change through mini-erp-change-control). Do not suppress it without Stefan's agreement |
+| `dotnet restore` or `dotnet build` fails with `error NU1901`-`NU1904: Warning As Error: Package '<name>' <version> has a known ... severity vulnerability`, locally or in CI, with no change in the repository | NuGet Audit found a known vulnerability in a package (direct or transitive) on restore; a newly published advisory can turn a green build red overnight. `NU1900` means the vulnerability data could not be downloaded | Find the path with `dotnet nuget why <project> <package>`; upgrade the package closest to the direct reference (a change through mini-erp-change-control). Do not suppress it without the maintainer's agreement |
 | `grep -r` finds matches in `.dll` files | `bin/` and `obj/` are inside `src/` and `tests/` | Use `git grep -n "<text>" -- src tests` |
 | A warning fails the build | `TreatWarningsAsErrors` is on for every project (`Directory.Build.props`) | Fix the warning; do not suppress it |
 | The API exits at start with "Connection string 'MiniErp' is missing" (reproduced with `ASPNETCORE_ENVIRONMENT=Production` and `--no-launch-profile`) | It was started outside the Development environment, where `appsettings.Development.json` is not read | Use `dotnet run --project src/MiniErp.Api`; see mini-erp-config-and-flags |
@@ -202,9 +200,9 @@ Tests and the compose stack are independent: tests start their own PostgreSQL
 (`postgres:18.7-alpine`, the same image as `compose.yaml`) and sign their own tokens, so
 they pass with the compose stack stopped, and they never touch the `mini_erp` database.
 
-## 8. Operations that need Stefan's go-ahead
+## 8. Operations that need the maintainer's go-ahead
 
-- `docker compose down -v` when the local database holds data he may want.
+- `docker compose down -v` when the local database holds data the maintainer may want.
 - Anything that changes `compose.yaml`, the realm file, an image version or
   `global.json`: that is a change, see mini-erp-change-control.
 

@@ -3,7 +3,7 @@
 **Status:** Accepted · **Date:** 2026-11-14
 
 ## Context
-The API needs authenticated users with a tenant and roles. Real systems delegate login to an identity provider over OpenID Connect (OIDC) and only validate tokens in the API. That is also what interviewers expect a medior backend developer to understand. Hosted providers (Auth0, Entra ID) have free tiers, but they depend on an outside account and network, and their terms change.
+The API needs authenticated users with a tenant and roles. Real systems delegate login to an identity provider over OpenID Connect (OIDC) and only validate tokens in the API. Hosted providers (Auth0, Entra ID) have free tiers, but they depend on an outside account and network, and their terms change.
 
 ## Decision
 - **Keycloak** (Apache 2.0) runs in Docker Compose with a realm imported at start-up: two tenants, a user per role in each, and a client for the API and one for the future UI.
@@ -13,7 +13,7 @@ The API needs authenticated users with a tenant and roles. Real systems delegate
 
 ## Alternatives considered
 - **ASP.NET Core Identity with its built-in token endpoints**: simple, but the tokens are not standard JWTs, and it mixes user management into the API.
-- **A hand-written JWT issuer**: fine for learning, but rolling your own auth is the classic thing not to do, and it teaches the wrong habit.
+- **A hand-written JWT issuer**: rolling your own token issuing is a well-known source of security bugs, and it would tie the API to a home-made identity system.
 - **A hosted provider (Auth0, Entra ID free tier)**: realistic, but an outside dependency the project cannot run without, and terms can change.
 
 ## Consequences
