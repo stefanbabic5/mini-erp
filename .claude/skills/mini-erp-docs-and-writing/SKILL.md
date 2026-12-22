@@ -94,8 +94,8 @@ This section is about writing it.
 
 1. Take the next number: `ls docs/adr/` (0010 is the latest on 2026-11-15). File name:
    `NNNN-short-kebab-title.md`.
-2. Write it with status `Proposed` and today's date. Present the options and a
-   recommendation to the maintainer, who decides.
+2. Write it with status `Proposed` and today's date. Lay out the options and their
+   consequences for the maintainer, who decides.
 3. On the maintainer's agreement, change the status to `Accepted` and add the row to the index in
    `docs/adr/README.md`.
 4. **The decision of an `Accepted` ADR is never rewritten.** To change a decision,

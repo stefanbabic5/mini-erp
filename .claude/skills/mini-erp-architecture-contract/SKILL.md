@@ -156,8 +156,8 @@ Phase 2 needs both at once:
 | A sales order line reads an item's price and blocked flag (Sales → Catalog) | ADR-0001: only through a public contract in `MiniErp.<Name>.Contracts`, called in-process | where the interface lives and how the host connects two modules that may not reference each other |
 | Releasing an order changes the order (Sales) and reserves stock (Inventory) atomically | ADR-0001: "Operations that must be atomic across modules ... share one database transaction" | the mechanism: each module's DbContext takes its own connection from the shared `NpgsqlDataSource`, so two contexts do not share a transaction by themselves |
 
-Both are real design choices. Stop, present options with a recommendation to the maintainer,
-and expect an ADR before code.
+Both are real design choices. Stop, lay out the options and their consequences for the
+maintainer, and expect an ADR before code.
 
 ## 6. Decided but not built
 

@@ -71,13 +71,13 @@ Do not relax any of these unless the maintainer says so in the current conversat
 | **Docs only** | README wording, a specification clarification, a skill, an editorial fix in an `Accepted` ADR that leaves its decision as it is | Links and commands in the changed text re-checked. Still a branch and a PR. |
 | **Feature inside the conventions** | a new endpoint in an existing module, built like `src/Modules/MiniErp.Catalog/Items/` | Tests per mini-erp-testing-and-qa (including the cross-tenant test), specification updated in the same change, `dotnet build` and `dotnet test` green, planted-bug check. |
 | **New dependency or major version bump** | a NuGet package, a container image, a local tool | The licence check in §5, a row in the PR's "New packages and licences" table, and the licence written next to it: a comment in `Directory.Packages.props` (package) or `compose.yaml` (image), or in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s "Repository layout" (local tool). **An ADR only when** the dependency changes the architecture (as EF Core or Keycloak did) or is an exception to ADR-0007 (as ADR-0010 is) (`CLAUDE.md`, working agreements 1 and 2). If unsure which, ask the maintainer. |
-| **Decision** | a new pattern, a data-shape choice, a trade-off, anything that changes or contradicts an accepted ADR | Options and a recommendation to the maintainer first. Then a new ADR (`Proposed`, then `Accepted` by the maintainer). If it replaces an old one, the old one's status line becomes `Superseded by ADR-XXXX`; its text stays. How to write it: mini-erp-docs-and-writing §3. |
+| **Decision** | a new pattern, a data-shape choice, a trade-off, anything that changes or contradicts an accepted ADR | The options and their consequences go to the maintainer first. Then a new ADR (`Proposed`, then `Accepted` by the maintainer). If it replaces an old one, the old one's status line becomes `Superseded by ADR-XXXX`; its text stays. How to write it: mini-erp-docs-and-writing §3. |
 | **Business rule change** | a new BR, a changed BR, a new permission or role mapping | The maintainer's agreement on the rule before coding it (a changed rule changes behaviour). Specification §6 (or §2 for permissions) updated in the same change; a test with the id in its name. A permission touches four places: mini-erp-add-feature §7. |
 | **Schema change** | a new table, column, index, or changed mapping | A new migration for that module's DbContext (never edit a migration that is already on `main`), the model-and-migrations check clean. Commands: mini-erp-add-feature §4. |
 | **Tenant or security surface** | anything touching `ModuleDbContext`, `TenantSaveChangesInterceptor`, `SecurityRegistration`, `IgnoreQueryFilters`, raw SQL, `AllowAnonymous` | All of the above for its class, plus: the maintainer's agreement **before** writing it (§7), and a line at the top of the PR description. A data leak between tenants is the worst bug this system can have (BR-13). |
 
-When a change has a real design choice in it, present the options with a recommendation
-to the maintainer instead of choosing silently (working agreement 7).
+When a change has a real design choice in it, lay out the options and their consequences
+for the maintainer instead of choosing silently (working agreement 7).
 
 ## 3. Branches
 

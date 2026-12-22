@@ -46,7 +46,7 @@ Guidance for Claude Code sessions in this repository.
 
 ### 7. Code and design style
 - Prefer explicit, readable code over clever or magic code: every line should be easy to explain in a review.
-- When there is a real design choice, present the options with their consequences and a recommendation instead of choosing silently.
+- When there is a real design choice, lay out the options and their consequences for the maintainer to decide, instead of choosing silently.
 - The domain is modelled on Business Central; the Business Central equivalent of each concept is in specification §3.
 
 ## Architecture in one screen
