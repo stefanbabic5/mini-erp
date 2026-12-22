@@ -202,7 +202,12 @@ it on the same branch, and tell Stefan.
    (`error NU190x`). Do not silence it with `NoWarn`, `WarningsNotAsErrors` or
    `NuGetAuditSuppress` without Stefan's agreement; upgrade instead
    (mini-erp-build-and-run §7).
-8. A cloud-specific service is allowed only behind an interface that has a local
+8. When no newer version of the direct package fixes a vulnerable transitive
+   package, pin the fixed version in `Directory.Packages.props` under
+   `Security pins` (central transitive pinning is on), with a comment that names the
+   advisory, the dependency path and when to remove the pin. First one:
+   `Microsoft.Bcl.Cryptography` 10.0.16 (2026-12-23).
+9. A cloud-specific service is allowed only behind an interface that has a local
    implementation running in Docker.
 
 Hand-written code replaces the banned libraries: plain handler methods instead of a

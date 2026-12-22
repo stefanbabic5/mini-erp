@@ -156,6 +156,7 @@ Not exercised on 2026-11-15.
 | | `AnalysisLevel` | `latest` | newest analyzers |
 | (not set; SDK defaults for `net10.0`) | `NuGetAudit` / `NuGetAuditMode` / `NuGetAuditLevel` | `true` / `all` / `low` | every restore checks all packages, transitive ones included, for known vulnerabilities; with `TreatWarningsAsErrors` a finding fails restore and build. Print them: `dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAudit -getProperty:NuGetAuditMode -getProperty:NuGetAuditLevel` |
 | `Directory.Packages.props` | `ManagePackageVersionsCentrally` | `true` | versions live only here; project files reference packages without a version |
+| | `CentralPackageTransitivePinningEnabled` | `true` | a version listed here also applies when the package arrives transitively; used for the `Security pins` group |
 | `dotnet-tools.json` | `dotnet-ef` | `10.0.15` | local tool (MIT), restored with `dotnet tool restore`; JSON without comments, so its licence is written in `CLAUDE.md`'s "Repository layout" |
 | `.gitattributes` | `* text=auto eol=lf` | | files are stored with LF, whatever the OS |
 
@@ -163,7 +164,8 @@ Package versions on 2026-11-15 (licence in a comment above each one in the file)
 Core tooling and ASP.NET Core packages `10.0.15`, Npgsql packages `10.0.3`,
 `EFCore.NamingConventions` `10.0.1`, OpenTelemetry `1.21.0`, `Scalar.AspNetCore`
 `2.21.0`, `Testcontainers.PostgreSql` `4.16.0`, `Shouldly` `4.3.0`, `xunit.v3` `4.0.3`.
-Adding or bumping one is gated: mini-erp-change-control §5.
+Security pin since 2026-12-23: `Microsoft.Bcl.Cryptography` `10.0.16` (transitive, see
+the comment in the file). Adding or bumping one is gated: mini-erp-change-control §5.
 
 ## 5. Constants that act as settings
 
