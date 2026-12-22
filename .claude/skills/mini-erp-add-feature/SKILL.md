@@ -9,9 +9,7 @@ description: >
   Invoicing); when adding a permission, a number series or an error code; when
   starting phase 2 work such as warehouses, sales orders, order lines or the ledger;
   when copying src/Modules/MiniErp.Catalog/Items as a template; when dotnet ef
-  migrations add or remove fails or produces an unexpected migration; and when a C#
-  or EF Core idiom in the code needs explaining to someone from Business Central / AL
-  (records, internal, async, LINQ). The rules
+  migrations add or remove fails or produces an unexpected migration. The rules
   behind the recipe: mini-erp-architecture-contract. The tests each change needs:
   mini-erp-testing-and-qa. The gates: mini-erp-change-control.
 ---
@@ -24,8 +22,8 @@ built from the same recipe, is `src/Modules/MiniErp.Sales/Customers/`. Read the
 reference files before writing; this skill tells you what to copy and what must
 change. `CLAUDE.md` ("Endpoint conventions") is the short statement of the rules.
 
-Explicit, readable code is preferred over clever code: the maintainer must be able to
-explain every line (working agreement 7). No mediator and no mapper
+Explicit, readable code is preferred over clever code: every line should be easy to
+explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
@@ -44,7 +42,7 @@ dotnet build
 ## 1. The shape of a feature
 
 One folder per feature inside its module. Everything is `internal`: visible only
-inside the module's own project (AL: `Access = Internal`).
+inside the module's own project.
 
 | File | Contains | In the reference |
 |---|---|---|
@@ -98,7 +96,7 @@ Copy the structure of `Item.cs`:
   without `TenantId`. ADR-0003 puts a `TenantId` column on every tenant-scoped row,
   and only `ITenantOwned` gives a row its filter and write guard.
 - Quantities: their type and precision are not decided (BR-10 covers money only). Ask
-  Stefan before the first Inventory migration.
+  the maintainer before the first Inventory migration.
 
 ## 4. Mapping and migration
 
@@ -226,10 +224,10 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       warehouses): no `MapDelete` for it. This is not a ban on every removal: lines of
       a draft order can be removed (specification §5).
 - [ ] Lists of master data: `search` with `EF.Functions.ILike` (case-insensitive
-      `LIKE`; AL: an `@*text*` filter), a stable `OrderBy`, `skip`/`take` clamped
+      `LIKE`), a stable `OrderBy`, `skip`/`take` clamped
       (default 50, maximum 100), and `Total`. **Lists that grow (ledger, documents) use
       cursor paging, `?after=...&limit=...` (specification §7)**; there is no reference
-      implementation yet, so agree the shape with Stefan first.
+      implementation yet, so agree the shape with the maintainer first.
 - [ ] A new state-changing `POST`: BR-14 will require an `Idempotency-Key` header on
       all of them. That mechanism is not built and has no ADR
       (mini-erp-architecture-contract §6); do not invent a local version of it.
@@ -272,39 +270,10 @@ the permission, and one more line in the entity's cross-tenant test.
 
 **The first call from one module to another, or one transaction across two modules:**
 stop. Neither the contract shape nor the shared-transaction mechanism is designed
-(mini-erp-architecture-contract §5). Present options to Stefan; expect an ADR. The
+(mini-erp-architecture-contract §5). Present options to the maintainer; expect an ADR. The
 other open questions for phase 2 are listed in mini-erp-architecture-contract §6.
 
-## 8. Idioms in the existing code, for a Business Central developer
-
-| In the code | What it is | Closest AL idea |
-|---|---|---|
-| `internal` | visible only inside its own project | `Access = Internal` on an object |
-| `sealed` | the class cannot be inherited from | none needed; AL objects are not inherited |
-| `internal sealed record CreateItemRequest(string? Sku, ...)` | a record: an immutable data class with value equality, declared in one line | none; the nearest is a read-only payload you pass around |
-| `MapItemEndpoints(this RouteGroupBuilder catalog)` | an extension method: a static method called as if it belonged to the type of its first parameter | none; a procedure in a helper codeunit that takes the record as its first parameter |
-| `DbSet<Item> Items` | the table as a queryable collection | a Record variable for the table |
-| `class ItemEndpointTests(ApiFactory api)` | a primary constructor: parameters declared on the class and usable in its body | no direct equivalent; like `SetParameters` done at creation |
-| `string?` versus `string` | nullable reference types: the compiler tracks which values may be null | none; AL values are never null |
-| `request.Sku!` | "I know this is not null here" (after validation) | none |
-| `{ get; private set; }` | only the class itself can change the property | a field that is editable only through a procedure |
-| `async Task<...>` / `await` | the thread is released while the database works; the method continues afterwards | none; AL is synchronous |
-| `CancellationToken` | lets the server stop work when the client disconnects | none |
-| `db.Items.Where(...).OrderBy(...).ToListAsync()` | LINQ: a query built in C# and translated to SQL | `SetRange` / `SetCurrentKey` / `FindSet` |
-| `db.Items.Add(item)` then `SaveChangesAsync()` | change tracking: EF records changes and writes them in one transaction | `Insert` / `Modify`, but applied at `SaveChanges` rather than line by line |
-| `AsNoTracking()` | read rows without tracking them for changes | a read-only `FindSet(false)` |
-| `Results<Ok<T>, NotFound, ...>` with `TypedResults` | the handler's possible HTTP answers, checked by the compiler | none |
-| method parameters `CatalogDbContext db, HttpResponse response` | dependency injection: the framework creates them per request and passes them in | none; nearest is an interface whose implementation the platform picks for you |
-| `[GeneratedRegex("...")] private static partial Regex X();` | a regular expression compiled at build time | none |
-| `catch (...) when (condition)` | an exception filter: catch only when the condition holds | `if not TryFunction() then` with a check on `GetLastErrorCode` |
-| `is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }` | a property pattern: "is of this type and its property has this value" | a type check plus a field comparison |
-| `await using var scope = ...` | dispose the object (asynchronously) when the block ends | none; cleanup is automatic in AL |
-| `item with { Name = "x" }` (in tests) | a copy of a record with one value changed | none |
-
-When such a feature appears in new code for the first time, explain it briefly to
-Stefan in the conversation (working agreement 7).
-
-## 9. Traps
+## 8. Traps
 
 | Trap | What happens | Avoid by |
 |---|---|---|
@@ -312,12 +281,12 @@ Stefan in the conversation (working agreement 7).
 | A unique index without `TenantId` | tenant B cannot use a SKU tenant A used | start every unique index with `TenantId`; test "the same value in another tenant is allowed" |
 | A public type in a module | `Module_exposes_only_its_registration_class_and_contracts` fails | `internal` by default |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, last recipe |
-| Retrying after `DbUpdateConcurrencyException` with the same DbContext (phase 2, ADR-0008; not built) | the context still tracks the stale rows, so the retry fails again or saves wrong data | a retry starts from a fresh read in a fresh scope; design the helper with Stefan before coding |
+| Retrying after `DbUpdateConcurrencyException` with the same DbContext (phase 2, ADR-0008; not built) | the context still tracks the stale rows, so the retry fails again or saves wrong data | a retry starts from a fresh read in a fresh scope; design the helper with the maintainer before coding |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |
 | An unused `using`, parameter or variable | the build fails: warnings are errors | fix it, do not suppress |
-| Raw SQL | bypasses the tenant filter and the interceptor | avoid; it needs Stefan's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter |
+| Raw SQL | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter |
 
 ## When NOT to use this skill
 

@@ -61,7 +61,7 @@ visitor reads, and nothing in the repository checks it. On 2026-11-15 it reads:
 "Multi-tenant ERP backend on .NET 10 and PostgreSQL that rebuilds how Business
 Central posts documents. Phase 1 of 4 done: tenancy, auth, number series, items,
 customers." Update it in the same step that marks a phase done in specification §8
-and the README (changing it is a repository setting: Stefan's go-ahead first), and
+and the README (changing it is a repository setting: the maintainer's go-ahead first), and
 never let it name something that is only decided. Read it with
 `gh api repos/stefanbabic5/mini-erp --jq .description`.
 
@@ -146,7 +146,7 @@ Rules of thumb:
 - [ ] The wording does not reach past the proof's scope (§2, last column).
 - [ ] Numbers come from today's run.
 - [ ] Nothing from §3 slipped in through a summary sentence or the roadmap's tense.
-- [ ] If the README changed, Stefan has seen the diff (mini-erp-change-control §1, rule 2).
+- [ ] If the README changed, the maintainer has seen the diff (mini-erp-change-control §1, rule 2).
 
 ## When NOT to use this skill
 
@@ -160,8 +160,7 @@ Rules of thumb:
 ## Provenance and maintenance
 
 Written 2026-11-15 against `main` at the end of phase 1 (PRs #1-#9), after a green run
-of 121 tests; renamed from `mini-erp-portfolio-claims` and refocused on the project rule
-the same day. This skill goes stale faster than any other: every merged feature moves
+of 121 tests. This skill goes stale faster than any other: every merged feature moves
 rows from §3 to §2. Re-verify:
 
 ```bash

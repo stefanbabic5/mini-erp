@@ -14,7 +14,7 @@ The domain is relational: documents with lines, ledgers, balances and strict inv
 
 ## Alternatives considered
 - **SQL Server (Developer or Express edition)**: free, and closer to the Microsoft stack. Rejected: the Developer edition's licence forbids production use and Express has database size limits, while PostgreSQL is fully free with no editions. EF Core keeps a later switch feasible.
-- **A document database (MongoDB) or Firestore**: weaker multi-document transactions, and the portfolio already has a NoSQL project (drugar-app).
+- **A document database (MongoDB) or Firestore**: weaker multi-document transactions, while this domain is documents with lines, ledgers and balances that must change together.
 - **Dapper only**: more control, but a lot of mapping code, and no migrations.
 
 ## Consequences

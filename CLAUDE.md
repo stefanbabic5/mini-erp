@@ -22,7 +22,7 @@ Guidance for Claude Code sessions in this repository.
 ### 2. Decisions are written down
 - Any significant decision (a pattern, a data-shape choice, a trade-off) gets an ADR using the template in [docs/adr/README.md](docs/adr/README.md), with the rejected alternatives and why.
 - A new dependency gets an ADR only when it changes the architecture (as EF Core or Keycloak did) or is an exception to ADR-0007 (as ADR-0010 is). Otherwise the licence check in working agreement 1 is enough.
-- An `Accepted` ADR is never rewritten. A changed decision gets a new ADR that supersedes it.
+- The decision of an `Accepted` ADR is never rewritten; a changed decision gets a new ADR that supersedes it. Editorial changes that leave the decision as it is (wording, typos, links) are allowed and are named in the PR.
 - The specification is a living document: when behaviour changes, update it in the same change.
 
 ### 3. Business rules are traceable
@@ -37,21 +37,17 @@ Guidance for Claude Code sessions in this repository.
 
 ### 5. Git
 - Never commit to `main`. Work on branches: `feature/`, `fix/`, `docs/`, `test/`, `chore/`.
-- Never commit, push or create a remote without Stefan's explicit go-ahead in the conversation.
+- Never commit, push or create a remote without the maintainer's explicit go-ahead in the conversation.
 - Commit messages, PR descriptions, code and documents contain no AI attribution: no Co-Authored-By trailers, no 'Generated with' footers, no 'assisted by' tags.
-- Pull requests are squash-merged by Stefan; the squash commit takes the PR's title and description, and GitHub deletes the branch after the merge.
+- Pull requests are squash-merged by the maintainer; the squash commit takes the PR's title and description, and GitHub deletes the branch after the merge.
 
 ### 6. Language
 - Everything in the repository is in **English**: code, comments, docs, commit messages.
-- Conversation with Stefan is in **Serbian**.
 
-### 7. Teaching mode
-Stefan is a Business Central / AL developer moving to .NET. He knows OOP well and has done some C# on Microsoft Learn.
-- The first time a C# or .NET feature appears in code (records, pattern matching, nullable reference types, `async`/`await`, LINQ, dependency injection, EF Core change tracking, middleware, and so on), explain briefly what it is and why it is used here.
-- Compare with BC/AL concepts where that helps (see the BC column in specification §3).
-- Prefer explicit, readable code over clever or magic code. Stefan must be able to explain every line.
-- When there is a real design choice, present the options with a recommendation instead of choosing silently.
-- Personal instructions (such as where Stefan's study notes live) are in `CLAUDE.local.md`, which is not part of the repository.
+### 7. Code and design style
+- Prefer explicit, readable code over clever or magic code: every line should be easy to explain in a review.
+- When there is a real design choice, lay out the options and their consequences for the maintainer to decide, instead of choosing silently.
+- The domain is modelled on Business Central; the Business Central equivalent of each concept is in specification §3.
 
 ## Architecture in one screen
 
@@ -152,7 +148,7 @@ Errors are RFC 9457 Problem Details (`application/problem+json`). Telemetry is e
 | `mini-erp-architecture-contract` | why the system is built this way, the invariants with the test that proves each, what is decided but not built, open design questions |
 | `mini-erp-build-and-run` | fresh clone, build, test, run, tokens for the demo users, local URLs, traps |
 | `mini-erp-config-and-flags` | every setting, port, version and constant, and how to add a setting |
-| `mini-erp-add-feature` | the recipe for an entity, endpoint, migration, permission or a module's first DbContext, with C# idioms explained for a Business Central developer |
+| `mini-erp-add-feature` | the recipe for an entity, endpoint, migration, permission or a module's first DbContext |
 | `mini-erp-testing-and-qa` | the fixtures, the required tests per feature, the cross-tenant test, the standard for a concurrency proof, which rules have a test |
 | `mini-erp-docs-and-writing` | which document to update when, the ADR lifecycle, house style, known disagreements between documents and code |
 | `mini-erp-claims-and-evidence` | what the README, the specification and other documents may claim, and the test, measurement or code that proves each claim |

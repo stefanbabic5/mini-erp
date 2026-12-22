@@ -34,9 +34,8 @@ Terms, defined once:
   **Platform** (`src/MiniErp.Platform`) is the shared project every module references.
 - **Tenant**: one company using the system. Business Central equivalent: a Company
   (not BC's own "tenant", which is a customer's whole environment).
-- **`internal`**: visible only inside its own project (assembly). AL equivalent:
-  `Access = Internal` on an object. `InternalsVisibleTo` opens a project's internals to
-  one named project, like `internalsVisibleTo` in `app.json`.
+- **`internal`**: visible only inside its own project (assembly).
+  `InternalsVisibleTo` opens a project's internals to one named project.
 - **DbContext**: EF Core's unit of work and the gateway to the database; here, one per
   module.
 - **Query filter**: a condition EF Core adds to every query on an entity type. Think
@@ -112,7 +111,7 @@ Consequences you must respect:
   so in a comment.
 - `IgnoreQueryFilters()` appears only in tests today
   (`git grep -n "IgnoreQueryFilters()" -- src` finds nothing).
-- New raw SQL, `IgnoreQueryFilters()` or `AllowAnonymous()` in `src/` needs Stefan's
+- New raw SQL, `IgnoreQueryFilters()` or `AllowAnonymous()` in `src/` needs the maintainer's
   agreement before it is written: mini-erp-change-control §7.
 - Code outside an HTTP request (a background job) has no `HttpContext`, so
   `ITenantContext.TenantId` throws. ADR-0003 says such code must set the tenant from the
@@ -157,8 +156,8 @@ Phase 2 needs both at once:
 | A sales order line reads an item's price and blocked flag (Sales → Catalog) | ADR-0001: only through a public contract in `MiniErp.<Name>.Contracts`, called in-process | where the interface lives and how the host connects two modules that may not reference each other |
 | Releasing an order changes the order (Sales) and reserves stock (Inventory) atomically | ADR-0001: "Operations that must be atomic across modules ... share one database transaction" | the mechanism: each module's DbContext takes its own connection from the shared `NpgsqlDataSource`, so two contexts do not share a transaction by themselves |
 
-Both are real design choices. Stop, present options with a recommendation to Stefan,
-and expect an ADR before code.
+Both are real design choices. Stop, lay out the options and their consequences for the
+maintainer, and expect an ADR before code.
 
 ## 6. Decided but not built
 
@@ -175,7 +174,7 @@ Do not describe any of these as existing. Each has an ADR; none has code or a te
 
 ### Open design questions for phase 2
 
-No document answers these. Each is Stefan's decision; several need an ADR.
+No document answers these. Each is the maintainer's decision; several need an ADR.
 
 1. The cross-module contract and the cross-module transaction (§5).
 2. Another tenant's id in a request **body** (`customerId`, `itemId`, `warehouseId` on

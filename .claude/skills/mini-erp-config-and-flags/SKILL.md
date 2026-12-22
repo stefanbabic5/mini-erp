@@ -33,12 +33,10 @@ Terms, defined once:
 - **Environment**: the value of `ASPNETCORE_ENVIRONMENT`. `Development` makes ASP.NET
   Core also read `appsettings.Development.json`.
 - **Launch profile**: a named set of start options in `launchSettings.json`, used by
-  `dotnet run`. It plays the role of `launch.json` in an AL project.
+  `dotnet run`.
 
-For a Business Central reader: `global.json` and `Directory.Packages.props` together do
-what `platform`, `runtime` and `dependencies` do in `app.json`. Settings here live in
-files and environment variables; what BC keeps in Setup tables is **data** here too
-(for example a tenant's number format, §5).
+Settings live in files and environment variables. What varies per tenant is **data**,
+not configuration (for example a tenant's number format, §5).
 
 ## 1. Runtime settings of the API
 
