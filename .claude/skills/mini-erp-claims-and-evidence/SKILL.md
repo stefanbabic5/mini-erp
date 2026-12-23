@@ -67,7 +67,7 @@ never let it name something that is only decided. Read it with
 
 ## 2. Claims that hold today, with their proof
 
-Verified on 2026-11-15 (`dotnet test`: 121 passed). Each proof can be rerun with
+Verified on 2026-11-15, totals updated 2026-12-23 (`dotnet test`: 160 passed). Each proof can be rerun with
 `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*<name>*"`
 unless another command is given.
 
@@ -76,7 +76,7 @@ unless another command is given.
 | The tenant comes only from the access token | `HttpTenantContext` in `src/MiniErp.Platform/Security/TenantContext.cs`; `Token_without_tenant_answers_403`, `Token_with_invalid_tenant_answers_403` | |
 | A query filter adds the tenant to every query | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows` | applies to entities marked `ITenantOwned`; raw SQL must filter itself |
 | Writes to another tenant's rows are refused | `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing_another_tenants_row_is_refused_even_past_the_filter`, `BR13_deleting_another_tenants_row_is_refused_even_past_the_filter` | |
-| Another tenant's item or customer answers 404 on every endpoint | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint` | say "item and customer endpoints"; see §3 for "every endpoint" |
+| Another tenant's item, customer or warehouse answers 404 on every endpoint | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint` | say "item, customer and warehouse endpoints"; see §3 for "every endpoint" |
 | Secure by default: an endpoint needs an authenticated user with a tenant unless it opts out | `FallbackPolicy` in `SecurityRegistration.cs`; `Request_without_token_answers_401_as_problem_details` | |
 | Endpoints require permissions; roles map to permissions in one place | `RolePermissions.cs`; `PermissionMatrixTests.Role_grants_exactly_the_permissions_in_the_matrix` (every role and permission pair) | |
 | Tokens with a wrong audience, an untrusted signing key or an expired lifetime are refused | `Token_for_another_audience_answers_401`, `Token_signed_with_an_untrusted_key_answers_401`, `Expired_token_answers_401` | do not add "issuer": the framework validates it, but no test sends a wrong issuer. Tests use a test issuer and key, not Keycloak |
@@ -87,14 +87,14 @@ unless another command is given.
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
 | PIB check digit and registration number are validated (BR-15) | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | |
 | SKU and PIB are unique per tenant | `Duplicate_sku_in_the_same_tenant_answers_409`, `BR13_the_same_sku_in_another_tenant_is_allowed`, `Duplicate_pib_in_the_same_tenant_answers_409`, `BR13_the_same_pib_in_another_tenant_is_allowed_and_numbered_from_1` | |
-| Items and customers are blocked, never deleted | `BR12_items_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | the blocked flag has no effect yet: there are no orders |
+| Items and customers are blocked, never deleted; warehouses are never deleted | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | the blocked flag has no effect yet: there are no orders |
 | Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | two codes exist: `catalog.duplicate_sku`, `sales.duplicate_tax_id` |
 | Readiness fails while PostgreSQL is unreachable, liveness stays up | `Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` | |
 | One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14 | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
 | Ten ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0004, ADR-0005 and ADR-0008 describe things not built yet, and ADR-0009 is half built (§3) |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
-| 121 tests: 9 architecture, 112 integration | `dotnet test` on 2026-11-15 | quote the run total, not the `--list-tests` count (112; why: mini-erp-build-and-run §5). Current totals are owned by mini-erp-testing-and-qa |
+| 160 tests: 9 architecture, 151 integration | `dotnet test` on 2026-12-23 | quote the run total, not the `--list-tests` count, which is lower (why: mini-erp-build-and-run §5). Current totals are owned by mini-erp-testing-and-qa |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
 
 ## 3. Claims that are not allowed yet
@@ -116,14 +116,14 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory and Invoicing are empty modules; Sales has customers only | the phase that builds them |
+| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has only warehouses and Invoicing is an empty module; Sales has customers only | the phase that builds them |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim
 
 | Instead of | Write | Why |
 |---|---|---|
-| "Fully tested" | "121 tests, run on every pull request" (with the date or the command) | a number that can be checked |
+| "Fully tested" | "160 tests, run on every pull request" (with the date or the command) | a number that can be checked |
 | "Thread-safe numbering" | "a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers" | states the proof |
 | "Enterprise-grade multi-tenancy" | "tenant isolation by an EF Core query filter plus a SaveChanges guard, with a cross-tenant test per feature" | names the mechanism and the proof |
 | "Implements optimistic concurrency" (for stock) | "optimistic concurrency on item and customer updates via ETag / If-Match; the same approach is decided for stock reservation (ADR-0008), not built yet" | separates built from decided |

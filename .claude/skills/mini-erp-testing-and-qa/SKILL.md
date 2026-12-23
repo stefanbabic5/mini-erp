@@ -23,7 +23,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-11-15: `dotnet test` runs **121** tests (9 architecture, 112
+State on 2026-12-23: `dotnet test` runs **160** tests (9 architecture, 151
 integration), all green, in about 16 seconds with Docker running. Trust the output of
 a fresh run over this number.
 
@@ -157,7 +157,7 @@ Condensed from `ItemEndpointTests.cs`; `Url` is the class's `private const strin
 ```csharp
 public static TheoryData<string, object> InvalidItems => new()
 {
-    { "sku", new { sku = "lower-case", name = "X", unitPrice = 1m, vatRate = "Standard" } },
+    { "sku", new { sku = "-STARTS-WITH-DASH", name = "X", unitPrice = 1m, vatRate = "Standard" } },
     { "unitPrice", new { sku = "OK-1", name = "X", vatRate = "Standard" } },   // field left out
 };
 
@@ -297,8 +297,8 @@ From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
 | BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers) | only the flag; "a blocked item cannot be added to an order" needs orders (phase 2) |
-| BR-12 | `BR12_items_cannot_be_deleted` | items; warehouses do not exist yet |
-| BR-13 | 11 tests: data layer (`TenantIsolationTests`), items, customers, number series | per feature; a new entity is unproven until its own test exists |
+| BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint; blocking a warehouse arrives with stock receipts |
+| BR-13 | 13 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
 | BR-01 to BR-08, BR-14, BR-16 | nothing | not built |
@@ -313,7 +313,6 @@ ADR-0008; none of it exists):
 | BR-03 `OnHand` never negative | a refused negative adjustment; a parallel variant if adjustments can race |
 | BR-04 shipped ≤ reserved | a refused over-shipment |
 | BR-07, BR-08, BR-11 | the lifecycle table in §4 |
-| BR-12 for warehouses | 405 on `DELETE`, block instead |
 | BR-14 idempotency | the same key and body returns the original response without repeating the effect; the same key with another body answers 422 |
 | BR-16 back order and close remainder | a partial shipment keeps the rest reserved; closing releases it and cannot be undone |
 | ledger and balance reconcile | a test that sums the ledger and compares it with every balance row |
@@ -327,7 +326,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 121 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: 160 passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.
@@ -346,7 +345,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 | Checking 404 with a role that lacks the permission | the request answers 403 before reaching the data; the test proves nothing about tenancy | the intruder is `Admin` |
 | `PUT` without `If-Match` in a cross-tenant test | fine today (load comes first, so it is 404), but the test then also depends on handler order | send a valid ETag |
 | Deserialising into the module's internal records | does not compile; and it would hide contract changes | private records in the test class |
-| The `--list-tests` count taken as the number of tests | it lists 112 while a run reports 121: the two validation theories whose rows are anonymous objects are listed once | quote the run total |
+| The `--list-tests` count taken as the number of tests | it lists fewer than a run reports (142 against 160 on 2026-12-23): the validation theories whose rows are anonymous objects (three of them) are listed once | quote the run total |
 | Docker stopped | every integration test fails in the fixture, with a container error rather than an assertion | start Docker; mini-erp-build-and-run §7 |
 | Parallel tasks sharing one scope or DbContext | no real concurrency; a DbContext is also not thread-safe | one scope per task |
 | A test that passes with the feature removed | it asserts too little (status code only) | planted-bug check |

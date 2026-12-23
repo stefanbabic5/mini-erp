@@ -20,24 +20,32 @@ public class PermissionMatrixTests(ApiFactory api)
         { "Admin",     Permissions.CustomersRead,         true },
         { "Admin",     Permissions.CustomersWrite,        true },
         { "Admin",     Permissions.NumberSeriesManage,    true },
+        { "Admin",     Permissions.WarehousesRead,        true },
+        { "Admin",     Permissions.WarehousesWrite,       true },
 
         { "Sales",     Permissions.CatalogRead,           true },
         { "Sales",     Permissions.CatalogWrite,          false },
         { "Sales",     Permissions.CustomersRead,         true },
         { "Sales",     Permissions.CustomersWrite,        true },
         { "Sales",     Permissions.NumberSeriesManage,    false },
+        { "Sales",     Permissions.WarehousesRead,        true },
+        { "Sales",     Permissions.WarehousesWrite,       false },
 
         { "Warehouse", Permissions.CatalogRead,           true },
         { "Warehouse", Permissions.CatalogWrite,          true },
         { "Warehouse", Permissions.CustomersRead,         true },
         { "Warehouse", Permissions.CustomersWrite,        false },
         { "Warehouse", Permissions.NumberSeriesManage,    false },
+        { "Warehouse", Permissions.WarehousesRead,        true },
+        { "Warehouse", Permissions.WarehousesWrite,       true },
 
         { "Finance",   Permissions.CatalogRead,           true },
         { "Finance",   Permissions.CatalogWrite,          false },
         { "Finance",   Permissions.CustomersRead,         true },
         { "Finance",   Permissions.CustomersWrite,        false },
         { "Finance",   Permissions.NumberSeriesManage,    false },
+        { "Finance",   Permissions.WarehousesRead,        true },
+        { "Finance",   Permissions.WarehousesWrite,       false },
     };
 
     [Theory]

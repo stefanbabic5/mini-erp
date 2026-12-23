@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-11-15):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Next: phase 2 (inventory and sales orders). ADRs 0001–0010 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses done. ADRs 0001–0010 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -39,6 +39,7 @@ Guidance for Claude Code sessions in this repository.
 - Never commit to `main`. Work on branches: `feature/`, `fix/`, `docs/`, `test/`, `chore/`.
 - Never commit, push or create a remote without the maintainer's explicit go-ahead in the conversation.
 - Commit messages, PR descriptions, code and documents contain no AI attribution: no Co-Authored-By trailers, no 'Generated with' footers, no 'assisted by' tags.
+- Before a pull request is opened, the change gets a code review (`/code-review medium`) in a separate session that did not write it, so the reviewer has no stake in the change; every finding is fixed or answered in the PR.
 - Pull requests are squash-merged by the maintainer; the squash commit takes the PR's title and description, and GitHub deletes the branch after the merge.
 
 ### 6. Language
@@ -93,7 +94,7 @@ src/MiniErp.Api/             API host: wires modules together, no business logic
   Hosting/                   observability (OpenTelemetry), health endpoints, OpenAPI bearer scheme
 src/MiniErp.Platform/        shared building blocks: module endpoint convention, Database/ (NpgsqlDataSource, ModuleDbContext, tenant interceptor, migration runner, health check), Security/ (JWT, permissions, tenant context, /api/platform/me), Numbering/ (number series), PlatformDbContext + Migrations/ (schema platform); later outbox
 dotnet-tools.json            local tools: dotnet-ef (MIT) (run `dotnet tool restore` once)
-src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory, Invoicing; each with its DbContext and Migrations/
+src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory (warehouses), Invoicing (not started); each with its DbContext and Migrations/
 tests/MiniErp.ArchitectureTests/  module boundary rules (ADR-0001), checked on the compiled assemblies
 tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers)
 .github/workflows/ci.yml     build + test on every push to main and every pull request

@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-11-15
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-23
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -58,6 +58,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `sales.customers.read` | ✓ | ✓ | ✓ | ✓ |
 | `sales.customers.write` | ✓ | ✓ | | |
 | `platform.number-series.manage` | ✓ | | | |
+| `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
+| `inventory.warehouses.write` | ✓ | | ✓ | |
 
 Every endpoint without an explicit policy still requires an authenticated user with a valid `tenant_id` (the fallback policy). Only health probes and, in development, the OpenAPI document and its UI are anonymous.
 
@@ -95,10 +97,10 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 ## 4. Domain model
 
 ### 4.1 Catalog
-- **Item**: `Id`, `TenantId`, `Sku` (unique per tenant), `Name`, `UnitPrice` (decimal, RSD), `VatRate` (`Standard` 20%, `Reduced` 10%, `Exempt` 0%), `IsBlocked`, `CreatedAt`, `UpdatedAt`.
+- **Item**: `Id`, `TenantId`, `Sku` (unique per tenant; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`, `UnitPrice` (decimal, RSD), `VatRate` (`Standard` 20%, `Reduced` 10%, `Exempt` 0%), `IsBlocked`, `CreatedAt`, `UpdatedAt`.
 
 ### 4.2 Inventory
-- **Warehouse**: `Id`, `TenantId`, `Code` (unique per tenant), `Name`.
+- **Warehouse**: `Id`, `TenantId`, `Code` (A-Z and 0-9, at most 10 characters, unique per tenant, fixed once created; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`. Blocking (BR-12) is added together with stock receipts, when there is something for it to prevent.
 - **InventoryLedgerEntry** (append-only, [ADR-0004](adr/0004-append-only-inventory-ledger.md)): `Id`, `TenantId`, `ItemId`, `WarehouseId`, `EntryType` (`Receipt`, `PositiveAdjustment`, `NegativeAdjustment`, `Shipment`, `ShipmentReversal`), `Quantity` (signed), `DocumentType`, `DocumentNo`, `PostedAt`, `PostedBy`.
 - **InventoryBalance** (projection, updated in the same transaction as the ledger): `TenantId`, `ItemId`, `WarehouseId`, `OnHand`, `Reserved`, `RowVersion`. `Available = OnHand − Reserved`.
 - **Reservation**: `Id`, `TenantId`, `ItemId`, `WarehouseId`, `SalesOrderLineId`, `Quantity`, `CreatedAt`.

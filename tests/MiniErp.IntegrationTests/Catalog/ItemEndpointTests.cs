@@ -83,6 +83,29 @@ public class ItemEndpointTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Sku_is_trimmed_and_stored_in_upper_case()
+    {
+        using var admin = api.CreateClientFor(Guid.NewGuid(), "Admin");
+
+        var response = await admin.PostAsJsonAsync(Url, NewItem(" bolt-m8 "), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await response.Content.ReadFromJsonAsync<Item>(Ct))!.Sku.ShouldBe("BOLT-M8");
+    }
+
+    [Fact]
+    public async Task Skus_that_differ_only_in_case_are_duplicates()
+    {
+        var tenant = Guid.NewGuid();
+        await CreateAsync(tenant, "CASE-1");
+        using var admin = api.CreateClientFor(tenant, "Admin");
+
+        var response = await admin.PostAsJsonAsync(Url, NewItem("case-1"), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task BR13_the_same_sku_in_another_tenant_is_allowed()
     {
         await CreateAsync(Guid.NewGuid(), "SHARED-1");
@@ -95,7 +118,8 @@ public class ItemEndpointTests(ApiFactory api)
 
     public static TheoryData<string, object> InvalidItems => new()
     {
-        { "sku", new { sku = "lower-case", name = "X", unitPrice = 1m, vatRate = "Standard" } },
+        { "sku", new { sku = "-STARTS-WITH-DASH", name = "X", unitPrice = 1m, vatRate = "Standard" } },
+        { "sku", new { sku = "\u017Fku-1", name = "X", unitPrice = 1m, vatRate = "Standard" } },  // long s: upper-cases to "S", must still be refused
         { "sku", new { sku = "", name = "X", unitPrice = 1m, vatRate = "Standard" } },
         { "sku", new { sku = "THIS-SKU-IS-FAR-TOO-LONG", name = "X", unitPrice = 1m, vatRate = "Standard" } },
         { "name", new { sku = "OK-1", name = " ", unitPrice = 1m, vatRate = "Standard" } },

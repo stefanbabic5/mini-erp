@@ -118,6 +118,7 @@ dotnet ef migrations add <Name> --project src/Modules/MiniErp.Catalog --startup-
 |---|---|---|
 | Catalog | `src/Modules/MiniErp.Catalog` | `CatalogDbContext` |
 | Sales | `src/Modules/MiniErp.Sales` | `SalesDbContext` |
+| Inventory | `src/Modules/MiniErp.Inventory` | `InventoryDbContext` |
 | Platform | `src/MiniErp.Platform` | `PlatformDbContext` |
 
 Then:
@@ -151,9 +152,11 @@ Rules for migrations:
   is harmless: the command tries the design-time connection string, fails and
   continues without the applied/pending status.
 
-### First DbContext of a module (Inventory, Invoicing)
+### First DbContext of a module (Invoicing)
 
-These two modules have only a module class today. To give one a database:
+Invoicing has only a module class today. Inventory got its database this way for warehouses
+(`src/Modules/MiniErp.Inventory/InventoryDbContext.cs`, migration `InitialInventory`). To give a
+module a database:
 
 1. Create `<Name>DbContext.cs` in the module root, copying `CatalogDbContext.cs`:
    `internal sealed class <Name>DbContext(DbContextOptions<<Name>DbContext> options, ITenantContext tenantContext) : ModuleDbContext(options, tenantContext)`,
@@ -164,16 +167,15 @@ These two modules have only a module class today. To give one a database:
    without a tenant.
 3. In `<Name>Module.Add<Name>Module` call `services.AddModuleDbContext<<Name>DbContext>();`.
    That also registers the context for migrations at start-up.
-4. Create the first migration. For Inventory (schema `inventory`):
+4. Create the first migration, as it was done for Inventory (schema `inventory`):
    ```bash
    dotnet ef migrations add InitialInventory --project src/Modules/MiniErp.Inventory --startup-project src/MiniErp.Api --context InventoryDbContext --output-dir Migrations
    ```
 5. No new package reference is needed: EF Core arrives through the reference to
    `MiniErp.Platform`.
 
-Not exercised since PR #8 (Sales); follow the two existing contexts line by line. This
-is the first step of phase 2. When it is done, add the module's row to the table above
-and to mini-erp-build-and-run §5.
+Last done for Inventory on 2026-12-23 (warehouses); follow the existing contexts line by line.
+When it is done, add the module's row to the table above and to mini-erp-build-and-run §5.
 
 ## 5. Contracts and validation
 
@@ -187,6 +189,10 @@ and to mini-erp-build-and-run §5.
   applies (`"... (BR-10)"`). Trim text before checking lengths.
 - Enums travel as names (`"Standard"`); validate with `Enum.IsDefined` (true only for
   a value the enum declares).
+- Codes (SKU, warehouse code) are trimmed, validated against an ASCII pattern that allows
+  both cases, and only then upper-cased (`ToUpperInvariant`), as a Business Central Code
+  field does. Upper-casing first would let some non-ASCII letters through ("ſ" becomes
+  "S"). References: `ItemEndpoints.CreateAsync`, `WarehouseEndpoints.CreateAsync`.
 
 ## 6. Endpoint checklist
 

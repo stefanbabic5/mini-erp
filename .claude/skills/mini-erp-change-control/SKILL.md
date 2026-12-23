@@ -3,7 +3,8 @@ name: mini-erp-change-control
 description: >
   Change control for the mini-erp repository. Load this BEFORE creating or naming a
   branch, proposing a commit, pushing, opening a pull request, writing a PR
-  description, when CI is red, after a PR is merged or when cleaning up branches,
+  description, before the code review of a change, when CI is red, after a PR is merged
+  or when cleaning up branches,
   adding or bumping a NuGet
   package, container image or tool,
   changing a business rule (BR-xx), a permission, a table shape or a migration, or
@@ -112,6 +113,18 @@ git diff --stat                       # what the maintainer will be shown
 
 Use the Release configuration here because the PR's Testing section reports Release
 results (as CI runs them); report only what you ran.
+
+**Code review before the PR** (`CLAUDE.md`, working agreement 5):
+
+1. Start a **separate session** that did not write the change, in the same checkout, read
+   only (it edits, commits and pushes nothing). A reviewer that wrote the code tends to
+   defend it.
+2. In it, run `/code-review medium` on the uncommitted diff against `main`. Medium is
+   enough for a change of this size; use a higher level only when the maintainer asks.
+3. Back in the authoring session, fix each finding that holds (with a test first when it is
+   a bug) or write down why it does not apply. Rerun build and tests.
+4. In the PR's Testing section, add one line: the review level, the number of findings, and
+   what was fixed or declined.
 
 Then show the maintainer what will be committed (files, the commit message) and wait for a yes.
 After that yes, and only then (a second yes is needed for the push and the PR unless the maintainer

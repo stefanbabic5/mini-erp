@@ -174,12 +174,12 @@ change (tests, specification), not as configuration.
 |---|---|---|
 | Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5 |
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters |
-| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `platform.number-series.manage` |
+| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `platform.number-series.manage`, `inventory.warehouses.read`, `inventory.warehouses.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
 | Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs` | default `take` 50, maximum 100 |
 | Field lengths | `Item.cs`, `Customer.cs` | SKU 20, item name 100; customer name 100, address 200, email 254 |
-| Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales` |
+| Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
 | Telemetry service name | `ObservabilityRegistration.ServiceName` | `mini-erp-api` |
 

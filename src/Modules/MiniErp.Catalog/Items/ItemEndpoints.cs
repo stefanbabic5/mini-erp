@@ -102,13 +102,18 @@ internal static class ItemEndpoints
         HttpResponse response,
         CancellationToken cancellationToken)
     {
+        request = request with { Sku = request.Sku?.Trim() };
+
         var errors = ItemValidation.Validate(request);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        var item = new Item(request.Sku!, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value);
+        // Like a Code field in Business Central: "bolt-m8" is stored as "BOLT-M8", so SKUs that
+        // differ only in case are the same SKU (and the unique index sees them as duplicates).
+        var sku = request.Sku!.ToUpperInvariant();
+        var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value);
         db.Items.Add(item);
 
         try
@@ -120,7 +125,7 @@ internal static class ItemEndpoints
             return TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "An item with this SKU already exists.",
-                detail: $"SKU '{request.Sku}' is already used in this tenant.",
+                detail: $"SKU '{sku}' is already used in this tenant.",
                 extensions: new Dictionary<string, object?> { ["code"] = "catalog.duplicate_sku" });
         }
 

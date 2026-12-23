@@ -11,13 +11,15 @@ internal static partial class ItemValidation
     {
         var errors = Validate(request.Name, request.UnitPrice, request.VatRate);
 
+        // Checked before upper-casing: ToUpperInvariant turns some non-ASCII letters into ASCII
+        // ones (the long s "ſ" becomes "S"), which must not slip through as a valid SKU.
         if (string.IsNullOrWhiteSpace(request.Sku))
         {
             errors["sku"] = ["SKU is required."];
         }
         else if (request.Sku.Length > Item.MaxSkuLength || !SkuPattern().IsMatch(request.Sku))
         {
-            errors["sku"] = [$"SKU must be at most {Item.MaxSkuLength} characters: A-Z, 0-9, '.', '-' or '_', starting with a letter or digit."];
+            errors["sku"] = [$"SKU must be at most {Item.MaxSkuLength} characters: letters A-Z, digits 0-9, '.', '-' or '_', starting with a letter or digit (stored in upper case)."];
         }
 
         return errors;
@@ -60,6 +62,6 @@ internal static partial class ItemValidation
         return errors;
     }
 
-    [GeneratedRegex("^[A-Z0-9][A-Z0-9._-]*$")]
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]*$")]
     private static partial Regex SkuPattern();
 }

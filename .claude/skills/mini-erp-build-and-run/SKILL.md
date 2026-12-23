@@ -150,7 +150,7 @@ Reading a response code:
 | Tests by name | `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"` |
 | Tests by class | `dotnet test --project tests/MiniErp.IntegrationTests --filter-class "*ItemEndpointTests"` |
 | Tests by VSTest-style expression | `dotnet test --project tests/MiniErp.ArchitectureTests --filter "FullyQualifiedName~Platform_does"` |
-| List tests | `dotnet test --no-build --list-tests` (lists 112 on 2026-11-15 while a run reports 121: the two validation theories whose data rows are anonymous objects are listed once) |
+| List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports, 142 against 160 on 2026-12-23: the validation theories whose data rows are anonymous objects are listed once) |
 | Is the API up? | `curl -s -o /dev/null -w "%{http_code}" http://localhost:5100/health/ready` (200 = ready, 503 = no database, 000 = not running) |
 | Run the API | `dotnet run --project src/MiniErp.Api` |
 | Restore the local tools (`dotnet-ef`) | `dotnet tool restore` |
@@ -159,10 +159,11 @@ Reading a response code:
 | SQL prompt | `docker compose exec postgres psql -U mini_erp -d mini_erp` |
 | What CI did on a PR | `gh pr checks <number>` |
 
-For Sales use `src/Modules/MiniErp.Sales` and `SalesDbContext`; for Platform use
+For Sales use `src/Modules/MiniErp.Sales` and `SalesDbContext`, for Inventory
+`src/Modules/MiniErp.Inventory` and `InventoryDbContext`; for Platform use
 `--project src/MiniErp.Platform --context PlatformDbContext`.
 
-Inside `psql`: `\dn` lists schemas (expect `catalog`, `platform`, `sales`, `public`),
+Inside `psql`: `\dn` lists schemas (expect `catalog`, `inventory`, `platform`, `sales`, `public`),
 `\dt catalog.*` lists a module's tables, `SELECT * FROM platform.number_series;` shows
 the counters.
 
