@@ -4,11 +4,11 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Inventory and sales orders come next ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) has started with warehouses ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
-- **Tenant isolation you can't forget:** several companies share one database. The tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item and customer endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
+- **Tenant isolation you can't forget:** several companies share one database. The tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item, customer and warehouse endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
 - **Secure by default:** every endpoint requires an authenticated user with a tenant unless it explicitly opts out; endpoints require *permissions*, and roles map to permissions in one place.
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
 - **Correct under concurrency:** numbers from a number series (customer numbers today) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers.
@@ -56,8 +56,9 @@ dotnet test
 |---|---|---|
 | **Identity** | `GET /api/platform/me` | JWT from Keycloak; user, tenant, roles and resulting permissions |
 | **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09) |
-| **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked, never deleted (BR-11, BR-12) |
+| **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked, never deleted (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
+| **Warehouses** | `/api/inventory/warehouses`: list, get, create, update | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; never deleted (BR-12) |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details, with field errors for validation and a stable `code` for business conflicts (e.g. `catalog.duplicate_sku`).
@@ -72,16 +73,18 @@ flowchart LR
     api["API host<br/>auth · Problem Details · OpenAPI · telemetry"]
     api --> catalog["Catalog<br/>items"]
     api --> sales["Sales<br/>customers"]
-    api --> inventory["Inventory<br/>(phase 2)"]
+    api --> inventory["Inventory<br/>warehouses"]
     api --> invoicing["Invoicing<br/>(phase 3)"]
     catalog --> platform["Platform<br/>tenancy · security · number series"]
     sales --> platform
+    inventory --> platform
   end
 
   keycloak["Keycloak<br/>(OIDC)"] -.->|"signing keys"| api
   platform --> pg[("PostgreSQL<br/>one schema per module")]
   catalog --> pg
   sales --> pg
+  inventory --> pg
   api -.->|"OTLP"| dashboard["Telemetry dashboard"]
 ```
 
@@ -93,12 +96,12 @@ flowchart LR
 
 ## Tests
 
-121 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
+160 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | Tests | What |
 |---|---|---|
 | `MiniErp.ArchitectureTests` | 9 | module boundaries, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | 112 | the real API in memory against PostgreSQL in Docker: authentication, the permission matrix, tenant isolation on every endpoint, optimistic concurrency, parallel numbering, validation, health probes |
+| `MiniErp.IntegrationTests` | 151 | the real API in memory against PostgreSQL in Docker: authentication, the permission matrix, tenant isolation on every endpoint, optimistic concurrency, parallel numbering, validation, health probes |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -115,7 +118,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses, append-only inventory ledger, sales orders with stock reservation under concurrency, shipments, idempotency keys | next |
+| 2 | Warehouses (done), append-only inventory ledger, sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

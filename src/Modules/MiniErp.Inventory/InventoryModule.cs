@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.Inventory.Warehouses;
 using MiniErp.Platform;
+using MiniErp.Platform.Database;
 
 namespace MiniErp.Inventory;
 
@@ -14,13 +16,16 @@ public static class InventoryModule
     /// <summary>Registers the module's services in the dependency injection container.</summary>
     public static IServiceCollection AddInventoryModule(this IServiceCollection services)
     {
+        services.AddModuleDbContext<InventoryDbContext>();
         return services;
     }
 
     /// <summary>Maps the module's endpoints under <c>/api/inventory</c>.</summary>
     public static IEndpointRouteBuilder MapInventoryModule(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapModuleGroup(Name);
+        endpoints.MapModuleGroup(Name)
+            .MapWarehouseEndpoints();
+
         return endpoints;
     }
 }

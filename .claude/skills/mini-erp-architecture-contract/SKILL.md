@@ -24,7 +24,7 @@ It maps each decision to the code that implements it, the invariant it creates, 
 test that proves the invariant, and the ways a change can break it.
 
 State on 2026-11-15: phase 1 is complete. Catalog (items) and Sales (customers) have
-code; Inventory and Invoicing are empty module shells. Anything about the ledger, stock
+code, and Inventory has warehouses (2026-12-23); Invoicing is an empty module shell. Anything about the ledger, stock
 reservation, the outbox, idempotency keys or gapless invoice numbers is **decided but
 not built** (§6).
 
@@ -72,7 +72,7 @@ check (mini-erp-change-control §6).
 | I4 | The tenant comes only from the token's `tenant_id` claim. | `HttpTenantContext` reads `User.FindTenantId()`; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403) |
 | I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows` |
 | I6 | An insert gets the current tenant; an insert, update or delete of another tenant's row throws `CrossTenantWriteException`, even after `IgnoreQueryFilters()`. | `TenantSaveChangesInterceptor`, attached by `AddModuleDbContext<T>()` | `TenantIsolationTests.BR13_insert...`, `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing...`, `BR13_deleting...` |
-| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint` |
+| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint` |
 | I8 | Every endpoint needs an authenticated user with a valid tenant unless it calls `AllowAnonymous()`. | `FallbackPolicy` in `SecurityRegistration` | `AuthenticationTests.Request_without_token_answers_401_as_problem_details`, `Token_without_tenant_answers_403` |
 | I9 | Who may do what is decided only in `RolePermissions`, and matches specification §2. | Endpoints call `.RequireAuthorization(Permissions.X)`, never check a role | `PermissionMatrixTests` (the expected matrix is written out in the test on purpose) |
 | I10 | A number from `INumberSeriesService.NextAsync` is never handed out twice, per tenant and series. | One `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` (50 parallel calls) |

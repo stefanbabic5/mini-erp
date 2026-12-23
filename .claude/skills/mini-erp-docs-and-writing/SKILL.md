@@ -232,7 +232,7 @@ one docs change that day:
 | Specification §9 and §10: unit tests on the domain, NSubstitute | §9 says business rules are proven by tests carrying the rule id and that unit tests are planned; §10 says NSubstitute is not a dependency yet; the phase 1 list says "architecture tests" instead of "unit tests" |
 | Specification §9: logs carry tenant id and user id | §9 says these are not added yet |
 | Specification §8: `docker compose up` starts the API | §8 says the API runs on the host with `dotnet run` |
-| README: every endpoint has a 404 cross-tenant test | the README says "every item and customer endpoint", and names the number series' own isolation test |
+| README: every endpoint has a 404 cross-tenant test | the README says "every item, customer and warehouse endpoint", and names the number series' own isolation test |
 | `CLAUDE.md`: squash-merged, while PRs #1-#10 were merge commits | the repository was switched to squash-only merges; the merge commits stay as history |
 | `CLAUDE.md`: every new dependency gets an ADR | working agreements 1 and 2 now say when it does (architecture change or ADR-0007 exception) |
 | `CLAUDE.md` and README: a module exposes only its registration class and `Contracts` | both now name the public EF Core migration classes too |
