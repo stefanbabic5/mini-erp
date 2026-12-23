@@ -2,15 +2,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MiniErp.Inventory.Ledger;
 
+/// <summary>An item whose stock in a warehouse is too low for what a document takes out (BR-03).</summary>
+internal sealed record StockShortage(Guid ItemId, decimal Available, decimal Requested);
+
 /// <summary>Updates the balance projection next to the ledger entries, in the caller's unit of work.</summary>
 internal static class StockBalances
 {
     /// <summary>
-    /// Adds received quantities to the balances of one warehouse, creating a balance row the first
-    /// time an item arrives there. Rows are touched in item id order, so concurrent postings that
-    /// share items cannot deadlock (ADR-0008).
+    /// Adds signed quantities (positive in, negative out) to the balances of one warehouse, creating a
+    /// balance row the first time an item appears there. Lines of the same item are summed first.
+    /// When an item would lose more than is available (<c>OnHand - Reserved</c>), nothing changes and
+    /// the shortages are returned (BR-03). Rows are touched in item id order, so concurrent postings
+    /// that share items cannot deadlock (ADR-0008).
     /// </summary>
-    public static async Task ReceiveAsync(
+    public static async Task<IReadOnlyList<StockShortage>> ApplyAsync(
         InventoryDbContext db,
         Guid warehouseId,
         IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
@@ -27,6 +32,19 @@ internal static class StockBalances
             .Where(balance => balance.WarehouseId == warehouseId && itemIds.Contains(balance.ItemId))
             .ToDictionaryAsync(balance => balance.ItemId, cancellationToken);
 
+        var shortages = totals
+            .Where(total => total.Quantity < 0)
+            .Select(total => new StockShortage(
+                total.ItemId,
+                existing.TryGetValue(total.ItemId, out var balance) ? balance.Available : 0m,
+                -total.Quantity))
+            .Where(shortage => shortage.Requested > shortage.Available)
+            .ToList();
+        if (shortages.Count > 0)
+        {
+            return shortages;
+        }
+
         foreach (var (itemId, quantity) in totals)
         {
             if (!existing.TryGetValue(itemId, out var balance))
@@ -35,7 +53,9 @@ internal static class StockBalances
                 db.Balances.Add(balance);
             }
 
-            balance.Receive(quantity);
+            balance.Apply(quantity);
         }
+
+        return [];
     }
 }

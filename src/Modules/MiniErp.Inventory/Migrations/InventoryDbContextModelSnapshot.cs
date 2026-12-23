@@ -23,6 +23,112 @@ namespace MiniErp.Inventory.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("no");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<string>("PostedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("posted_by");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_adjustments");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_posted_adjustments_warehouse_id");
+
+                    b.HasIndex("TenantId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_adjustments_tenant_id_no");
+
+                    b.ToTable("posted_adjustments", "inventory");
+                });
+
+            modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustmentLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AdjustmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("adjustment_id");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("entry_type");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("item_name");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_adjustment_lines");
+
+                    b.HasIndex("AdjustmentId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_adjustment_lines_adjustment_id_line_no");
+
+                    b.ToTable("posted_adjustment_lines", "inventory");
+                });
+
             modelBuilder.Entity("MiniErp.Inventory.Ledger.InventoryBalance", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -59,7 +165,10 @@ namespace MiniErp.Inventory.Migrations
                     b.HasIndex("WarehouseId")
                         .HasDatabaseName("ix_inventory_balances_warehouse_id");
 
-                    b.ToTable("inventory_balances", "inventory");
+                    b.ToTable("inventory_balances", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_inventory_balances_on_hand_not_negative", "on_hand >= 0");
+                        });
                 });
 
             modelBuilder.Entity("MiniErp.Inventory.Ledger.InventoryLedgerEntry", b =>
@@ -267,6 +376,26 @@ namespace MiniErp.Inventory.Migrations
                     b.ToTable("warehouses", "inventory");
                 });
 
+            modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustment", b =>
+                {
+                    b.HasOne("MiniErp.Inventory.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_adjustments_warehouses_warehouse_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustmentLine", b =>
+                {
+                    b.HasOne("MiniErp.Inventory.Adjustments.PostedAdjustment", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("AdjustmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_adjustment_lines_posted_adjustments_adjustment_id");
+                });
+
             modelBuilder.Entity("MiniErp.Inventory.Ledger.InventoryBalance", b =>
                 {
                     b.HasOne("MiniErp.Inventory.Warehouses.Warehouse", null)
@@ -305,6 +434,11 @@ namespace MiniErp.Inventory.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_posted_receipt_lines_posted_receipts_receipt_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustment", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("MiniErp.Inventory.Receipts.PostedReceipt", b =>

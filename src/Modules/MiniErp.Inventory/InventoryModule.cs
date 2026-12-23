@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.Inventory.Adjustments;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Inventory.Receipts;
 using MiniErp.Inventory.Warehouses;
@@ -28,6 +29,7 @@ public static class InventoryModule
         endpoints.MapModuleGroup(Name)
             .MapWarehouseEndpoints()
             .MapReceiptEndpoints()
+            .MapAdjustmentEndpoints()
             .MapBalanceEndpoints();
 
         return endpoints;

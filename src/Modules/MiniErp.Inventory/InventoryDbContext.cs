@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Inventory.Adjustments;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Inventory.Receipts;
 using MiniErp.Inventory.Warehouses;
@@ -23,6 +24,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<InventoryBalance> Balances => Set<InventoryBalance>();
 
     public DbSet<PostedReceipt> Receipts => Set<PostedReceipt>();
+
+    public DbSet<PostedAdjustment> Adjustments => Set<PostedAdjustment>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -51,7 +54,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
         modelBuilder.Entity<InventoryBalance>(balance =>
         {
-            balance.ToTable("inventory_balances");
+            balance.ToTable("inventory_balances", table =>
+                table.HasCheckConstraint(InventoryBalance.OnHandNotNegativeConstraint, "on_hand >= 0"));
             balance.HasKey(b => new { b.TenantId, b.ItemId, b.WarehouseId });
             balance.HasOne<Warehouse>().WithMany().HasForeignKey(b => b.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             balance.Property(b => b.OnHand).HasPrecision(18, 3);
@@ -80,6 +84,32 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             line.Property(l => l.Sku).HasMaxLength(PostedReceiptLine.MaxSkuLength);
             line.Property(l => l.ItemName).HasMaxLength(PostedReceiptLine.MaxItemNameLength);
             line.Property(l => l.Quantity).HasPrecision(18, 3);
+        });
+
+        modelBuilder.Entity<PostedAdjustment>(adjustment =>
+        {
+            adjustment.ToTable("posted_adjustments");
+            adjustment.HasKey(a => a.Id);
+            adjustment.HasIndex(a => new { a.TenantId, a.No }).IsUnique();
+            adjustment.HasOne<Warehouse>().WithMany().HasForeignKey(a => a.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            adjustment.Property(a => a.No).HasMaxLength(InventoryLedgerEntry.MaxDocumentNoLength);
+            adjustment.Property(a => a.Reason).HasMaxLength(PostedAdjustment.MaxReasonLength);
+            adjustment.Property(a => a.PostedBy).HasMaxLength(InventoryLedgerEntry.MaxPostedByLength);
+            adjustment.HasMany(a => a.Lines).WithOne().HasForeignKey(l => l.AdjustmentId).OnDelete(DeleteBehavior.Restrict);
+            adjustment.Navigation(a => a.Lines).HasField("_lines");
+        });
+
+        modelBuilder.Entity<PostedAdjustmentLine>(line =>
+        {
+            line.ToTable("posted_adjustment_lines");
+            line.HasKey(l => l.Id);
+            line.HasIndex(l => new { l.AdjustmentId, l.LineNo }).IsUnique();
+            line.Property(l => l.Sku).HasMaxLength(PostedReceiptLine.MaxSkuLength);
+            line.Property(l => l.ItemName).HasMaxLength(PostedReceiptLine.MaxItemNameLength);
+            line.Property(l => l.EntryType).HasConversion<string>().HasMaxLength(20);
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Ignore(l => l.SignedQuantity);
+            line.Ignore(l => l.LedgerEntryType);
         });
     }
 }

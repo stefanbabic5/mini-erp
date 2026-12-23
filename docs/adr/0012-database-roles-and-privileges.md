@@ -1,6 +1,6 @@
 # ADR-0012: Database roles, a separate migrator and privileges granted per table
 
-**Status:** Proposed · **Date:** 2026-12-23
+**Status:** Accepted · **Date:** 2026-12-23
 
 ## Context
 [ADR-0004](0004-append-only-inventory-ledger.md) decides that the database enforces the append-only ledger (BR-01): the application's role has no `UPDATE` or `DELETE` on the ledger table, and migrations run under a separate owner role. It leaves open how. Until now the API logged in as the database owner (in the Docker image, a superuser) and applied migrations itself at start-up, so it could change or drop anything.

@@ -60,8 +60,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `platform.number-series.manage` | ✓ | | | |
 | `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
 | `inventory.warehouses.write` | ✓ | | ✓ | |
-| `inventory.stock.read` (stock receipts, balances) | ✓ | ✓ | ✓ | ✓ |
-| `inventory.stock.write` (post stock receipts) | ✓ | | ✓ | |
+| `inventory.stock.read` (stock receipts, adjustments, balances) | ✓ | ✓ | ✓ | ✓ |
+| `inventory.stock.write` (post stock receipts and adjustments) | ✓ | | ✓ | |
 
 Every endpoint without an explicit policy still requires an authenticated user with a valid `tenant_id` (the fallback policy). Only health probes and, in development, the OpenAPI document and its UI are anonymous.
 
@@ -106,6 +106,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 - **InventoryLedgerEntry** (append-only, [ADR-0004](adr/0004-append-only-inventory-ledger.md)): `Id`, `TenantId`, `ItemId`, `WarehouseId`, `EntryType` (`Receipt`, `PositiveAdjustment`, `NegativeAdjustment`, `Shipment`, `ShipmentReversal`), `Quantity` (signed, decimal with 3 decimals), `DocumentType`, `DocumentNo`, `PostedAt`, `PostedBy` (the user name from the access token).
 - **InventoryBalance** (projection, updated in the same transaction as the ledger): `TenantId`, `ItemId`, `WarehouseId`, `OnHand`, `Reserved`, `RowVersion`. `Available = OnHand − Reserved`.
 - **PostedReceipt** + lines: an immutable record of a stock receipt: `No` (RCPT series), `WarehouseId`, `PostedAt`, `PostedBy`; each line has `LineNo`, `ItemId`, item snapshot (SKU, name) and `Quantity`. Posting it writes one `Receipt` ledger entry per line and the balances in the same transaction.
+- **PostedAdjustment** + lines: an immutable record of stock found or lost outside any other document (BC: an Item Journal with positive and negative adjustments): `No` (ADJ series), `WarehouseId`, `Reason` (required, at most 200 characters: an adjustment has no outside document to explain it), `PostedAt`, `PostedBy`; each line has `LineNo`, `ItemId`, item snapshot (SKU, name), `EntryType` (`PositiveAdjustment` or `NegativeAdjustment`) and `Quantity` (always positive). Posting it writes one ledger entry per line, signed by its entry type, and the balances in the same transaction; a shortage refuses the whole document (BR-03).
 - **Reservation**: `Id`, `TenantId`, `ItemId`, `WarehouseId`, `SalesOrderLineId`, `Quantity`, `CreatedAt`.
 
 ### 4.3 Sales
@@ -121,7 +122,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.5 Platform
 - **Tenant**: `Id`, `Name`, `TaxId`.
-- **NumberSeries**: `TenantId`, `Code`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code)`. The series where gaps are allowed are `CUST`, `SO`, `SHIP` and `RCPT` (stock receipts): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`). The gapless invoice series (`INV`, `CM`) with a yearly reset arrive in phase 3 ([ADR-0009](adr/0009-document-numbering.md)).
+- **NumberSeries**: `TenantId`, `Code`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code)`. The series where gaps are allowed are `CUST`, `SO`, `SHIP`, `RCPT` (stock receipts) and `ADJ` (stock adjustments): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`). The gapless invoice series (`INV`, `CM`) with a yearly reset arrive in phase 3 ([ADR-0009](adr/0009-document-numbering.md)).
 - **OutboxMessage**: `Id`, `TenantId`, `Type`, `Payload` (jsonb), `OccurredAt`, `ProcessedAt`, `Attempts`, `LastError` ([ADR-0005](adr/0005-transactional-outbox.md)).
 - **IdempotencyRecord**: `TenantId`, `Key`, `RequestHash`, `ResponseStatus`, `ResponseBody`, `CreatedAt`.
 
@@ -160,7 +161,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 |---|---|
 | **BR-01** | Ledger entries are never updated or deleted. Corrections are new entries. The database enforces it: the API's role may only read and insert ledger entries ([ADR-0012](adr/0012-database-roles-and-privileges.md)). |
 | **BR-02** | `Available = OnHand − Reserved`. A reservation never makes `Available` negative, under any concurrency. |
-| **BR-03** | `OnHand` never goes negative. A negative adjustment larger than the available quantity is refused. |
+| **BR-03** | `OnHand` never goes negative. A negative adjustment larger than the available quantity is refused (`409`, code `inventory.insufficient_stock`, with the items that fall short); the lines of one item in a document count together. The database refuses a negative `OnHand` too (a check constraint). |
 | **BR-04** | Shipped quantity per line ≤ reserved quantity for that line. |
 | **BR-05** | Invoiced quantity per line ≤ shipped quantity for that line. |
 | **BR-06** | Posted documents (stock receipts, adjustments, shipments, invoices, credit memos) are immutable. Mistakes are corrected with a new document: an adjustment, a credit memo or a shipment reversal. The database enforces it: the API's role may only read and insert posted documents and their lines ([ADR-0012](adr/0012-database-roles-and-privileges.md)). |

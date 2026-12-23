@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses, stock receipts and the database-enforced append-only ledger are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses, stock receipts, stock adjustments and the database-enforced append-only ledger are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -13,7 +13,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
 - **Correct under concurrency:** numbers from a number series (customer numbers today) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers.
 - **Module boundaries enforced by tests:** a modular monolith whose architecture tests fail the build when a module reaches into another; modules call each other only through small contracts projects ([ADR-0011](docs/adr/0011-module-contracts-projects.md)).
-- **Stock that adds up:** a stock receipt writes ledger entries and the balance in one transaction; a test posts 20 receipts for the same item in parallel and the balance is exactly 20, and another test checks that every balance equals the sum of its ledger entries.
+- **Stock that adds up:** a stock receipt writes ledger entries and the balance in one transaction; a test posts 20 receipts for the same item in parallel and the balance is exactly 20, and another test checks that every balance equals the sum of its ledger entries. Stock never goes below zero: 20 parallel adjustments each take one unit out of 10, exactly 10 succeed and the rest answer 409; the database refuses a negative balance too.
 - **History the application cannot rewrite:** the API connects as a database role that may only read and insert ledger entries and posted documents; tests show PostgreSQL refusing an `UPDATE` or `DELETE` on them, and list the role's privileges on every table. Migrations run as the owner in a separate migrator, so the API never holds the owner's password ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)).
 - **Real infrastructure in tests:** integration tests run the real API against PostgreSQL in Docker (Testcontainers), with tokens signed by the tests, so CI needs nothing but Docker.
 
@@ -64,6 +64,7 @@ dotnet test
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
+| **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
 | **Warehouses** | `/api/inventory/warehouses`: list, get, create, update | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12) |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
@@ -104,12 +105,12 @@ flowchart LR
 
 ## Tests
 
-202 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
+234 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | Tests | What |
 |---|---|---|
 | `MiniErp.ArchitectureTests` | 11 | module boundaries and contracts projects, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | 191 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
+| `MiniErp.IntegrationTests` | 223 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -126,7 +127,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

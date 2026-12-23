@@ -20,7 +20,7 @@ public class NumberSeriesEndpointTests(ApiFactory api)
         var series = await admin.GetFromJsonAsync<Series[]>(Url, TestContext.Current.CancellationToken);
 
         series.ShouldNotBeNull();
-        series.Select(s => s.Code).ShouldBe(["CUST", "RCPT", "SHIP", "SO"]);
+        series.Select(s => s.Code).ShouldBe(["ADJ", "CUST", "RCPT", "SHIP", "SO"]);
         series.Single(s => s.Code == "CUST").NextNumber.ShouldBe("CUST-00001");
     }
 
