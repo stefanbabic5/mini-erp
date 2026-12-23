@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Invoicing module. Only InvoicingModule (registration) and types in the MiniErp.Invoicing.Contracts
-    namespace may be public; everything else is internal. tests/MiniErp.ArchitectureTests
-    enforces this and the module boundaries (ADR-0001).
+    Invoicing module. Only InvoicingModule (registration) and EF Core's generated migrations may be
+    public; everything else is internal. What other modules may use goes into a separate
+    MiniErp.Invoicing.Contracts project (ADR-0011). tests/MiniErp.ArchitectureTests enforces this
+    and the module boundaries (ADR-0001).
   -->
 
   <ItemGroup>

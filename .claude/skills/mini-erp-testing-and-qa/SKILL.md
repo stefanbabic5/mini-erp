@@ -23,7 +23,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-12-23: `dotnet test` runs **160** tests (9 architecture, 151
+State on 2026-12-23: `dotnet test` runs **197** tests (11 architecture, 186
 integration), all green, in about 16 seconds with Docker running. Trust the output of
 a fresh run over this number.
 
@@ -44,7 +44,7 @@ Terms, defined once:
 
 | Project | What it checks | Needs Docker |
 |---|---|---|
-| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the module list in `Modules.cs` | no |
+| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the module and contracts lists in `Modules.cs` | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
 There is **no unit test project** (specification §9 asks for unit tests on the domain;
@@ -279,15 +279,17 @@ What makes it a proof, and what a new parallel test must also do:
 For phase 2 (BR-02), specification §8 and ADR-0008 already fix what the proof must
 show: N parallel releases for more units than exist, exactly the stock-covered ones
 succeed, `Available` is never negative, and the ledger sum equals the balances. That
-test does not exist yet. Two things about writing it:
+test does not exist yet. Both halves have a working example in
+`Inventory/StockReceiptTests.cs` (2026-12-23):
 
-- It must go **through HTTP**, because a module's internals are not visible to the
-  test project: `Task.WhenAll` over N calls, each with its own
-  `api.CreateClientFor(tenant, "Sales")` posting a release, then assert the exact
-  number of successes and of 409 answers with `inventory.insufficient_stock`.
-- The reconciliation half must read the ledger and the balances. Whether through an
-  endpoint or through raw SQL with an explicit tenant condition is an open question
-  (mini-erp-architecture-contract §6).
+- **Through HTTP**, because a module's internals are not visible to the test project:
+  `Parallel_receipts_for_the_same_item_add_up_exactly` fires 20 receipts with
+  `Task.WhenAll`, each with its own `api.CreateClientFor(...)`, and asserts every status
+  and the exact balance. For releases, assert the exact number of successes and of 409
+  answers with `inventory.insufficient_stock`.
+- **Reconciliation through raw SQL** that filters by tenant itself:
+  `ShouldReconcileAsync` gets `NpgsqlDataSource` from `api.Services` and compares every
+  balance with the sum of its ledger entries.
 
 ## 6. Which rules have a proof today
 
@@ -298,7 +300,7 @@ From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
 | BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers) | only the flag; "a blocked item cannot be added to an order" needs orders (phase 2) |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint; blocking a warehouse arrives with stock receipts |
-| BR-13 | 13 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, number series | per feature; a new entity is unproven until its own test exists |
+| BR-13 | 15 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
 | BR-01 to BR-08, BR-14, BR-16 | nothing | not built |
@@ -315,7 +317,7 @@ ADR-0008; none of it exists):
 | BR-07, BR-08, BR-11 | the lifecycle table in §4 |
 | BR-14 idempotency | the same key and body returns the original response without repeating the effect; the same key with another body answers 422 |
 | BR-16 back order and close remainder | a partial shipment keeps the rest reserved; closing releases it and cannot be undone |
-| ledger and balance reconcile | a test that sums the ledger and compares it with every balance row |
+| ledger and balance reconcile | exists: `Ledger_and_balances_reconcile` (and inside the parallel receipt test); keep calling `ShouldReconcileAsync` from every new posting test |
 
 Which test protects which architectural invariant (tenancy, security, boundaries): the
 table in mini-erp-architecture-contract §2.
@@ -326,7 +328,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 160 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: 197 passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.
@@ -345,7 +347,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 | Checking 404 with a role that lacks the permission | the request answers 403 before reaching the data; the test proves nothing about tenancy | the intruder is `Admin` |
 | `PUT` without `If-Match` in a cross-tenant test | fine today (load comes first, so it is 404), but the test then also depends on handler order | send a valid ETag |
 | Deserialising into the module's internal records | does not compile; and it would hide contract changes | private records in the test class |
-| The `--list-tests` count taken as the number of tests | it lists fewer than a run reports (142 against 160 on 2026-12-23): the validation theories whose rows are anonymous objects (three of them) are listed once | quote the run total |
+| The `--list-tests` count taken as the number of tests | it lists fewer than a run reports (179 against 197 on 2026-12-23): the validation theories whose rows are anonymous objects (three of them) are listed once | quote the run total |
 | Docker stopped | every integration test fails in the fixture, with a container error rather than an assertion | start Docker; mini-erp-build-and-run §7 |
 | Parallel tasks sharing one scope or DbContext | no real concurrency; a DbContext is also not thread-safe | one scope per task |
 | A test that passes with the feature removed | it asserts too little (status code only) | planted-bug check |

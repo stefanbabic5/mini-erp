@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Catalog module. Only CatalogModule (registration) and types in the MiniErp.Catalog.Contracts
-    namespace may be public; everything else is internal. tests/MiniErp.ArchitectureTests
-    enforces this and the module boundaries (ADR-0001).
+    Catalog module. Only CatalogModule (registration) and EF Core's generated migrations may be
+    public; everything else is internal. What other modules may use goes into a separate
+    MiniErp.Catalog.Contracts project (ADR-0011). tests/MiniErp.ArchitectureTests enforces this
+    and the module boundaries (ADR-0001).
   -->
 
   <ItemGroup>
@@ -12,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MiniErp.Platform\MiniErp.Platform.csproj" />
+    <ProjectReference Include="..\MiniErp.Catalog.Contracts\MiniErp.Catalog.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

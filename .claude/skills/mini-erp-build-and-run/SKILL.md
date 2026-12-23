@@ -150,7 +150,7 @@ Reading a response code:
 | Tests by name | `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"` |
 | Tests by class | `dotnet test --project tests/MiniErp.IntegrationTests --filter-class "*ItemEndpointTests"` |
 | Tests by VSTest-style expression | `dotnet test --project tests/MiniErp.ArchitectureTests --filter "FullyQualifiedName~Platform_does"` |
-| List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports, 142 against 160 on 2026-12-23: the validation theories whose data rows are anonymous objects are listed once) |
+| List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports, 179 against 197 on 2026-12-23: the validation theories whose data rows are anonymous objects are listed once) |
 | Is the API up? | `curl -s -o /dev/null -w "%{http_code}" http://localhost:5100/health/ready` (200 = ready, 503 = no database, 000 = not running) |
 | Run the API | `dotnet run --project src/MiniErp.Api` |
 | Restore the local tools (`dotnet-ef`) | `dotnet tool restore` |

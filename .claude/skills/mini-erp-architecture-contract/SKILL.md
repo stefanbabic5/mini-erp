@@ -54,8 +54,9 @@ Terms, defined once:
 | Shared tables with a tenant column; tenant only from the token | [0003](../../../docs/adr/0003-multi-tenancy.md) | `Platform/Database/ModuleDbContext.cs`, `TenantSaveChangesInterceptor.cs`, `Platform/Security/TenantContext.cs` | BC separates companies by table name; here it is a column plus a filter |
 | Keycloak issues tokens; the API only validates them | [0006](../../../docs/adr/0006-keycloak-for-identity.md) | `Platform/Security/SecurityRegistration.cs`, `deploy/keycloak/realm-mini-erp.json` | Like Entra ID in front of BC |
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
-| Number series: gaps allowed for CUST/SO/SHIP | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
+| Number series: gaps allowed for CUST/SO/SHIP/RCPT | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
+| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/`, `Catalog/Items/CatalogItems.cs`, used by `Inventory/Receipts/` | like calling another extension's public codeunit through an interface |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -68,7 +69,7 @@ check (mini-erp-change-control §6).
 |---|---|---|---|
 | I1 | A module never references another module's project. | Project references; nothing else stops it at compile time | `ModuleBoundaryTests.Module_does_not_depend_on_another_module` |
 | I2 | Platform references no module. | same | `ModuleBoundaryTests.Platform_does_not_depend_on_any_module` |
-| I3 | A module's only public types are `<Name>Module`, types in `MiniErp.<Name>.Contracts`, and EF's generated `MiniErp.<Name>.Migrations` classes. | `internal` on everything else | `ModuleBoundaryTests.Module_exposes_only_its_registration_class_and_contracts` |
+| I3 | A module's only public types are `<Name>Module` and EF's generated `MiniErp.<Name>.Migrations` classes; what other modules use lives in a separate contracts project (I15). | `internal` on everything else | `ModuleBoundaryTests.Module_exposes_only_its_registration_class_and_migrations` |
 | I4 | The tenant comes only from the token's `tenant_id` claim. | `HttpTenantContext` reads `User.FindTenantId()`; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403) |
 | I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows` |
 | I6 | An insert gets the current tenant; an insert, update or delete of another tenant's row throws `CrossTenantWriteException`, even after `IgnoreQueryFilters()`. | `TenantSaveChangesInterceptor`, attached by `AddModuleDbContext<T>()` | `TenantIsolationTests.BR13_insert...`, `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing...`, `BR13_deleting...` |
@@ -80,6 +81,7 @@ check (mini-erp-change-control §6).
 | I12 | Items and customers are never deleted. | No `DELETE` endpoint is mapped | `BR12_items_cannot_be_deleted`, `Customers_cannot_be_deleted` (405) |
 | I13 | The API starts and reports "not ready" while PostgreSQL is down. | `/health/ready` runs `DatabaseHealthCheck`; migrations run on start only when `Database:MigrateOnStartup` is true | `HostingTests.Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` |
 | I14 | Errors leave the API as RFC 9457 Problem Details. | `AddProblemDetails`, `UseExceptionHandler`, `UseStatusCodePages` in `Program.cs` | `HostingTests.Unknown_route_answers_404_as_problem_details` |
+| I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -145,19 +147,22 @@ Adding a permission touches four places: mini-erp-add-feature §7.
 - Platform has `InternalsVisibleTo("MiniErp.IntegrationTests")`; modules do not. Module
   behaviour is tested through HTTP.
 
-### Cross-module calls and transactions: not designed yet
+### Cross-module calls: designed (ADR-0011); cross-module transactions: not designed yet
 
-**No module calls another module yet**, and no code opens a transaction across two
-DbContexts (`git grep -n "BeginTransaction\|UseTransaction" -- src` finds nothing).
-Phase 2 needs both at once:
+**Calls** go through a separate `MiniErp.<Name>.Contracts` project (ADR-0011, 2026-12-23).
+The first one: Inventory's stock receipts ask Catalog for items through
+`MiniErp.Catalog.Contracts.ICatalogItems` (one call for all lines). The implementation
+(`Catalog/Items/CatalogItems.cs`) is internal, uses `CatalogDbContext`, and runs in the
+caller's DI scope, so the tenant filter applies; a contract never takes a tenant id.
+Architecture tests: a contracts project references no module, no other contracts project
+and no EF Core, and holds only public interfaces and records.
 
-| Need | What the documents fix | What is open |
-|---|---|---|
-| A sales order line reads an item's price and blocked flag (Sales → Catalog) | ADR-0001: only through a public contract in `MiniErp.<Name>.Contracts`, called in-process | where the interface lives and how the host connects two modules that may not reference each other |
-| Releasing an order changes the order (Sales) and reserves stock (Inventory) atomically | ADR-0001: "Operations that must be atomic across modules ... share one database transaction" | the mechanism: each module's DbContext takes its own connection from the shared `NpgsqlDataSource`, so two contexts do not share a transaction by themselves |
-
-Both are real design choices. Stop, lay out the options and their consequences for the
-maintainer, and expect an ADR before code.
+**Transactions across modules** are still open. No code opens one
+(`git grep -n "BeginTransaction\|UseTransaction" -- src` finds nothing), and each module's
+DbContext takes its own connection from the shared `NpgsqlDataSource`, so two contexts do
+not share a transaction by themselves. ADR-0001 requires it for operations that must be
+atomic across modules (posting a shipment writes Sales and Inventory). Stop, lay out the
+options and their consequences for the maintainer, and expect an ADR before shipments.
 
 ## 6. Decided but not built
 
@@ -165,8 +170,8 @@ Do not describe any of these as existing. Each has an ADR; none has code or a te
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | Entities, the database role without UPDATE/DELETE on the ledger (a second role and connection: mini-erp-config-and-flags §8), the reconciliation test |
-| Stock reservation with optimistic concurrency and whole-unit-of-work retry (BR-02) | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | The retry helper ("a single helper used by every command that writes balances", so it belongs in Platform), fixed order by item id, the parallel release test. A retry must start from a fresh read: a DbContext whose save failed still tracks the stale rows |
+| Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. Missing: the database role without UPDATE/DELETE on the ledger (decided, D2-09; a second role and connection: mini-erp-config-and-flags §8) |
+| Stock reservation with optimistic concurrency and whole-unit-of-work retry (BR-02) | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | **The retry helper is built** (`Inventory/Ledger/StockWriteRetry.cs`; only Inventory writes balances, so it lives there): the unit of work is rebuilt from a fresh read after `ChangeTracker.Clear()`, balance rows are touched in item id order, and `Parallel_receipts_for_the_same_item_add_up_exactly` proves it for receipts. Missing: reservations and the parallel release test |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
 | Idempotency keys (BR-14) | none yet; specification §6 and §4.5 (`IdempotencyRecord`) | Everything, including the ADR. It is Platform-wide and will change every state-changing `POST` |
@@ -176,24 +181,22 @@ Do not describe any of these as existing. Each has an ADR; none has code or a te
 
 No document answers these. Each is the maintainer's decision; several need an ADR.
 
-1. The cross-module contract and the cross-module transaction (§5).
-2. Another tenant's id in a request **body** (`customerId`, `itemId`, `warehouseId` on
-   an order). BR-13 fixes 404 for an id in the route; the answer for a body field
-   (404, or a 400/409 validation error) is not decided.
-3. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
+1. The cross-module transaction (§5).
+2. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
    a line does not change the header row.
-4. The type and precision of quantities. BR-10 covers money only.
-5. Where `PostedBy` comes from: nothing exposes the current user id as a service yet
-   (only `CurrentUserEndpoint` reads the `sub` claim).
-6. How a test reads another module's tables for the ledger reconciliation (module
-   internals are not visible to the test project).
-7. Cursor paging for lists that grow (specification §7) has no reference
-   implementation.
+3. Cursor paging for lists that grow (specification §7) has no reference
+   implementation (a ledger list endpoint waits for it).
+
+Answered on 2026-12-23: cross-module calls (ADR-0011); another tenant's or an unknown id
+in a request body answers 400 naming the field, like an unknown one (D2-14, stock
+receipts); quantities are `numeric(18,3)` (D2-08); `PostedBy` is the user name from the
+token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL that
+filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
 Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
 (ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`,
 `/close-remainder`, `/shipments` under `/api/sales/orders/{id}` (specification §7); the
-series `SO` and `SHIP` already exist in `NumberSeriesCodes`.
+series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts).
 
 ## 7. Known weak points (2026-11-15)
 

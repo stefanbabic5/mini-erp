@@ -9,6 +9,7 @@ public static class NumberSeriesCodes
     public const string Customer = "CUST";
     public const string SalesOrder = "SO";
     public const string Shipment = "SHIP";
+    public const string StockReceipt = "RCPT";
 
     public sealed record Format(string Prefix, int Digits);
 
@@ -17,6 +18,7 @@ public static class NumberSeriesCodes
         [Customer] = new("CUST-", 5),
         [SalesOrder] = new("SO-", 5),
         [Shipment] = new("SHIP-", 5),
+        [StockReceipt] = new("RCPT-", 5),
     };
 
     public static bool IsKnown(string code) => Defaults.ContainsKey(code);

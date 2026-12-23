@@ -43,11 +43,10 @@ public class ModuleBoundaryTests
 
     [Theory]
     [MemberData(nameof(Modules.Names), MemberType = typeof(Modules))]
-    public void Module_exposes_only_its_registration_class_and_contracts(string moduleName)
+    public void Module_exposes_only_its_registration_class_and_migrations(string moduleName)
     {
         var module = Modules.All[moduleName];
         var registrationClass = $"MiniErp.{moduleName}.{moduleName}Module";
-        var contractsNamespace = $"MiniErp.{moduleName}.Contracts";
 
         // EF Core generates migration classes as public; they describe the module's own schema
         // and no other module can use them, so they are the one allowed exception.
@@ -55,13 +54,50 @@ public class ModuleBoundaryTests
 
         var unexpectedPublicTypes = module.GetExportedTypes()
             .Where(type => type.FullName != registrationClass)
-            .Where(type => !IsInNamespace(type, contractsNamespace) && !IsInNamespace(type, migrationsNamespace))
+            .Where(type => !IsInNamespace(type, migrationsNamespace))
             .Select(type => type.FullName)
             .ToList();
 
+        // What other modules may use lives in a separate MiniErp.<Name>.Contracts project (ADR-0011).
         unexpectedPublicTypes.ShouldBeEmpty(
-            $"everything in the {moduleName} module except {registrationClass} and {contractsNamespace} must be internal");
+            $"everything in the {moduleName} module except {registrationClass} and its migrations must be internal");
     }
+
+    [Theory]
+    [MemberData(nameof(Modules.ContractsNames), MemberType = typeof(Modules))]
+    public void Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core(string moduleName)
+    {
+        var contracts = Modules.Contracts[moduleName];
+        var forbidden = Modules.All.Values.Append(Modules.Platform)
+            .Concat(Modules.Contracts.Values.Where(other => other != contracts))
+            .Select(assembly => assembly.GetName().Name)
+            .ToHashSet();
+
+        var references = ReferencedAssemblyNames(contracts).ToList();
+
+        references.Where(forbidden.Contains).ShouldBeEmpty(
+            $"MiniErp.{moduleName}.Contracts holds only interfaces and records that other modules use (ADR-0011)");
+        references.ShouldNotContain(name => name != null && name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal),
+            $"MiniErp.{moduleName}.Contracts must not expose EF Core (ADR-0011)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modules.ContractsNames), MemberType = typeof(Modules))]
+    public void Contracts_project_holds_only_public_interfaces_and_records(string moduleName)
+    {
+        var contracts = Modules.Contracts[moduleName];
+
+        var otherTypes = contracts.GetExportedTypes()
+            .Where(type => !type.IsInterface && !IsRecord(type))
+            .Select(type => type.FullName)
+            .ToList();
+
+        otherTypes.ShouldBeEmpty($"MiniErp.{moduleName}.Contracts holds only interfaces and records, no logic (ADR-0011)");
+    }
+
+    // The C# compiler gives every record a compiler-generated EqualityContract property.
+    private static bool IsRecord(Type type) =>
+        type.GetProperty("EqualityContract", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) is not null;
 
     private static bool IsInNamespace(Type type, string @namespace) =>
         type.Namespace == @namespace || type.Namespace?.StartsWith(@namespace + ".", StringComparison.Ordinal) == true;

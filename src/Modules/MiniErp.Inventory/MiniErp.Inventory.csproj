@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Inventory module. Only InventoryModule (registration) and types in the MiniErp.Inventory.Contracts
-    namespace may be public; everything else is internal. tests/MiniErp.ArchitectureTests
-    enforces this and the module boundaries (ADR-0001).
+    Inventory module. Only InventoryModule (registration) and EF Core's generated migrations may be
+    public; everything else is internal. What other modules may use goes into a separate
+    MiniErp.Inventory.Contracts project (ADR-0011). tests/MiniErp.ArchitectureTests enforces this
+    and the module boundaries (ADR-0001).
   -->
 
   <ItemGroup>
@@ -12,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MiniErp.Platform\MiniErp.Platform.csproj" />
+    <!-- Catalog only through its contracts (ADR-0011): item lookups for stock receipts. -->
+    <ProjectReference Include="..\MiniErp.Catalog.Contracts\MiniErp.Catalog.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

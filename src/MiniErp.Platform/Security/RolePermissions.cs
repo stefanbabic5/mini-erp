@@ -15,6 +15,7 @@ public static class RolePermissions
                 Permissions.CustomersRead,
                 Permissions.CustomersWrite,
                 Permissions.WarehousesRead,
+                Permissions.StockRead,
             },
             [Roles.Warehouse] = new HashSet<string>
             {
@@ -23,12 +24,15 @@ public static class RolePermissions
                 Permissions.CustomersRead,
                 Permissions.WarehousesRead,
                 Permissions.WarehousesWrite,
+                Permissions.StockRead,
+                Permissions.StockWrite,
             },
             [Roles.Finance] = new HashSet<string>
             {
                 Permissions.CatalogRead,
                 Permissions.CustomersRead,
                 Permissions.WarehousesRead,
+                Permissions.StockRead,
             },
         };
 

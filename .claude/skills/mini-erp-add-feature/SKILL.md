@@ -95,8 +95,8 @@ Copy the structure of `Item.cs`:
   line): it implements `ITenantOwned`, even where specification §4 lists its fields
   without `TenantId`. ADR-0003 puts a `TenantId` column on every tenant-scoped row,
   and only `ITenantOwned` gives a row its filter and write guard.
-- Quantities: their type and precision are not decided (BR-10 covers money only). Ask
-  the maintainer before the first Inventory migration.
+- Quantities are `decimal` with 3 decimals, `HasPrecision(18, 3)` (D2-08); money stays at 2
+  (BR-10).
 
 ## 4. Mapping and migration
 
@@ -138,14 +138,14 @@ Rules for migrations:
 
 - Never edit or delete a migration that is on `main`. A correction is a new migration.
 - A migration that is only on your branch and is wrong: take it out and add it again.
-  `dotnet ef migrations remove` (same `--project`, `--startup-project`, `--context`)
-  is the tool for that, but it has **not been run in this repository**, and it asks
-  the database whether the migration was applied, which the design-time connection
-  cannot answer. If it fails: delete the migration's two new files
-  (`<timestamp>_<Name>.cs` and `.Designer.cs`) and restore the snapshot with
+  `dotnet ef migrations remove` does **not** work here: it asks the database whether the
+  migration was applied, and the design-time connection has no password ("No password has
+  been provided", seen 2026-12-23). Instead: delete the migration's two new files
+  (`<timestamp>_<Name>.cs` and `.Designer.cs`), restore the snapshot with
   `git restore src/Modules/MiniErp.<Name>/Migrations/<Name>DbContextModelSnapshot.cs`
-  (for a module's very first migration, delete the snapshot too). Also not exercised;
-  confirm with `has-pending-model-changes` after adding the migration again.
+  (for a module's very first migration, delete the snapshot too), add the migration again
+  and confirm with `has-pending-model-changes`. Done this way on 2026-12-23 for
+  `StockReceiptsAndLedger`.
 - Migration classes are public and live in `MiniErp.<Name>.Migrations`; the
   architecture test allows exactly that namespace.
 - A connection error mentioning `mini_erp_design_time` during `dotnet ef migrations list`
@@ -274,8 +274,21 @@ and works with `NextAsync`. Update specification §4.5 and the expectations in
 with a permission, the handler, a test for the action, a 403 test for a role without
 the permission, and one more line in the entity's cross-tenant test.
 
-**The first call from one module to another, or one transaction across two modules:**
-stop. Neither the contract shape nor the shared-transaction mechanism is designed
+**A call from one module to another** (ADR-0011; reference: `ICatalogItems`):
+
+1. If the offering module has no contracts project yet, create
+   `src/Modules/MiniErp.<Name>.Contracts/` (an empty SDK project, no references), add it to
+   `MiniErp.slnx`, reference it from the offering module, and add it to
+   `Modules.Contracts` in `tests/MiniErp.ArchitectureTests/Modules.cs` (plus a project
+   reference in that test project).
+2. In it, a public interface shaped for the caller (work on a set of ids, one query) and
+   public records for the results. No logic, no EF Core, no tenant id parameter.
+3. In the offering module, an `internal` class implements it on top of its own DbContext;
+   register it in `Add<Name>Module` (`services.AddScoped<IThing, Thing>()`).
+4. The calling module references only the contracts project and takes the interface as a
+   handler parameter.
+
+**One transaction across two modules:** stop. It is not designed
 (mini-erp-architecture-contract §5). Present options to the maintainer; expect an ADR. The
 other open questions for phase 2 are listed in mini-erp-architecture-contract §6.
 
@@ -285,9 +298,9 @@ other open questions for phase 2 are listed in mini-erp-architecture-contract §
 |---|---|---|
 | Entity without `ITenantOwned` | rows are visible to every tenant; no test fails until a cross-tenant test exists | the entity checklist; write the cross-tenant test first |
 | A unique index without `TenantId` | tenant B cannot use a SKU tenant A used | start every unique index with `TenantId`; test "the same value in another tenant is allowed" |
-| A public type in a module | `Module_exposes_only_its_registration_class_and_contracts` fails | `internal` by default |
+| A public type in a module | `Module_exposes_only_its_registration_class_and_migrations` fails | `internal` by default |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, last recipe |
-| Retrying after `DbUpdateConcurrencyException` with the same DbContext (phase 2, ADR-0008; not built) | the context still tracks the stale rows, so the retry fails again or saves wrong data | a retry starts from a fresh read in a fresh scope; design the helper with the maintainer before coding |
+| Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |

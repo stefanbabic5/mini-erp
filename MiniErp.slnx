@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/MiniErp.Catalog/MiniErp.Catalog.csproj" />
+    <Project Path="src/Modules/MiniErp.Catalog.Contracts/MiniErp.Catalog.Contracts.csproj" />
     <Project Path="src/Modules/MiniErp.Inventory/MiniErp.Inventory.csproj" />
     <Project Path="src/Modules/MiniErp.Invoicing/MiniErp.Invoicing.csproj" />
     <Project Path="src/Modules/MiniErp.Sales/MiniErp.Sales.csproj" />
