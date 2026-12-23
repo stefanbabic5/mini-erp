@@ -32,12 +32,8 @@ builder.Services
 
 var app = builder.Build();
 
-// Development and tests bring the database schema up to date on start. Other environments
-// apply migrations as a separate deployment step instead.
-if (app.Configuration.GetValue<bool>(DatabaseRegistration.MigrateOnStartupSetting))
-{
-    await app.Services.MigrateModuleDatabasesAsync();
-}
+// The API never changes the database schema: it connects as the application role, and
+// MiniErp.Migrator applies the migrations as the owner role beforehand (ADR-0012).
 
 // Unhandled exceptions become a 500 Problem Details response without internal details;
 // error status codes without a body (404, 401, 403) get a Problem Details body too.

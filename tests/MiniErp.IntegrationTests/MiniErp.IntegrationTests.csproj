@@ -12,6 +12,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MiniErp.Api\MiniErp.Api.csproj" />
+    <ProjectReference Include="..\..\src\MiniErp.Migrator\MiniErp.Migrator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The init script compose.yaml mounts into PostgreSQL; ApiFactory copies it into the test container. -->
+    <None Include="..\..\deploy\postgres\init\**" LinkBase="postgres-init" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

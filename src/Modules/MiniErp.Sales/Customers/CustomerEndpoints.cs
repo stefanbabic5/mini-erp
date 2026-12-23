@@ -47,7 +47,7 @@ internal static class CustomerEndpoints
         customers.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.CustomersWrite)
             .WithName("BlockCustomer")
-            .WithSummary("Blocks the customer for new orders (BR-11). Customers are never deleted.");
+            .WithSummary("Blocks the customer for new orders (BR-11). Customers are blocked rather than deleted.");
 
         customers.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.CustomersWrite)

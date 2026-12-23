@@ -115,7 +115,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 - **PostedShipment** + lines: immutable record of what was shipped, with `No`, `SalesOrderId`, `PostedAt` and the quantity per line.
 
 ### 4.4 Invoicing
-- **PostedInvoice** + lines: immutable. `No` (gapless, [ADR-0009](adr/0009-document-numbering.md)), `SalesOrderId`, customer snapshot, `PostingDate`, line amounts, `NetAmount`, `VatAmount`, `GrossAmount`, `EInvoiceStatus`.
+- **PostedInvoice** + lines: immutable. `No` (gapless, [ADR-0009](adr/0009-document-numbering.md)), `SalesOrderId`, customer snapshot, `PostingDate`, line amounts, `NetAmount`, `VatAmount`, `GrossAmount`, `EInvoiceStatus`. *Open for phase 3:* `EInvoiceStatus` changes after posting, so it either lives only in `EInvoiceSubmission` or gets an `UPDATE` grant on that column alone ([ADR-0012](adr/0012-database-roles-and-privileges.md)).
 - **PostedCreditMemo** + lines: immutable, references the invoice it corrects. *(Phase 3, stretch.)*
 - **EInvoiceSubmission**: `InvoiceId`, `ExternalId`, `Status` (`Pending`, `Sent`, `Accepted`, `Rejected`, `Failed`), `Attempts`, `LastError`, timestamps.
 
@@ -158,12 +158,12 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 
 | Id | Rule |
 |---|---|
-| **BR-01** | Ledger entries are never updated or deleted. Corrections are new entries. |
+| **BR-01** | Ledger entries are never updated or deleted. Corrections are new entries. The database enforces it: the API's role may only read and insert ledger entries ([ADR-0012](adr/0012-database-roles-and-privileges.md)). |
 | **BR-02** | `Available = OnHand − Reserved`. A reservation never makes `Available` negative, under any concurrency. |
 | **BR-03** | `OnHand` never goes negative. A negative adjustment larger than the available quantity is refused. |
 | **BR-04** | Shipped quantity per line ≤ reserved quantity for that line. |
 | **BR-05** | Invoiced quantity per line ≤ shipped quantity for that line. |
-| **BR-06** | Posted shipments, invoices and credit memos are immutable. Mistakes are corrected with a credit memo or a shipment reversal. |
+| **BR-06** | Posted documents (stock receipts, adjustments, shipments, invoices, credit memos) are immutable. Mistakes are corrected with a new document: an adjustment, a credit memo or a shipment reversal. The database enforces it: the API's role may only read and insert posted documents and their lines ([ADR-0012](adr/0012-database-roles-and-privileges.md)). |
 | **BR-07** | Released orders cannot have their lines edited. Reopen first. |
 | **BR-08** | Price, VAT rate, item name and customer data are copied onto the document when it is created. Later catalog changes do not alter existing documents. |
 | **BR-09** | Invoice and credit memo numbers are gapless and sequential per tenant per year (e.g. `INV-2026-00001`). Order, shipment and customer numbers are unique but may have gaps. |
@@ -234,6 +234,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 ### Later, optional
 - A Business Central (AL) extension that sends customers or orders into this system: a bridge between the two.
 - Reporting read models (stock valuation, sales per customer) with plain SQL.
+- Transfers between warehouses: one posted document that moves stock out of one warehouse and into another (two ledger entries in one transaction).
 
 ---
 

@@ -19,10 +19,5 @@ public static class DesignTimeDbContextOptions
             .UseSnakeCaseNamingConvention()
             .Options;
 
-    public static ITenantContext TenantContext { get; } = new NoTenant();
-
-    private sealed class NoTenant : ITenantContext
-    {
-        public Guid TenantId => throw new InvalidOperationException("There is no tenant at design time.");
-    }
+    public static ITenantContext TenantContext { get; } = new NoTenantContext();
 }

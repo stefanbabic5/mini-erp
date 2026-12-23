@@ -62,13 +62,17 @@ dotnet build
 dotnet test
 ```
 ```bash
+dotnet run --project src/MiniErp.Migrator
+```
+```bash
 dotnet run --project src/MiniErp.Api
 ```
 
 Expected: build ends with `0 Warning(s) 0 Error(s)`; the test summary shows
-`failed: 0` (121 tests on 2026-11-15; trust the output, not this number); the API
-listens on http://localhost:5100 and on first start creates the schemas `platform`,
-`catalog` and `sales`.
+`failed: 0` (202 tests on 2026-12-23; trust the output, not this number); the migrator
+logs "Applying migration ..." for every module and exits; the API listens on
+http://localhost:5100 as `mini_erp_app` and changes no schema. Run the migrator again
+after pulling new migrations: the API does not migrate.
 
 `dotnet run` keeps the terminal. Stop it with Ctrl+C.
 
@@ -79,7 +83,8 @@ on 2026-11-14, not repeated on 2026-11-15). Repeat it after any change to
 1. Stop the regular stack so its ports are free: `docker compose stop`.
 2. Clone into an empty folder outside this one.
 3. In the clone: `docker compose -p mini-erp-fresh up -d` (its own project name, so its
-   own empty volume), then `dotnet run --project src/MiniErp.Api`.
+   own empty volume), then `dotnet run --project src/MiniErp.Migrator` and
+   `dotnet run --project src/MiniErp.Api`.
 4. Check: `/health/ready` answers 200; the README's token command, copied as written,
    returns a token; `/api/platform/me` shows `alfa.sales`; `dotnet test` passes.
 5. Remove it: `docker compose -p mini-erp-fresh down -v`, delete the folder, then
@@ -89,7 +94,8 @@ on 2026-11-14, not repeated on 2026-11-15). Repeat it after any change to
 
 | What | URL / port | Started by | Notes |
 |---|---|---|---|
-| API | http://localhost:5100 | `dotnet run --project src/MiniErp.Api` | launch profile `http`, environment `Development` |
+| API | http://localhost:5100 | `dotnet run --project src/MiniErp.Api` | launch profile `http`, environment `Development`; logs in as `mini_erp_app` |
+| Migrator | none (runs and exits) | `dotnet run --project src/MiniErp.Migrator` | launch profile `migrate`, environment `Development`; logs in as the owner `mini_erp` |
 | API reference (Scalar) | http://localhost:5100/scalar | the API, Development only | answers 302 then the UI; paste a token under *Authentication* |
 | OpenAPI document | http://localhost:5100/openapi/v1.json | the API, Development only | |
 | Liveness / readiness | http://localhost:5100/health/live, `/health/ready` | the API | anonymous; ready is 503 while PostgreSQL is unreachable |
@@ -152,11 +158,12 @@ Reading a response code:
 | Tests by VSTest-style expression | `dotnet test --project tests/MiniErp.ArchitectureTests --filter "FullyQualifiedName~Platform_does"` |
 | List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports, 179 against 197 on 2026-12-23: the validation theories whose data rows are anonymous objects are listed once) |
 | Is the API up? | `curl -s -o /dev/null -w "%{http_code}" http://localhost:5100/health/ready` (200 = ready, 503 = no database, 000 = not running) |
+| Apply migrations | `dotnet run --project src/MiniErp.Migrator` |
 | Run the API | `dotnet run --project src/MiniErp.Api` |
 | Restore the local tools (`dotnet-ef`) | `dotnet tool restore` |
 | List a module's migrations | `dotnet ef migrations list --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext` |
 | Model and migrations in sync? | `dotnet ef migrations has-pending-model-changes --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext` |
-| SQL prompt | `docker compose exec postgres psql -U mini_erp -d mini_erp` |
+| SQL prompt | `docker compose exec postgres psql -U mini_erp -d mini_erp` (owner); as the API sees it: `docker compose exec -e PGPASSWORD=mini_erp_app_dev postgres psql -h localhost -U mini_erp_app -d mini_erp` |
 | What CI did on a PR | `gh pr checks <number>` |
 
 For Sales use `src/Modules/MiniErp.Sales` and `SalesDbContext`, for Inventory
@@ -178,7 +185,7 @@ those three commands.
 - **Dashboard** (http://localhost:18888): the same logs plus traces and metrics, but
   only when the API was started with the `http` launch profile, which sets
   `OTEL_EXPORTER_OTLP_ENDPOINT`. Tests never export telemetry.
-- **Schema**: applied by the API at start-up in Development (`Database:MigrateOnStartup`).
+- **Schema**: applied by the migrator (`src/MiniErp.Migrator`), as the owner; the API never migrates.
   Each module records its applied migrations in `<schema>.__ef_migrations_history`.
 - **Build output**: `bin/` and `obj/` under each project, git-ignored.
 
@@ -193,7 +200,10 @@ those three commands.
 | A warning fails the build | `TreatWarningsAsErrors` is on for every project (`Directory.Build.props`) | Fix the warning; do not suppress it |
 | Local `dotnet build` and `dotnet test` pass, but CI fails at Restore with `error NU190x` | A plain `dotnet restore` skips its work, the audit included, when nothing changed since the last restore; CI always restores from scratch (seen 2026-12-22 on PR #12) | Reproduce with `dotnet restore --force`. If no newer version of the direct package fixes it, pin the fixed version of the transitive one (mini-erp-change-control §5, step 8) |
 | The API exits at start with "Connection string 'MiniErp' is missing" (reproduced with `ASPNETCORE_ENVIRONMENT=Production` and `--no-launch-profile`) | It was started outside the Development environment, where `appsettings.Development.json` is not read | Use `dotnet run --project src/MiniErp.Api`; see mini-erp-config-and-flags |
-| The API exits at start with a PostgreSQL connection error | Migrations run at start-up in Development and PostgreSQL is not up | `docker compose up -d`, wait for `postgres` to be healthy |
+| The migrator exits with a PostgreSQL connection error | PostgreSQL is not up | `docker compose up -d`, wait for `postgres` to be healthy |
+| `/health/ready` answers 503 while PostgreSQL is up, and `docker compose logs postgres` shows `password authentication failed for user "mini_erp_app"` (reproduced 2026-12-23) | The volume was created before the application role existed; the init script runs only on an empty volume | `docker compose down -v`, `docker compose up -d`, `dotnet run --project src/MiniErp.Migrator` (deletes local data) |
+| Requests fail with `relation "<schema>.<table>" does not exist` | The migrator has not run since new migrations arrived | `dotnet run --project src/MiniErp.Migrator` |
+| The migrator's first run on an empty database logs `fail: ... Failed executing DbCommand ... FROM <schema>.__ef_migrations_history` four times, then applies everything (seen 2026-12-23) | EF Core reads the history table before it creates it | Harmless; the next lines say "Applying migration" |
 | Every request answers 401 right after `docker compose up -d` | Keycloak is still starting (it is the slowest container), so the API cannot fetch its signing keys | Wait until `curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/realms/mini-erp` prints 200. Not reproduced on 2026-11-15 (Keycloak was already up); treat as the first suspect, not a fact |
 | A customer number is not `CUST-00001` on a database that has been used | The tenant's series already advanced, or an Admin changed its format | Expected; numbers have gaps by design (ADR-0009). `docker compose down -v` starts clean |
 | `dotnet build` cannot overwrite a `.dll` (Windows) | The API from an earlier `dotnet run` is still running and holds its files | Stop it (Ctrl+C in its terminal) and build again. Not reproduced on 2026-11-15; standard Windows behaviour |

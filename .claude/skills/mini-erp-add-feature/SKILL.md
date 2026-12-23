@@ -132,7 +132,20 @@ Then:
    ```bash
    dotnet ef migrations has-pending-model-changes --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext
    ```
-3. Run `dotnet test`: every integration test applies all migrations to a fresh database.
+3. **A new table needs a grant in the same migration** (ADR-0012). Add, after the
+   generated code in `Up`, the exact privileges the code needs, and revoke them in `Down`:
+   ```csharp
+   migrationBuilder.Sql("""
+       GRANT SELECT, INSERT, UPDATE ON <schema>.<table> TO mini_erp_app;
+       """);
+   ```
+   Posted documents and ledger-like tables get only `SELECT, INSERT` (BR-01, BR-06);
+   master data may get `DELETE` (BR-12); balances and number series never do. A module's
+   first migration also grants `USAGE ON SCHEMA <schema>`. Then add the table to
+   `ExpectedTablePrivileges` in `tests/MiniErp.IntegrationTests/DatabasePrivilegeTests.cs`;
+   without both, that test fails and the API gets `permission denied`.
+4. Run `dotnet test`: every integration test applies all migrations to a fresh database,
+   through the migrator's code, and runs the API as the application role.
 
 Rules for migrations:
 
@@ -226,8 +239,10 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       → set the new ETag.
 - [ ] Business operations are actions: `POST /{id}/<verb>`, returning `NoContent` or the
       changed resource.
-- [ ] Master data is blocked, never deleted (`CLAUDE.md`; BR-12 for items and
-      warehouses): no `MapDelete` for it. This is not a ban on every removal: lines of
+- [ ] Master data is blocked, not deleted (`CLAUDE.md`): no `MapDelete` for it today.
+      BR-12 forbids deleting an item or warehouse with ledger entries; deleting one
+      without them is allowed by the rule (the database grants `DELETE`, ADR-0012) but
+      needs its own decision and a test that refuses it once entries exist. This is not a ban on every removal: lines of
       a draft order can be removed (specification §5).
 - [ ] Lists of master data: `search` with `EF.Functions.ILike` (case-insensitive
       `LIKE`), a stable `OrderBy`, `skip`/`take` clamped
