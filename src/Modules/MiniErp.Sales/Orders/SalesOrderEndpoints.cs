@@ -48,7 +48,7 @@ internal static class SalesOrderEndpoints
     }
 
     /// <summary>
-    /// Cursor paging (D2-33): the cursor is the id of the last order the client has seen. Ids are UUIDv7,
+    /// Cursor paging: the cursor is the id of the last order the client has seen. Ids are UUIDv7,
     /// ordered by creation time, so "older than the cursor" is "id less than the cursor", and orders
     /// created while the client pages never shift the pages it has not read yet.
     /// </summary>
@@ -118,7 +118,7 @@ internal static class SalesOrderEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        // An unknown id and another tenant's id give the same error (D2-14, BR-13). The warehouse is
+        // An unknown id and another tenant's id give the same error (BR-13). The warehouse is
         // asked through Inventory's contract only (ADR-0011).
         var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == request.CustomerId, cancellationToken);
         var warehouse = await warehouses.FindAsync(request.WarehouseId!.Value, cancellationToken);
@@ -137,7 +137,7 @@ internal static class SalesOrderEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        // Blocked is a state, not a bad request: the same request succeeds once unblocked (D2-28).
+        // Blocked is a state, not a bad request: the same request succeeds once unblocked.
         if (customer!.IsBlocked)
         {
             return Conflict("sales.customer_blocked", "The customer is blocked.", "A blocked customer gets no new orders (BR-11).");
@@ -151,7 +151,7 @@ internal static class SalesOrderEndpoints
         // Taken in its own short transaction: if saving fails below, the number is skipped, which order
         // numbers allow (ADR-0009).
         var no = await numberSeries.NextAsync(NumberSeriesCodes.SalesOrder, cancellationToken);
-        // Like Order Date from the work date in BC: today unless the user gives another date (D2-36).
+        // Like Order Date from the work date in BC: today unless the user gives another date.
         var orderDate = request.OrderDate ?? BusinessCalendar.Today(clock);
         var order = new SalesOrder(no, customer, warehouse.Id, orderDate);
         db.SalesOrders.Add(order);

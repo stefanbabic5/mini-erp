@@ -7,7 +7,7 @@ namespace MiniErp.Inventory.Adjustments;
 /// <summary>
 /// Rules for a stock adjustment. Errors are keyed by field name (<c>lines[2].entryType</c>) for a 400
 /// validation problem. An unknown id and another tenant's id give the same error, so nothing is
-/// revealed about other tenants (D2-14, BR-13). Whether there is enough stock is decided later, from a
+/// revealed about other tenants (BR-13). Whether there is enough stock is decided later, from a
 /// fresh read of the balances (BR-03).
 /// </summary>
 internal static class AdjustmentValidation

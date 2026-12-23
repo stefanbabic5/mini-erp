@@ -50,7 +50,7 @@ public static class DatabaseRegistration
 
     /// <summary>
     /// Registers a module's DbContext on the shared connection pool, with snake_case names and
-    /// the tenant guard, and records it so its migrations run at start-up.
+    /// the tenant guard, and records it so the migrator applies its migrations (ADR-0012).
     /// </summary>
     public static IServiceCollection AddModuleDbContext<TContext>(this IServiceCollection services)
         where TContext : ModuleDbContext

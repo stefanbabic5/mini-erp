@@ -5,8 +5,7 @@ description: >
   Load this when adding a feature folder to a module (entity, request/response
   records, validation, endpoints); when adding, changing or fixing an endpoint, an
   action (POST /{id}/something), a validation rule, an entity or a column; when
-  creating an EF Core migration or the first DbContext of a module (Inventory,
-  Invoicing); when adding a permission, a number series or an error code; when
+  creating an EF Core migration or the first DbContext of a module (Invoicing); when adding a permission, a number series or an error code; when
   starting phase 2 work such as warehouses, sales orders, order lines or the ledger;
   when copying src/Modules/MiniErp.Catalog/Items as a template; when dotnet ef
   migrations add or remove fails or produces an unexpected migration. The rules
@@ -27,8 +26,9 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-11-15: two features exist (items, customers). Everything about phase 2
-below is a pointer to a decision or an open question, never a description of code.
+State on 2026-12-24: Catalog has items; Sales has customers and draft order headers;
+Inventory has warehouses, stock receipts, stock adjustments and balances. Invoicing is an
+empty module. For a document that posts stock, start from §7, "A posted document".
 
 Before starting, on a branch (never `main`; see mini-erp-change-control):
 
@@ -76,7 +76,7 @@ call in `<Name>Module.Map<Name>Module`, a migration, and tests under
 Copy the structure of `Item.cs`:
 
 - `internal sealed class X : ITenantOwned`. **Without `ITenantOwned` the entity has no
-  tenant filter and no write guard.**
+  tenant filter and no write guard**; `Every_entity_of_every_module_is_tenant_owned` fails.
 - `public Guid TenantId { get; private set; }` and never assign it: the interceptor
   stamps it on insert.
 - `Id = Guid.CreateVersion7();` in the public constructor (time-ordered GUIDs keep the
@@ -95,7 +95,7 @@ Copy the structure of `Item.cs`:
   line): it implements `ITenantOwned`, even where specification §4 lists its fields
   without `TenantId`. ADR-0003 puts a `TenantId` column on every tenant-scoped row,
   and only `ITenantOwned` gives a row its filter and write guard.
-- Quantities are `decimal` with 3 decimals, `HasPrecision(18, 3)` (D2-08); money stays at 2
+- Quantities are `decimal` with 3 decimals, `HasPrecision(18, 3)`; money stays at 2
   (BR-10).
 
 ## 4. Mapping and migration
@@ -103,7 +103,9 @@ Copy the structure of `Item.cs`:
 In `<Name>DbContext.ConfigureModel` add the `DbSet` and the mapping. Rules:
 
 - `ToTable("<plural_snake_case>")`; column names become snake_case automatically.
-- Every unique index starts with `TenantId`: `HasIndex(x => new { x.TenantId, x.Sku }).IsUnique()`.
+- Every unique index on something a user can see or enter starts with `TenantId`:
+  `HasIndex(x => new { x.TenantId, x.Sku }).IsUnique()`. The one exception is a line's
+  position in its document, `(ReceiptId, LineNo)`: the document id already belongs to one tenant.
 - `HasMaxLength` on every string; `HasPrecision(18, 2)` on money.
 - Enums are stored as text: `.HasConversion<string>().HasMaxLength(n)`.
 - `.Property(x => x.Version).IsRowVersion()` maps `uint Version` to `xmin`.
@@ -179,12 +181,15 @@ module a database:
    `CatalogDbContextDesignTimeFactory`. `dotnet ef` needs it to build the context
    without a tenant.
 3. In `<Name>Module.Add<Name>Module` call `services.AddModuleDbContext<<Name>DbContext>();`.
-   That also registers the context for migrations at start-up.
+   That also records the context for the migrator. The migrator registers modules itself, so
+   the module must be in `MigratorRegistration.AddMiniErpMigrator` too (Invoicing already is).
 4. Create the first migration, as it was done for Inventory (schema `inventory`):
    ```bash
    dotnet ef migrations add InitialInventory --project src/Modules/MiniErp.Inventory --startup-project src/MiniErp.Api --context InventoryDbContext --output-dir Migrations
    ```
-5. No new package reference is needed: EF Core arrives through the reference to
+5. Add the new schema to `ExpectedSchemaPrivileges` in `DatabasePrivilegeTests.cs` (its
+   tables go to `ExpectedTablePrivileges`, as for every new table).
+6. No new package reference is needed: EF Core arrives through the reference to
    `MiniErp.Platform`.
 
 Last done for Inventory on 2026-12-23 (warehouses); follow the existing contexts line by line.
@@ -213,7 +218,8 @@ Copy `ItemEndpoints.cs`. For each endpoint:
 
 - [ ] Mapped inside `Map<Entity>Endpoints(this RouteGroupBuilder module)`, on
       `module.MapGroup("/<plural>")`. Ids in routes are `{id:guid}`.
-- [ ] `.RequireAuthorization(Permissions.X)`. Never a role, never nothing.
+- [ ] `.RequireAuthorization(Permissions.X)`. Never a role, never nothing:
+      `Every_endpoint_requires_a_permission_or_is_a_listed_exception` fails.
 - [ ] `.WithName("VerbNoun")` (unique across the API), and `.WithSummary(...)` when the
       name does not say enough.
 - [ ] The handler is a private static async method that takes the DbContext and a
@@ -225,8 +231,8 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       a tenant check by hand: the query filter already did it.
 - [ ] Validation failure → `TypedResults.ValidationProblem(errors)` (400).
 - [ ] Business conflict → `TypedResults.Problem(statusCode: 409, title, detail, extensions: { ["code"] = "<module>.<snake_case>" })`.
-      Existing codes: `catalog.duplicate_sku`, `sales.duplicate_tax_id`. A code is part
-      of the API: never rename one.
+      Existing codes: the `git grep` for error codes under "Provenance and maintenance". A
+      code is part of the API: never rename one.
 - [ ] A unique-index violation is caught as
       `DbUpdateException` whose inner exception is `PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }`.
       If the table has more than one unique index, also match `ConstraintName`
@@ -253,8 +259,9 @@ Copy `ItemEndpoints.cs`. For each endpoint:
 - [ ] A new state-changing `POST`: BR-14 will require an `Idempotency-Key` header on
       all of them. That mechanism is not built and has no ADR
       (mini-erp-architecture-contract §6); do not invent a local version of it.
-- [ ] A new conflict code follows `<module>.<snake_case>`. Already fixed by the
-      documents for phase 2: `inventory.insufficient_stock`.
+- [ ] A new conflict code follows `<module>.<snake_case>`. Reuse one that already means the
+      same: `inventory.insufficient_stock` is also the code for a release that lacks stock
+      (ADR-0008).
 
 Then register the group in the module class:
 `endpoints.MapModuleGroup(Name).MapItemEndpoints().Map<Entity>Endpoints();` (each
@@ -278,7 +285,7 @@ for invoice numbers, which must be gapless and are not built yet.
 4. `tests/MiniErp.IntegrationTests/PermissionMatrixTests.cs`: one row per role in
    `Matrix`. `Every_permission_is_in_the_matrix` fails until you do.
 
-Naming: lower-case, dot-separated, module first, like the existing five
+Naming: lower-case, dot-separated, module first, like the existing ones
 (`catalog.read`, `sales.customers.write`, `platform.number-series.manage`).
 
 **A new number series** (gaps allowed): add the code constant and its default format to
@@ -304,24 +311,57 @@ the permission, and one more line in the entity's cross-tenant test.
 4. The calling module references only the contracts project and takes the interface as a
    handler parameter.
 
+**A posted document** (built twice: `Inventory/Receipts/`, then `Inventory/Adjustments/`;
+copy the second when stock can go down). Every posting leaves an immutable document with
+lines next to its ledger entries.
+
+1. **Specification**: the document in §4, its number series in §4.5, the permission in §2.
+2. **Entities**: a header (`No`, `PostedAt`, `PostedBy`, `const string DocumentType`) and
+   lines (`LineNo`, `ItemId`, copies of the SKU and name, BR-08; a positive quantity). Both
+   `ITenantOwned`; no `Version`, no `UpdatedAt` and no method that changes them (BR-06).
+3. **Migration**: grant `SELECT, INSERT` only, and list both tables in
+   `ExpectedTablePrivileges`.
+4. **Validation in two steps**: the shape without the database (`ValidateShape`), then the
+   references (`ValidateReferencesAsync`). Items come from `ICatalogItems` in one call for all
+   lines. An unknown and another tenant's id give the same 400 on the field
+   (`lines[2].itemId`).
+5. **State that refuses** answers 409, not 400: `StockProblems`. Specification BR-17 says
+   which documents a blocked warehouse refuses; adjustments are not among them.
+6. **Number and time before the retry**: `INumberSeriesService.NextAsync`, `postedAt` and
+   `postedBy` (the user name from the token) are taken once, outside `StockWriteRetry`.
+7. **Everything else inside `StockWriteRetry.SaveAsync`**, built again on every attempt:
+   `StockBalances.ApplyAsync` with signed quantities (return `false` on a shortage), the
+   document, one `InventoryLedgerEntry` per line. One `SaveChanges`, one transaction.
+8. **Map the outcomes**: `Refused` → `InsufficientStock`, `Conflict` → `ConcurrentUpdate`, a
+   violated `OnHandNotNegativeConstraint` → `InsufficientStock([])`, `NumericValueOutOfRange`
+   → `QuantityOutOfRange`.
+9. **Endpoints**: `POST /` (201 with the body) and `GET /{id}`. No `PUT`, no `DELETE`, no ETag.
+10. **Tests** (`StockAdjustmentTests`, data from `StockTestData`): the balance and the entries
+    after posting, all or nothing, a parallel test, reconciliation, the ids of another tenant
+    in the body and in the route, and a
+    `BR06_the_database_refuses_...` test in `DatabasePrivilegeTests`.
+
+A shipment does not fit this recipe whole: it writes Sales and Inventory together, which is
+the open question below.
+
 **One transaction across two modules:** stop. It is not designed
-(mini-erp-architecture-contract §5). Present options to the maintainer; expect an ADR. The
-other open questions for phase 2 are listed in mini-erp-architecture-contract §6.
+(mini-erp-architecture-contract §5). Present options to the maintainer; expect an ADR.
 
 ## 8. Traps
 
 | Trap | What happens | Avoid by |
 |---|---|---|
-| Entity without `ITenantOwned` | rows are visible to every tenant; no test fails until a cross-tenant test exists | the entity checklist; write the cross-tenant test first |
+| Entity without `ITenantOwned` | rows are visible to every tenant; `Every_entity_of_every_module_is_tenant_owned` fails | the entity checklist; write the cross-tenant test first |
+| Endpoint without a permission | every role can call it (the fallback policy asks only for a tenant); `EndpointPermissionTests` fails | `.RequireAuthorization(Permissions.X)`; the exception list in that test is for endpoints that truly need none |
 | A unique index without `TenantId` | tenant B cannot use a SKU tenant A used | start every unique index with `TenantId`; test "the same value in another tenant is allowed" |
 | A public type in a module | `Module_exposes_only_its_registration_class_and_migrations` fails | `internal` by default |
-| A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, last recipe |
+| A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, "A call from one module to another" |
 | Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |
 | An unused `using`, parameter or variable | the build fails: warnings are errors | fix it, do not suppress |
-| Raw SQL | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter |
+| Raw SQL (other than the `GRANT` of §4) | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter |
 
 ## When NOT to use this skill
 
@@ -332,19 +372,20 @@ other open questions for phase 2 are listed in mini-erp-architecture-contract §
 | Adding a package the feature needs | mini-erp-change-control §5 |
 | A setting rather than code | mini-erp-config-and-flags |
 | Updating the specification, README or writing an ADR | mini-erp-docs-and-writing |
-| Stock reservation or the inventory ledger (phase 2's hard part) | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built, open questions) and mini-erp-testing-and-qa §5 (the proof standard). A dedicated campaign skill is planned (`CLAUDE.md`, "Skill library") |
+| Stock reservation or the inventory ledger (phase 2's hard part) | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built, open questions) and mini-erp-testing-and-qa §5 (the proof standard). A skill with the traps may follow once reservation is built (`CLAUDE.md`, "Skill library") |
 
 ## Provenance and maintenance
 
 Written 2026-11-15 from `src/Modules/MiniErp.Catalog`, `src/Modules/MiniErp.Sales`,
 `src/MiniErp.Platform` and PRs #6-#8. The `dotnet ef` commands for `list` and
-`has-pending-model-changes` were run that day; `migrations add` was last run for PR #8;
-`migrations remove` has not been run here. Re-verify what may drift:
+`has-pending-model-changes` were run that day; `migrations add` was last run for PR #19;
+`migrations remove` fails here (§4). The posted document recipe was written 2026-12-24 from
+receipts and adjustments. Re-verify what may drift:
 
 ```bash
 ls src/Modules/MiniErp.Catalog/Items src/Modules/MiniErp.Sales/Customers   # the file set of a feature
 git grep -n "RequireAuthorization" -- src/Modules                          # every endpoint has a permission
-git grep -n '\["code"\]' -- src                                            # existing error codes
+git grep -nE '"(catalog|sales|inventory|platform)\.[a-z]+_[a-z_]+"' -- src   # existing error codes
 git grep -n "AddModuleDbContext<" -- src                                   # which modules have a DbContext
 cat src/MiniErp.Platform/Security/Permissions.cs                           # current permissions
 dotnet ef migrations has-pending-model-changes --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext

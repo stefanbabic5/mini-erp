@@ -42,7 +42,7 @@ internal sealed class SalesOrder : ITenantOwned
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
-    /// <summary>UUIDv7: ordered by creation time, which the list's cursor relies on (D2-33).</summary>
+    /// <summary>UUIDv7: ordered by creation time, which the list's cursor relies on.</summary>
     public Guid Id { get; private set; }
 
     /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
@@ -73,7 +73,7 @@ internal sealed class SalesOrder : ITenantOwned
     /// <summary>PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002).</summary>
     public uint Version { get; private set; }
 
-    /// <summary>A draft's date can be changed, like Order Date on an open order in BC (D2-36).</summary>
+    /// <summary>A draft's date can be changed, like Order Date on an open order in BC.</summary>
     public void ChangeOrderDate(DateOnly orderDate)
     {
         OrderDate = orderDate;

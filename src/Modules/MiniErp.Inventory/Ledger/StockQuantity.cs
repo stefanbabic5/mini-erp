@@ -3,8 +3,8 @@ using System.Globalization;
 namespace MiniErp.Inventory.Ledger;
 
 /// <summary>
-/// The rules for a quantity on a stock document line: greater than zero, at most three decimals
-/// (D2-08), and small enough for the ledger and balance columns (numeric(18,3)).
+/// The rules for a quantity on a stock document line: greater than zero, at most three decimals,
+/// and small enough for the ledger and balance columns (numeric(18,3)).
 /// </summary>
 internal static class StockQuantity
 {

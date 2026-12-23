@@ -3,7 +3,7 @@ using MiniErp.Platform.Database;
 namespace MiniErp.Inventory.Receipts;
 
 /// <summary>
-/// A posted stock receipt: what came into a warehouse, when and by whom (D2-13). Immutable once
+/// A posted stock receipt: what came into a warehouse, when and by whom. Immutable once
 /// posted. Each line also becomes one <see cref="Ledger.InventoryLedgerEntry"/>.
 /// </summary>
 internal sealed class PostedReceipt : ITenantOwned

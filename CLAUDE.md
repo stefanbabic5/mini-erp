@@ -39,7 +39,7 @@ Guidance for Claude Code sessions in this repository.
 - Never commit to `main`. Work on branches: `feature/`, `fix/`, `docs/`, `test/`, `chore/`.
 - Never commit, push or create a remote without the maintainer's explicit go-ahead in the conversation.
 - Commit messages, PR descriptions, code and documents contain no AI attribution: no Co-Authored-By trailers, no 'Generated with' footers, no 'assisted by' tags.
-- Before a pull request is opened, the change gets a code review (`/code-review medium`) in a separate session that did not write it, so the reviewer has no stake in the change; every finding is fixed or answered in the PR.
+- Before a pull request is opened, the change gets a code review by the `mini-erp-reviewer` agent (`.claude/agents/`), started by the authoring session without asking. It has its own context and does not see the authoring conversation, so the reviewer has no stake in the change. Every finding is fixed or answered in the PR; a fix that adds or changes behaviour is reviewed again (`mini-erp-change-control` §4).
 - Pull requests are squash-merged by the maintainer; the squash commit takes the PR's title and description, and GitHub deletes the branch after the merge.
 
 ### 6. Language
@@ -71,7 +71,7 @@ Guidance for Claude Code sessions in this repository.
 - One folder per feature inside a module: entity, request/response records (`*Contracts.cs`), validation, endpoints. All `internal`.
 - Each endpoint requires a permission (`.RequireAuthorization(Permissions.X)`) and returns typed results (`Results<Ok<T>, NotFound, ValidationProblem, ...>`), so OpenAPI lists every response.
 - Validation returns `TypedResults.ValidationProblem(errors)` keyed by field name; business conflicts return a Problem with a stable `code` extension (e.g. `catalog.duplicate_sku`).
-- Another tenant's id is simply not found by the filtered query, so it answers 404 (BR-13).
+- Another tenant's id is simply not found by the filtered query, so it answers 404 (BR-13); in a request body it answers 400 on its field, the same as an unknown id.
 - Updates use optimistic concurrency: responses carry `ETag` (the row's `xmin`); `PUT` requires `If-Match` (428 without it, 412 on a stale version) via `Platform/Http/ConcurrencyHeaders`.
 - Business operations are actions (`POST /items/{id}/block`), not field edits; master data is blocked, not deleted: there is no delete endpoint, and BR-12 forbids deleting an item or warehouse that has ledger entries.
 - Enums travel as names (`"Standard"`), money as `decimal` with 2 decimals (BR-10).
@@ -94,8 +94,8 @@ compose.yaml                 local infrastructure: PostgreSQL 18, Keycloak and t
 deploy/keycloak/             realm imported by Keycloak on start: tenants Alfa and Beta, one user per role
 deploy/postgres/init/        run by PostgreSQL on an empty volume (and by the tests): creates the application role mini_erp_app
 src/MiniErp.Api/             API host: wires modules together, no business logic; connects as the application role
-src/MiniErp.Migrator/        console program that applies every module's migrations as the database owner (ADR-0012)
   Hosting/                   observability (OpenTelemetry), health endpoints, OpenAPI bearer scheme
+src/MiniErp.Migrator/        console program that applies every module's migrations as the database owner (ADR-0012)
 src/MiniErp.Platform/        shared building blocks: module endpoint convention, Database/ (NpgsqlDataSource, ModuleDbContext, tenant interceptor, migration runner, health check), Security/ (JWT, permissions, tenant context, /api/platform/me), Numbering/ (number series), PlatformDbContext + Migrations/ (schema platform); later outbox
 dotnet-tools.json            local tools: dotnet-ef (MIT) (run `dotnet tool restore` once)
 src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers, sales orders), Inventory (warehouses, stock receipts and adjustments, ledger, balances), Invoicing (not started); each with its DbContext and Migrations/
@@ -104,6 +104,7 @@ tests/MiniErp.ArchitectureTests/  module boundary rules (ADR-0001), checked on t
 tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers), migrated by the migrator's code
 .github/workflows/ci.yml     build + test on every push to main and every pull request
 .claude/skills/              skill library: one runbook per folder (see "Skill library" below)
+.claude/agents/              mini-erp-reviewer: the read-only code review before a pull request (working agreement 5)
 ```
 
 Each module exposes only `<Name>Module` (with `Add<Name>Module` and `Map<Name>Module`) and the migration classes EF Core generates as public in `MiniErp.<Name>.Migrations`; everything else is `internal`. A module never references another module's project; it may reference another module's `MiniErp.<Name>.Contracts` project, which holds only public interfaces and records (ADR-0011).
@@ -149,7 +150,7 @@ Errors are RFC 9457 Problem Details (`application/problem+json`). Telemetry is e
 
 ## Skill library
 
-`.claude/skills/` holds runbooks grounded in this code, its tests and its git history as of the end of phase 1 (2026-11-15). This file states the rules; a skill adds the how, the checklists and the traps. If a skill and this file disagree, this file wins and the skill is fixed.
+`.claude/skills/` holds runbooks grounded in this code, its tests and its git history (last checked against the code on 2026-12-24). This file states the rules; a skill adds the how, the checklists and the traps. If a skill and this file disagree, this file wins and the skill is fixed.
 
 | Skill | Load it for |
 |---|---|
@@ -168,7 +169,7 @@ Planned, not written (each waits for something real to ground it):
 
 | Skill | Waits for |
 |---|---|
-| `mini-erp-stock-reservation-campaign` | the start of phase 2: a decision-gated runbook for stock reservation under concurrency and the inventory ledger (ADR-0004, ADR-0008) |
+| `mini-erp-stock-reservation-campaign` | stock reservation being built (ADR-0008): the traps that actually happened there; if there are only a few, they go into the existing skills instead |
 | `mini-erp-debugging-playbook`, `mini-erp-failure-archaeology` | real failure history; phase 1 has no reverts and no incidents to record |
 | `mini-erp-domain-reference` | phases 2 to 4 putting posting, the ledger and e-invoicing into code |
 | `mini-erp-diagnostics-and-tooling` | measurements to interpret (traces, the phase 4 load test) |

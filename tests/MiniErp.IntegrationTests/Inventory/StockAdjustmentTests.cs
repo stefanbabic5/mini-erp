@@ -8,8 +8,8 @@ using Shouldly;
 namespace MiniErp.IntegrationTests.Inventory;
 
 /// <summary>
-/// <c>/api/inventory/adjustments</c>: a posted stock adjustment (D2-15) moves stock up or down per line
-/// (D2-23), always with a reason (D2-24), and writes the posted adjustment, one ledger entry per line
+/// <c>/api/inventory/adjustments</c>: a posted stock adjustment moves stock up or down per line,
+/// always with a reason, and writes the posted adjustment, one ledger entry per line
 /// and the balances in one transaction (ADR-0004). Every test uses fresh tenants.
 /// </summary>
 public class StockAdjustmentTests(ApiFactory api)
@@ -328,7 +328,7 @@ public class StockAdjustmentTests(ApiFactory api)
         var bolt = await _stock.CreateItemAsync(tenant, "BOLT-M8");
         await _stock.ReceiveAsync(tenant, warehouseId, (bolt, 1m));
 
-        // The application role may update balances, so only the check constraint stops this (D2-26).
+        // The application role may update balances, so only the check constraint stops this.
         // Raw SQL bypasses the tenant filter, so the statement filters by tenant itself.
         var dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
         await using var command = dataSource.CreateCommand(

@@ -42,7 +42,7 @@ internal static class WarehouseEndpoints
             .WithName("UpdateWarehouse")
             .WithSummary("Changes the name. The code is fixed. Requires If-Match with the warehouse's ETag.");
 
-        // Like items and customers, blocking is not version-checked (D2-29).
+        // Like items and customers, blocking is not version-checked: the last call wins.
         warehouses.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
             .WithName("BlockWarehouse")

@@ -3,7 +3,7 @@ namespace MiniErp.Platform.Time;
 /// <summary>
 /// Which calendar day it is for the business. The tenants are Serbian companies, so a new document's
 /// date is today's date in Belgrade, not in UTC: between midnight and 01:00 (02:00 in summer) UTC is
-/// still on the day before (D2-36). The server's clock comes from <see cref="TimeProvider"/>, so tests
+/// still on the day before. The server's clock comes from <see cref="TimeProvider"/>, so tests
 /// can set it.
 /// </summary>
 public static class BusinessCalendar

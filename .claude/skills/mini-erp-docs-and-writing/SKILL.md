@@ -33,19 +33,20 @@ Terms, defined once:
 - **Living document**: a document updated in the same change as the behaviour it
   describes (the specification, the README, `CLAUDE.md`).
 
-State on 2026-11-15: phase 1 is complete; ten ADRs, all `Accepted`; business rules
-BR-01 to BR-16.
+The latest ADR number and business rule id: the commands under "Provenance and
+maintenance".
 
 ## 1. Registry: the documents of record
 
 | Document | Purpose | Reader | Update when |
 |---|---|---|---|
-| `README.md` | what the project is, what is built in, how to run it, what works today, test counts, roadmap | a visitor with five minutes | a feature lands, a count changes, a phase's status changes. Only claims with proof (mini-erp-claims-and-evidence) |
+| `README.md` | what the project is, what is built in, how to run it, what works today, roadmap | a visitor with five minutes | a feature lands, a phase's status changes. Only claims with proof (mini-erp-claims-and-evidence) |
 | `docs/specification.md` | the intended behaviour of all four phases (its sections: §4 below) | someone who needs the intended behaviour | behaviour, a rule, a permission, an entity, a phase's scope or status changes |
 | `docs/adr/NNNN-*.md` | one significant decision each, with rejected alternatives | someone asking "why this way" | a new decision is taken; an accepted one only for editorial fixes |
 | `docs/adr/README.md` | the ADR index, status values and template | | an ADR is added or changes status |
 | `CLAUDE.md` | working agreements, architecture in one screen, endpoint conventions, layout, commands, URLs | an AI session or a new contributor | a rule, a convention, the layout, a command or a URL changes |
 | `.claude/skills/*/SKILL.md` | runbooks that add the how, the checklists and the traps | a contributor or an AI coding session | a fact a skill states stops being true (each skill ends with re-verification commands) |
+| `.claude/agents/*.md` | a role that needs its own context (today the reviewer): its task, limits and report | the session that starts it | its task or its limits change |
 | `Directory.Packages.props`, `compose.yaml`, `CLAUDE.md` "Repository layout" | the licence of every package and image (in a comment) and of every local tool (in parentheses on the `dotnet-tools.json` line) | | a package, image or tool is added or bumped |
 | PR descriptions | what changed, new packages and licences, test evidence | the maintainer at review; later, the history | every PR (shape in mini-erp-change-control §4) |
 | Code comments and XML doc comments | why, not what; the rule or ADR a type implements | the reader of the file | the code they describe changes |
@@ -66,18 +67,18 @@ change. A skill never overrides `CLAUDE.md`, the specification or an ADR.
 | New package, image or tool | the licence next to it (a comment in `Directory.Packages.props` or `compose.yaml`; for a tool, in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s layout); a row in the PR's package table; specification §10 if it is a technology choice; an ADR only if it changes the architecture or is an exception to ADR-0007 (mini-erp-change-control §2) |
 | New module, project or top-level file | `CLAUDE.md` "Repository layout"; `README.md` architecture diagram if the picture changes |
 | New command, port or URL | `CLAUDE.md` "Commands" and its URL table; `README.md` quick start if a visitor needs it |
-| Test count changes | `README.md` "Tests" (both the total and the per-project table), after a run that shows it |
 | A phase finishes | specification §8 (dated "Done" note, as phase 1 has); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: the maintainer's go-ahead first; mini-erp-claims-and-evidence §1) |
 | A decision changes | a new ADR; old ADR's status line; `docs/adr/README.md` index; every document that described the old decision |
 | A question is settled | specification §11 (a row; the decision date is in the column header), removed from §12 |
-| A skill is added, renamed or removed | `CLAUDE.md` "Skill library" (the inventory and the planned list) |
+| A skill or an agent is added, renamed or removed | `CLAUDE.md`: a skill in "Skill library" (the inventory and the planned list), an agent in "Repository layout" and in the working agreement that uses it |
 | A fact in a skill changes | that skill, including its dated numbers |
 
-After editing, search for the old fact everywhere, because the same number or name
-often sits in several documents:
+After editing, search for the old fact everywhere, because the same name or statement
+often sits in several documents. When a feature lands, search for the sentences that said it
+did not exist:
 
 ```bash
-git grep -n "121 tests\|121 passed\|\*\*121" -- README.md CLAUDE.md docs .claude/skills
+git grep -n -i "not built\|no orders\|only the\|open question" -- README.md CLAUDE.md docs .claude
 ```
 
 ## 3. ADRs
@@ -92,7 +93,7 @@ This section is about writing it.
 
 **Lifecycle.** `Proposed` → `Accepted` → (`Superseded by ADR-XXXX` | `Deprecated`).
 
-1. Take the next number: `ls docs/adr/` (0010 is the latest on 2026-11-15). File name:
+1. Take the next number: `ls docs/adr/`. File name:
    `NNNN-short-kebab-title.md`.
 2. Write it with status `Proposed` and today's date. Lay out the options and their
    consequences for the maintainer, who decides.
@@ -109,7 +110,7 @@ Skeleton, in the form the existing ADRs actually use (the template in
 `docs/adr/README.md` is the minimum):
 
 ```markdown
-# ADR-0011: <Decision as a short statement>
+# ADR-NNNN: <Decision as a short statement>
 
 **Status:** Proposed · **Date:** 2026-MM-DD
 
@@ -141,8 +142,8 @@ as ADR-0010 does ("This is an exception to ADR-0007, recorded here").
 - Header line: `**Status:** draft vX.Y · **Owner:** Stefan · **Last updated:** YYYY-MM-DD`.
   Update the date with every change.
 - **Business rules (§6)**: one row per rule, id `BR-NN` in bold, one or two sentences
-  stating the rule so that a test could prove it. The next free id on 2026-12-23 is
-  BR-18. Ids are never reused or renumbered, even if a rule is dropped.
+  stating the rule so that a test could prove it. The next free id is one after
+  the last row. Ids are never reused or renumbered, even if a rule is dropped.
 - **Permissions (§2)**: the table is the contract; `PermissionMatrixTests` holds the
   same table in code.
 - **Domain model (§4)**: field lists per entity. It describes all phases, so many
@@ -192,8 +193,8 @@ Formatting:
 - Code, paths, commands, routes, claims and setting names in backticks.
 - Relative links between documents (`docs/adr/0003-multi-tenancy.md` from the root,
   `../specification.md` from an ADR).
-- Dates as `YYYY-MM-DD`. Volatile numbers (test counts, versions) carry a date or sit
-  next to the command that reproduces them.
+- Dates as `YYYY-MM-DD`. Volatile numbers (versions) carry a date or sit next to the
+  command that reproduces them. Test counts are not written in documents.
 - Bold for the key phrase of a bullet, not for emphasis in running text.
 - The existing documents do not use the em dash; use a colon, a comma or two sentences.
 
@@ -243,11 +244,6 @@ The ten recorded at the end of phase 1 were resolved in one docs change on 2026-
 | `CLAUDE.md` and README: a module exposes only its registration class and `Contracts` | both now name the public EF Core migration classes too |
 | `CLAUDE.md`: architecture bullets under "Endpoint conventions" | moved to "Architecture in one screen", with the decided-but-not-built ones marked |
 
-Still true and not a document defect: the four module `.csproj` files have a comment
-saying only the registration class and `Contracts` may be public, without the
-migrations exception. That is a code comment; change it with the next code change in
-those projects.
-
 When you find a new disagreement, add a row here (document says / reality) and tell
 the maintainer; do not fix a behaviour statement silently.
 
@@ -262,7 +258,8 @@ check, and so on) are listed in mini-erp-architecture-contract §7, not here.
 - Verify every command, path, type name and test name against the repository before
   writing it, and run what can be run. Mark anything not run as not run.
 - Date volatile facts; keep the "Provenance and maintenance" section's commands working.
-- Never cite a file outside the repository.
+- Never cite a file outside the repository, nor an id that is defined only outside it. That
+  holds for code comments too: write the reason, or cite a `BR-` or `ADR-` id.
 
 ## When NOT to use this skill
 
@@ -275,7 +272,7 @@ check, and so on) are listed in mini-erp-architecture-contract §7, not here.
 
 ## Provenance and maintenance
 
-Written 2026-11-15 from `README.md`, `CLAUDE.md`, `docs/specification.md`, the ten ADRs
+Written 2026-11-15 from `README.md`, `CLAUDE.md`, `docs/specification.md`, the ADRs
 and PRs #1-#9. Re-verify what may drift:
 
 ```bash

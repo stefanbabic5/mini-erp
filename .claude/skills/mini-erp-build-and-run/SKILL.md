@@ -69,7 +69,7 @@ dotnet run --project src/MiniErp.Api
 ```
 
 Expected: build ends with `0 Warning(s) 0 Error(s)`; the test summary shows
-`failed: 0` (273 tests on 2026-12-24; trust the output, not this number); the migrator
+`failed: 0`; the migrator
 logs "Applying migration ..." for every module and exits; the API listens on
 http://localhost:5100 as `mini_erp_app` and changes no schema. Run the migrator again
 after pulling new migrations: the API does not migrate.
@@ -157,7 +157,7 @@ Reading a response code:
 | Tests by name | `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"` |
 | Tests by class | `dotnet test --project tests/MiniErp.IntegrationTests --filter-class "*ItemEndpointTests"` |
 | Tests by VSTest-style expression | `dotnet test --project tests/MiniErp.ArchitectureTests --filter "FullyQualifiedName~Platform_does"` |
-| List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports, 179 against 197 on 2026-12-23: the validation theories whose data rows are anonymous objects are listed once) |
+| List tests | `dotnet test --no-build --list-tests` (lists fewer than a run reports: the validation theories whose data rows are anonymous objects are listed once) |
 | Is the API up? | `curl -s -o /dev/null -w "%{http_code}" http://localhost:5100/health/ready` (200 = ready, 503 = no database, 000 = not running) |
 | Apply migrations | `dotnet run --project src/MiniErp.Migrator` |
 | Run the API | `dotnet run --project src/MiniErp.Api` |
@@ -178,7 +178,8 @@ the counters.
 **CI** (`.github/workflows/ci.yml`, job `build-and-test`, ubuntu-latest) runs exactly:
 `dotnet restore`, `dotnet build --configuration Release --no-restore`,
 `dotnet test --configuration Release --no-build`. Reproduce a CI failure locally with
-those three commands.
+those three commands, with `dotnet restore --force` as the first: a plain restore skips the
+vulnerability audit when nothing changed (§7).
 
 ## 6. Where output lands
 

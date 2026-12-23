@@ -8,8 +8,7 @@ description: >
   ApiFactory, TestTokens, TenantScope, Testcontainers, PermissionMatrixTests or the
   architecture tests' Modules.cs; when writing a cross-tenant (BR-13) test, an ETag /
   If-Match test, a validation theory or a parallel concurrency test (BR-02, BR-09);
-  when asked "is this proven", "which test covers BR-xx", "how many tests are
-  there"; and before reporting test results. Covers the two test projects, the
+  when asked "is this proven" or "which test covers BR-xx"; and before reporting test results. Covers the two test projects, the
   fixtures, naming rules, the required test set with code templates, the standard
   for a concurrency proof, and which rules have a test today. Commands to run tests:
   mini-erp-build-and-run. The planted-bug procedure and PR reporting:
@@ -23,9 +22,8 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-12-24: `dotnet test` runs **273** tests (13 architecture, 260
-integration), all green, in about 16 seconds with Docker running. Trust the output of
-a fresh run over this number.
+A full run takes well under a minute with Docker running. No document states how many
+tests there are; `dotnet test` prints it.
 
 Terms, defined once:
 
@@ -97,7 +95,7 @@ How they work, so failures make sense:
 - **A test that proves a business rule starts with the rule id without the dash**:
   `BR13_...`, `BR15_...`. The id comes from specification §6. Do not put an id on a test
   that does not prove that rule.
-- Every async call gets `TestContext.Current.CancellationToken` (the two endpoint test
+- Every async call gets `TestContext.Current.CancellationToken` (most endpoint test
   classes shorten it with
   `private static CancellationToken Ct => TestContext.Current.CancellationToken;`).
 - Response shapes are records **declared inside the test class** (`internal` or
@@ -139,8 +137,10 @@ that test project.
 
 ### A document with a lifecycle (phase 2: sales orders)
 
-The table above is shaped by master data. No such test exists yet; these rows come
-from specification §5 and §6 and are what a sales order feature must add:
+The table above is shaped by master data. These rows come from specification §5 and §6
+and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the header's part:
+the customer copy, a blocked customer, and another tenant's ids. The rest waits for lines and
+release:
 
 | Proves | Rule |
 |---|---|
@@ -151,7 +151,7 @@ from specification §5 and §6 and are what a sales order feature must add:
 | a blocked item cannot be added; a blocked customer gets no new order or release | BR-11 |
 | a release that lacks stock on any line reserves nothing and names the short lines | specification §5 |
 | the parallel release test and the ledger reconciliation | BR-02, §5 below |
-| another tenant's ids in the route, **and in the request body** (`customerId`, `itemId`, `warehouseId`) | BR-13; the status code for a body id is an open question (mini-erp-architecture-contract §6): ask the maintainer, then test it |
+| another tenant's ids in the route, **and in the request body** (`customerId`, `itemId`, `warehouseId`) | BR-13; an id in the body answers 400 on its field, the same as an unknown one (`BR13_another_tenants_customer_or_warehouse_answers_400_like_an_unknown_one`) |
 
 ### Templates for the validation theory and the stale ETag
 
@@ -298,24 +298,25 @@ test does not exist yet. Both halves have a working example in
 
 ## 6. Which rules have a proof today
 
-From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
+From the test names on 2026-12-24 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
-| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order` | only the flag; "a blocked item cannot be added to an order" needs orders (phase 2) |
+| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order` | new orders for a blocked customer; "a blocked item cannot be added to an order" needs order lines |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
-| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways` | receipts and adjustments; new sales orders and shipments are not built |
-| BR-13 | 19 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, number series | per feature; a new entity is unproven until its own test exists |
+| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order` | shipments are not built |
+| BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes` | the customer on an order; item name, price and VAT rate need order lines |
+| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
 | BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments only; `Available` equals `OnHand` until reservations exist |
 | BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments` | receipts and adjustments; shipments, invoices and credit memos are not built |
-| BR-02, BR-04, BR-05, BR-07, BR-08, BR-14, BR-16 | nothing | not built |
+| BR-02, BR-04, BR-05, BR-07, BR-14, BR-16 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
-ADR-0008; none of it exists):
+ADR-0008; the order header's part of BR-08 and BR-11 exists, see above):
 
 | Rule | Proof it needs |
 |---|---|
@@ -329,21 +330,22 @@ ADR-0008; none of it exists):
 Which test protects which architectural invariant (tenancy, security, boundaries): the
 table in mini-erp-architecture-contract §2.
 
-Also proven without a BR id: the permission matrix (`PermissionMatrixTests`), token
+Also proven without a BR id: the permission matrix (`PermissionMatrixTests`), a permission on
+every endpoint (`EndpointPermissionTests`), a tenant on every entity
+(`Every_entity_of_every_module_is_tenant_owned`), token
 validation (`AuthenticationTests`), lost-update protection (the ETag tests), health
 probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryTests`).
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 273 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: <n> passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.
 - Never weaken, skip or delete a test to get to green. A test that is wrong is fixed in
   the open, with the reason in the PR.
 - Do the planted-bug check for new behaviour and report it in one line.
-- Counts in `README.md` change only after a run that shows the new count
-  (mini-erp-claims-and-evidence).
+- The total belongs in the PR description, not in a document (mini-erp-claims-and-evidence §4).
 
 ## 8. Traps
 
@@ -354,7 +356,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 | Checking 404 with a role that lacks the permission | the request answers 403 before reaching the data; the test proves nothing about tenancy | the intruder is `Admin` |
 | `PUT` without `If-Match` in a cross-tenant test | fine today (load comes first, so it is 404), but the test then also depends on handler order | send a valid ETag |
 | Deserialising into the module's internal records | does not compile; and it would hide contract changes | private records in the test class |
-| The `--list-tests` count taken as the number of tests | it lists fewer than a run reports (179 against 197 on 2026-12-23): the validation theories whose rows are anonymous objects (three of them) are listed once | quote the run total |
+| The `--list-tests` count taken as the number of tests | it lists fewer than a run reports: the validation theories whose rows are anonymous objects are listed once | quote the run total |
 | Docker stopped | every integration test fails in the fixture, with a container error rather than an assertion | start Docker; mini-erp-build-and-run §7 |
 | Parallel tasks sharing one scope or DbContext | no real concurrency; a DbContext is also not thread-safe | one scope per task |
 | A test that passes with the feature removed | it asserts too little (status code only) | planted-bug check |
@@ -375,7 +377,7 @@ Written 2026-11-15 from `tests/`, PRs #3-#8 and a full green run that day. Re-ve
 what may drift:
 
 ```bash
-dotnet test                                                        # the real totals
+dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
 git grep -n "InternalsVisibleTo" -- src                            # expect only MiniErp.Platform.csproj

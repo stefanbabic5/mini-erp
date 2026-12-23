@@ -3,7 +3,7 @@ using MiniErp.Platform.Database;
 
 namespace MiniErp.Inventory.Adjustments;
 
-/// <summary>Which way a line of an adjustment moves stock (D2-23). BC: the Entry Type of an Item Journal line.</summary>
+/// <summary>Which way a line of an adjustment moves stock. BC: the Entry Type of an Item Journal line.</summary>
 internal enum AdjustmentEntryType
 {
     PositiveAdjustment,
@@ -12,7 +12,7 @@ internal enum AdjustmentEntryType
 
 /// <summary>
 /// A posted stock adjustment: stock found or lost in a warehouse outside any other document, with the
-/// reason it was posted (D2-24). Immutable once posted (BR-06). Each line also becomes one
+/// reason it was posted. Immutable once posted (BR-06). Each line also becomes one
 /// <see cref="InventoryLedgerEntry"/>. BC: an Item Journal posted with positive and negative adjustments.
 /// </summary>
 internal sealed class PostedAdjustment : ITenantOwned
@@ -50,7 +50,7 @@ internal sealed class PostedAdjustment : ITenantOwned
 
     public Guid WarehouseId { get; private set; }
 
-    /// <summary>Why the stock was adjusted, written when it was posted (D2-24).</summary>
+    /// <summary>Why the stock was adjusted, written when it was posted.</summary>
     public string Reason { get; private set; }
 
     public DateTimeOffset PostedAt { get; private set; }

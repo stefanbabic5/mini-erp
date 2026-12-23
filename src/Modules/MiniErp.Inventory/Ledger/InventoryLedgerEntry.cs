@@ -62,7 +62,7 @@ internal sealed class InventoryLedgerEntry : ITenantOwned
 
     public LedgerEntryType EntryType { get; private set; }
 
-    /// <summary>Signed: positive into the warehouse, negative out of it. Three decimals (D2-08).</summary>
+    /// <summary>Signed: positive into the warehouse, negative out of it. Three decimals, to cover pieces, kilograms and metres.</summary>
     public decimal Quantity { get; private set; }
 
     public string DocumentType { get; private set; }

@@ -7,7 +7,7 @@ namespace MiniErp.Inventory.Receipts;
 /// <summary>
 /// Rules for a stock receipt. Errors are keyed by field name (<c>lines[2].quantity</c>) for a 400
 /// validation problem. An unknown id and another tenant's id give the same error, so nothing is
-/// revealed about other tenants (D2-14, BR-13).
+/// revealed about other tenants (BR-13).
 /// </summary>
 internal static class ReceiptValidation
 {

@@ -7,7 +7,7 @@ description: >
   Load this BEFORE editing the README's status note, "What is built in", "What works
   today", "Tests" or "Roadmap" sections; before writing that something works, is
   proven, is correct under concurrency or is isolated per tenant; before raising any
-  number (test counts, parallel requests, ADR count); when a feature lands and a
+  number (parallel requests, ADR count); when a feature lands and a
   document should say so; when asked "can we say X", "is X true yet", "what does
   this project prove", "what is not built yet"; and when reviewing any text for
   overstatement. Covers the rule for a claim, the claim-to-proof table with the
@@ -67,37 +67,36 @@ never let it name something that is only decided. Read it with
 
 ## 2. Claims that hold today, with their proof
 
-Verified on 2026-11-15, totals updated 2026-12-23 (`dotnet test`: 197 passed). Each proof can be rerun with
+Verified on 2026-11-15, updated 2026-12-24. Each proof can be rerun with
 `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*<name>*"`
 unless another command is given.
 
 | Claim (README wording or equivalent) | Proof | Scope limit to keep in the wording |
 |---|---|---|
 | The tenant comes only from the access token | `HttpTenantContext` in `src/MiniErp.Platform/Security/TenantContext.cs`; `Token_without_tenant_answers_403`, `Token_with_invalid_tenant_answers_403` | |
-| A query filter adds the tenant to every query | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows` | applies to entities marked `ITenantOwned`; raw SQL must filter itself |
+| A query filter adds the tenant to every query | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows`, `Every_entity_of_every_module_is_tenant_owned` | raw SQL must filter itself |
 | Writes to another tenant's rows are refused | `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing_another_tenants_row_is_refused_even_past_the_filter`, `BR13_deleting_another_tenants_row_is_refused_even_past_the_filter` | |
-| Another tenant's item, customer or warehouse answers 404 on every endpoint | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint` | say "item, customer and warehouse endpoints"; see §3 for "every endpoint" |
+| Another tenant's item, customer, warehouse or sales order answers 404 on every endpoint | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed` | name the resources; see §3 for "every endpoint" |
 | Secure by default: an endpoint needs an authenticated user with a tenant unless it opts out | `FallbackPolicy` in `SecurityRegistration.cs`; `Request_without_token_answers_401_as_problem_details` | |
-| Endpoints require permissions; roles map to permissions in one place | `RolePermissions.cs`; `PermissionMatrixTests.Role_grants_exactly_the_permissions_in_the_matrix` (every role and permission pair) | |
+| Endpoints require permissions; roles map to permissions in one place | `RolePermissions.cs`; `PermissionMatrixTests.Role_grants_exactly_the_permissions_in_the_matrix` (every role and permission pair); `EndpointPermissionTests` (every endpoint) | the listed exceptions in `EndpointPermissionTests` need no permission |
 | Tokens with a wrong audience, an untrusted signing key or an expired lifetime are refused | `Token_for_another_audience_answers_401`, `Token_signed_with_an_untrusted_key_answers_401`, `Expired_token_answers_401` | do not add "issuer": the framework validates it, but no test sends a wrong issuer. Tests use a test issuer and key, not Keycloak |
-| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items and customers; block and unblock are not version-checked |
-| 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP); not invoice numbers |
-| Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests` (13 tests), ADR-0011 | assembly references and public types; not SQL across schemas |
+| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses and draft sales orders; block and unblock are not version-checked |
+| 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); not invoice numbers |
+| Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests`, ADR-0011 | assembly references and public types; not SQL across schemas |
 | A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only; reservations (BR-02) are not built |
-| The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts are the only posted documents today; a database superuser can still change anything |
+| The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts and adjustments are the only posted documents today; a database superuser can still change anything |
 | Stock never goes below zero: 20 parallel negative adjustments against 10 units give exactly 10 successes and a balance of 0; the database refuses a negative balance too (BR-03) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_the_database_refuses_a_negative_balance` | adjustments only; reservations (BR-02, `Available`) are not built |
 | Integration tests run the real API against real PostgreSQL in Docker | `tests/MiniErp.IntegrationTests/ApiFactory.cs` (Testcontainers, `WebApplicationFactory`) | |
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
 | PIB check digit and registration number are validated (BR-15) | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | |
 | SKU and PIB are unique per tenant | `Duplicate_sku_in_the_same_tenant_answers_409`, `BR13_the_same_sku_in_another_tenant_is_allowed`, `Duplicate_pib_in_the_same_tenant_answers_409`, `BR13_the_same_pib_in_another_tenant_is_allowed_and_numbered_from_1` | |
-| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); items and customers are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | the blocked flag has no effect yet: there are no orders |
-| Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | two codes exist: `catalog.duplicate_sku`, `sales.duplicate_tax_id` |
+| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item has no effect until order lines exist |
+| Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | list the codes from the code: mini-erp-add-feature §6 |
 | Readiness fails while PostgreSQL is unreachable, liveness stays up | `Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` | |
 | One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14 | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
-| Twelve ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0004, ADR-0005 and ADR-0008 describe things not built yet, and ADR-0009 is half built (§3) |
+| Twelve ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0008 (no reservation yet) and ADR-0009 (no gapless numbers yet) are half built (§3) |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
-| 273 tests: 13 architecture, 260 integration | `dotnet test` on 2026-12-24 | quote the run total, not the `--list-tests` count, which is lower (why: mini-erp-build-and-run §5). Current totals are owned by mini-erp-testing-and-qa |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
 
 ## 3. Claims that are not allowed yet
@@ -108,7 +107,7 @@ are the goals in specification §1.
 
 | Do not say | Why not | What unlocks it |
 |---|---|---|
-| "Two orders racing for the last unit: exactly one wins" / "stock never goes negative under concurrency" (BR-02, goal G2) | no inventory, no orders, no reservation code | phase 2: the parallel release test described in ADR-0008 and specification §8 |
+| "Two orders racing for the last unit: exactly one wins" / "`Available` never goes negative under parallel releases" (BR-02, goal G2) | receipts, adjustments and draft order headers exist; order lines and reservation do not | phase 2: the parallel release test described in ADR-0008 and specification §8 |
 | "Gapless invoice numbers" | ADR-0009 only; today's series allow gaps | phase 3: the parallel posting test |
 | "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
 | "Idempotent POSTs" (BR-14) | not built | phase 2 |
@@ -125,10 +124,10 @@ are the goals in specification §1.
 
 | Instead of | Write | Why |
 |---|---|---|
-| "Fully tested" | "197 tests, run on every pull request" (with the date or the command) | a number that can be checked |
+| "Fully tested" | "tests run on every pull request; a test that proves a business rule carries its id" | says what is checked; no document holds a test count (`dotnet test` prints it) |
 | "Thread-safe numbering" | "a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers" | states the proof |
 | "Enterprise-grade multi-tenancy" | "tenant isolation by an EF Core query filter plus a SaveChanges guard, with a cross-tenant test per feature" | names the mechanism and the proof |
-| "Implements optimistic concurrency" (for stock) | "optimistic concurrency on item and customer updates via ETag / If-Match; the same approach is decided for stock reservation (ADR-0008), not built yet" | separates built from decided |
+| "Implements optimistic concurrency" (for stock) | "optimistic concurrency on updates via ETag / If-Match; the same approach is decided for stock reservation (ADR-0008), not built yet" | separates built from decided |
 | "Uses microservices best practices" | "a modular monolith; architecture tests fail the build when a module references another" | accurate, and the ADR explains why not microservices |
 
 Rules of thumb:
@@ -138,8 +137,8 @@ Rules of thumb:
   a legitimate statement about the design.
 - A roadmap item is written as scope with a status (`next`, `planned`), never in the
   present tense.
-- Counts go stale. After any change to tests, rerun and update the README's total and
-  its per-project table together.
+- Counts go stale. Test totals are written only where a run is reported (a PR description),
+  never in a document.
 
 ## 5. Before publishing a claim: checklist
 
@@ -161,15 +160,15 @@ Rules of thumb:
 
 ## Provenance and maintenance
 
-Written 2026-11-15 against `main` at the end of phase 1 (PRs #1-#9), after a green run
-of 121 tests. This skill goes stale faster than any other: every merged feature moves
+Written 2026-11-15 against `main` at the end of phase 1 (PRs #1-#9), after a green
+run; updated 2026-12-24. This skill goes stale faster than any other: every merged feature moves
 rows from §3 to §2. Re-verify:
 
 ```bash
-dotnet test                                              # the totals in §2
+dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
-ls src/Modules/MiniErp.Inventory src/Modules/MiniErp.Invoicing   # more than the module class? then revisit §3
-ls docs/adr/ | wc -l                                     # ADR count (10 records + README on 2026-11-15)
+ls src/Modules/MiniErp.Invoicing                         # more than the module class? then revisit §3
+ls docs/adr/ | wc -l                                     # ADR count (12 records + README on 2026-12-24)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds
 gh api repos/stefanbabic5/mini-erp --jq .description     # the repository description (§1, last paragraph)

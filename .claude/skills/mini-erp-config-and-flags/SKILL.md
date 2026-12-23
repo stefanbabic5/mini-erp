@@ -186,13 +186,13 @@ change (tests, specification), not as configuration.
 | Constant | Where | Value |
 |---|---|---|
 | Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5 |
-| Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order without a date gets today's date there (D2-36); the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
+| Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order without a date gets today's date there; the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `sales.orders.read`, `sales.orders.write`, `platform.number-series.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
-| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs` | default `take` 50, maximum 100 |
-| Field lengths | `Item.cs`, `Customer.cs` | SKU 20, item name 100; customer name 100, address 200, email 254 |
+| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
+| Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs` | SKU 20, item name 100; customer name 100, address 200, email 254; warehouse code 10, name 100; adjustment reason 200; document number 20, posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
 | Telemetry service name | `ObservabilityRegistration.ServiceName` | `mini-erp-api` |
