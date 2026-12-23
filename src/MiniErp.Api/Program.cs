@@ -22,6 +22,9 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 builder.Services.AddMiniErpDatabase(builder.Configuration);
+
+// The server's clock, behind TimeProvider so tests can set it (for example to half past midnight).
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMiniErpSecurity(builder.Configuration);
 
 builder.Services

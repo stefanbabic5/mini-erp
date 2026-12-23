@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
+using MiniErp.Sales.Orders;
 
 namespace MiniErp.Sales;
 
@@ -15,6 +16,8 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
     protected override string Schema => SchemaName;
 
     public DbSet<Customer> Customers => Set<Customer>();
+
+    public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -31,6 +34,20 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             customer.Property(c => c.Address).HasMaxLength(Customer.MaxAddressLength);
             customer.Property(c => c.Email).HasMaxLength(Customer.MaxEmailLength);
             customer.Property(c => c.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<SalesOrder>(order =>
+        {
+            order.ToTable("sales_orders");
+            order.HasKey(o => o.Id);
+            order.HasIndex(o => new { o.TenantId, o.No }).IsUnique();
+            order.HasOne<Customer>().WithMany().HasForeignKey(o => o.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            order.Property(o => o.No).HasMaxLength(SalesOrder.MaxNoLength);
+            order.Property(o => o.CustomerName).HasMaxLength(Customer.MaxNameLength);
+            order.Property(o => o.CustomerTaxId).HasMaxLength(9).IsFixedLength();
+            order.Property(o => o.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
+            order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+            order.Property(o => o.Version).IsRowVersion();
         });
     }
 }

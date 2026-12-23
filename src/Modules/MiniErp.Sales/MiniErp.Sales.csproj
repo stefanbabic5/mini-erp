@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MiniErp.Platform\MiniErp.Platform.csproj" />
+    <!-- Inventory only through its contracts (ADR-0011): the order's warehouse. -->
+    <ProjectReference Include="..\MiniErp.Inventory.Contracts\MiniErp.Inventory.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What the Inventory module offers to other modules (ADR-0011): public interfaces and records only,
+    no logic and no references. Inventory implements them; other modules reference only this project.
+  -->
+
+</Project>

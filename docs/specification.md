@@ -57,6 +57,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `catalog.write` (items) | ✓ | | ✓ | |
 | `sales.customers.read` | ✓ | ✓ | ✓ | ✓ |
 | `sales.customers.write` | ✓ | ✓ | | |
+| `sales.orders.read` | ✓ | ✓ | ✓ | ✓ |
+| `sales.orders.write` (create and change orders) | ✓ | ✓ | | |
 | `platform.number-series.manage` | ✓ | | | |
 | `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
 | `inventory.warehouses.write` | ✓ | | ✓ | |
@@ -111,7 +113,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.3 Sales
 - **Customer**: `Id`, `TenantId`, `No`, `Name`, `TaxId` (PIB, 9 digits, checksum validated), `RegistrationNo` (matični broj, 8 digits), `Address`, `Email`, `IsBlocked`.
-- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate`, `RowVersion`.
+- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate` (today's date in Belgrade when none is sent, as Order Date comes from the work date in Business Central; a draft's date can be changed with `PUT /api/sales/orders/{id}` and `If-Match`), `CreatedAt`, `UpdatedAt`, `RowVersion`. Built so far: creating a draft (`POST /api/sales/orders`), reading one, and the list (newest first, cursor `?after=<id of the last order seen>&limit=`); a blocked customer (BR-11) or warehouse (BR-17) gets no new order (`409`, codes `sales.customer_blocked` and `inventory.warehouse_blocked`).
 - **SalesOrderLine**: `Id`, `LineNo`, `ItemId`, item snapshot (SKU, name), `Quantity`, `UnitPrice`, `VatRate` (snapshots taken when the line is added), `QuantityShipped`, `QuantityInvoiced`, `QuantityClosed`. Outstanding quantity = `Quantity − QuantityShipped − QuantityClosed`.
 - **PostedShipment** + lines: immutable record of what was shipped, with `No`, `SalesOrderId`, `PostedAt` and the quantity per line.
 
@@ -236,6 +238,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 ### Later, optional
 - A Business Central (AL) extension that sends customers or orders into this system: a bridge between the two.
 - Reporting read models (stock valuation, sales per customer) with plain SQL.
+- VAT rates as data: one table of rates per VAT category with a date from which each applies, so a change in the law is entered ahead and takes effect by itself. Today the rates are constants in the Catalog module, and document lines keep a copy of the rate (BR-08).
 - Transfers between warehouses: one posted document that moves stock out of one warehouse and into another (two ledger entries in one transaction).
 
 ---

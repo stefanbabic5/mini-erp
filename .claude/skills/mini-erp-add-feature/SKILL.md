@@ -247,8 +247,9 @@ Copy `ItemEndpoints.cs`. For each endpoint:
 - [ ] Lists of master data: `search` with `EF.Functions.ILike` (case-insensitive
       `LIKE`), a stable `OrderBy`, `skip`/`take` clamped
       (default 50, maximum 100), and `Total`. **Lists that grow (ledger, documents) use
-      cursor paging, `?after=...&limit=...` (specification §7)**; there is no reference
-      implementation yet, so agree the shape with the maintainer first.
+      cursor paging, `?after=...&limit=...` (specification §7)**; copy
+      `Sales/Orders/SalesOrderEndpoints.ListAsync` (newest first, cursor = id of the last
+      row seen, `Next` null on the last page).
 - [ ] A new state-changing `POST`: BR-14 will require an `Idempotency-Key` header on
       all of them. That mechanism is not built and has no ADR
       (mini-erp-architecture-contract §6); do not invent a local version of it.
