@@ -1,6 +1,6 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Catalog.Contracts;
+using MiniErp.Inventory.Ledger;
 
 namespace MiniErp.Inventory.Receipts;
 
@@ -12,11 +12,6 @@ namespace MiniErp.Inventory.Receipts;
 internal static class ReceiptValidation
 {
     public const int MaxLines = 100;
-    /// <summary>The largest quantity a ledger entry or balance column (numeric(18,3)) can hold.</summary>
-    public const decimal MaxQuantity = 999_999_999_999_999.999m;
-
-    /// <summary>The maximum as clients read it, the same on every server culture (a dot, no separators).</summary>
-    public static readonly string MaxQuantityText = MaxQuantity.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Shape of the request: required fields, quantities, number of lines.</summary>
     public static Dictionary<string, string[]> ValidateShape(PostReceiptRequest request)
@@ -49,29 +44,17 @@ internal static class ReceiptValidation
                 errors[$"lines[{i}].itemId"] = ["Item is required."];
             }
 
-            if (line.Quantity is null)
+            if (StockQuantity.Validate(line.Quantity) is { } quantityError)
             {
-                errors[$"lines[{i}].quantity"] = ["Quantity is required."];
-            }
-            else if (line.Quantity <= 0)
-            {
-                errors[$"lines[{i}].quantity"] = ["Quantity must be greater than zero."];
-            }
-            else if (line.Quantity > MaxQuantity)
-            {
-                errors[$"lines[{i}].quantity"] = [$"Quantity must be at most {MaxQuantityText}."];
-            }
-            else if (decimal.Round(line.Quantity.Value, 3) != line.Quantity.Value)
-            {
-                errors[$"lines[{i}].quantity"] = ["Quantity has at most 3 decimals."];
+                errors[$"lines[{i}].quantity"] = [quantityError];
             }
         }
 
         // Lines of the same item are summed into one balance, so their total must fit too.
         if (errors.Count == 0
-            && request.Lines.GroupBy(line => line.ItemId).Any(item => item.Sum(line => line.Quantity!.Value) > MaxQuantity))
+            && request.Lines.GroupBy(line => line.ItemId).Any(item => item.Sum(line => line.Quantity!.Value) > StockQuantity.Max))
         {
-            errors["lines"] = [$"The lines of one item add up to more than {MaxQuantityText}."];
+            errors["lines"] = [$"The lines of one item add up to more than {StockQuantity.MaxText}."];
         }
 
         return errors;

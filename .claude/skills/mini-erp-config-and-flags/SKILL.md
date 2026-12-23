@@ -185,7 +185,7 @@ change (tests, specification), not as configuration.
 
 | Constant | Where | Value |
 |---|---|---|
-| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5 |
+| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5 |
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `platform.number-series.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |

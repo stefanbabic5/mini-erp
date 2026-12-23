@@ -9,6 +9,9 @@ namespace MiniErp.Inventory.Ledger;
 /// </summary>
 internal sealed class InventoryBalance : ITenantOwned
 {
+    /// <summary>The database's own guard for BR-03 (D2-26): <c>on_hand &gt;= 0</c>.</summary>
+    public const string OnHandNotNegativeConstraint = "ck_inventory_balances_on_hand_not_negative";
+
     // For EF Core, which materialises rows through this constructor and private setters.
     private InventoryBalance()
     {
@@ -38,5 +41,6 @@ internal sealed class InventoryBalance : ITenantOwned
     /// <summary>PostgreSQL's row version (xmin): the concurrency token for stock (ADR-0008).</summary>
     public uint Version { get; private set; }
 
-    public void Receive(decimal quantity) => OnHand += quantity;
+    /// <summary>Adds a signed quantity: positive into the warehouse, negative out of it.</summary>
+    public void Apply(decimal quantity) => OnHand += quantity;
 }

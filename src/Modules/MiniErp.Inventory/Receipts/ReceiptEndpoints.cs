@@ -83,10 +83,10 @@ internal static class ReceiptEndpoints
 
         // The whole unit of work (receipt, ledger entries, balances) is built again on every attempt,
         // because a retry starts from a fresh read of the balances (ADR-0008).
-        bool saved;
+        StockWriteOutcome outcome;
         try
         {
-            saved = await StockWriteRetry.SaveAsync(db, async () =>
+            outcome = await StockWriteRetry.SaveAsync(db, async () =>
             {
                 receipt = new PostedReceipt(no, warehouseId, postedAt, postedBy);
                 foreach (var line in lines)
@@ -98,26 +98,21 @@ internal static class ReceiptEndpoints
                 }
 
                 db.Receipts.Add(receipt);
-                await StockBalances.ReceiveAsync(db, warehouseId, lines.Select(line => (line.ItemId!.Value, line.Quantity!.Value)), cancellationToken);
+
+                // Every quantity is positive, so a receipt never meets a shortage.
+                await StockBalances.ApplyAsync(db, warehouseId, lines.Select(line => (line.ItemId!.Value, line.Quantity!.Value)), cancellationToken);
+                return true;
             }, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.NumericValueOutOfRange })
         {
             // The new balance would not fit numeric(18,3). The transaction was rolled back.
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "The stock of an item would exceed the largest quantity that can be stored.",
-                detail: $"No balance can exceed {ReceiptValidation.MaxQuantityText}. Nothing was posted.",
-                extensions: new Dictionary<string, object?> { ["code"] = "inventory.quantity_out_of_range" });
+            return StockProblems.QuantityOutOfRange();
         }
 
-        if (!saved)
+        if (outcome == StockWriteOutcome.Conflict)
         {
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "The stock was changed by other postings at the same time.",
-                detail: "Nothing was posted. Repeat the request.",
-                extensions: new Dictionary<string, object?> { ["code"] = "inventory.concurrent_update" });
+            return StockProblems.ConcurrentUpdate();
         }
 
         return TypedResults.Created($"/api/inventory/receipts/{receipt.Id}", ReceiptResponse.From(receipt));

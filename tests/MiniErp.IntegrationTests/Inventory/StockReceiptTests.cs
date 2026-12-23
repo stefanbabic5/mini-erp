@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using Shouldly;
 
 namespace MiniErp.IntegrationTests.Inventory;
@@ -14,16 +12,14 @@ namespace MiniErp.IntegrationTests.Inventory;
 /// </summary>
 public class StockReceiptTests(ApiFactory api)
 {
-    private const string ReceiptsUrl = "/api/inventory/receipts";
-    private const string BalancesUrl = "/api/inventory/balances";
+    private const string ReceiptsUrl = StockTestData.ReceiptsUrl;
+    private const string BalancesUrl = StockTestData.BalancesUrl;
+
+    private readonly StockTestData _stock = new(api);
 
     internal sealed record ReceiptLine(int LineNo, Guid ItemId, string Sku, string ItemName, decimal Quantity);
 
     internal sealed record Receipt(Guid Id, string No, Guid WarehouseId, string PostedBy, ReceiptLine[] Lines);
-
-    internal sealed record Balance(Guid ItemId, Guid WarehouseId, decimal OnHand, decimal Reserved, decimal Available);
-
-    internal sealed record BalancePage(Balance[] Balances, int Skip, int Take, int Total);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -290,49 +286,7 @@ public class StockReceiptTests(ApiFactory api)
         await ShouldReconcileAsync(tenant);
     }
 
-    /// <summary>
-    /// The balance projection equals the sum of the ledger for every item and warehouse (ADR-0004),
-    /// in both directions: no balance without entries and no entries without a balance (full join).
-    /// The test reads both tables with SQL, because the module's types are internal; raw SQL bypasses
-    /// the tenant filter, so the statement filters by tenant itself.
-    /// </summary>
-    private async Task ShouldReconcileAsync(Guid tenant)
-    {
-        const string sql = """
-            WITH ledger AS (
-                SELECT item_id, warehouse_id, SUM(quantity) AS total
-                FROM inventory.inventory_ledger_entries
-                WHERE tenant_id = @tenant
-                GROUP BY item_id, warehouse_id),
-            balances AS (
-                SELECT item_id, warehouse_id, on_hand
-                FROM inventory.inventory_balances
-                WHERE tenant_id = @tenant)
-            SELECT COALESCE(l.item_id, b.item_id), COALESCE(l.warehouse_id, b.warehouse_id),
-                   b.on_hand, l.total
-            FROM ledger l
-            FULL OUTER JOIN balances b ON b.item_id = l.item_id AND b.warehouse_id = l.warehouse_id
-            """;
-
-        var dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
-        await using var command = dataSource.CreateCommand(sql);
-        command.Parameters.AddWithValue("tenant", tenant);
-        await using var reader = await command.ExecuteReaderAsync(Ct);
-
-        var rows = 0;
-        while (await reader.ReadAsync(Ct))
-        {
-            rows++;
-            var where = $"item {reader.GetGuid(0)} in warehouse {reader.GetGuid(1)}";
-
-            // NULL marks the missing side: a balance without entries, or entries without a balance.
-            reader.IsDBNull(2).ShouldBeFalse($"ledger entries without a balance for {where}");
-            reader.IsDBNull(3).ShouldBeFalse($"a balance without ledger entries for {where}");
-            reader.GetDecimal(2).ShouldBe(reader.GetDecimal(3), $"balance against ledger for {where}");
-        }
-
-        rows.ShouldBeGreaterThan(0);
-    }
+    private Task ShouldReconcileAsync(Guid tenant) => _stock.ShouldReconcileAsync(tenant);
 
     private async Task<(Receipt Receipt, Guid WarehouseId, Guid ItemId)> PostSampleReceiptAsync(Guid tenant)
     {
@@ -351,7 +305,7 @@ public class StockReceiptTests(ApiFactory api)
     }
 
     private static object NewReceipt(Guid warehouseId, params (Guid ItemId, decimal Quantity)[] lines) =>
-        new { warehouseId, lines = lines.Select(line => new { itemId = line.ItemId, quantity = line.Quantity }).ToArray() };
+        StockTestData.NewReceipt(warehouseId, lines);
 
     private static async Task<Receipt> PostAsync(HttpClient client, object receipt)
     {
@@ -360,27 +314,10 @@ public class StockReceiptTests(ApiFactory api)
         return (await response.Content.ReadFromJsonAsync<Receipt>(Ct))!;
     }
 
-    private static async Task<Balance> BalanceAsync(HttpClient client, Guid warehouseId, Guid itemId)
-    {
-        var page = await client.GetFromJsonAsync<BalancePage>($"{BalancesUrl}?warehouseId={warehouseId}&itemId={itemId}", Ct);
-        return page!.Balances.ShouldHaveSingleItem();
-    }
+    private static Task<Balance> BalanceAsync(HttpClient client, Guid warehouseId, Guid itemId) =>
+        StockTestData.BalanceAsync(client, warehouseId, itemId);
 
-    private async Task<Guid> CreateWarehouseAsync(Guid tenant, string code)
-    {
-        using var admin = api.CreateClientFor(tenant, "Admin");
-        var response = await admin.PostAsJsonAsync("/api/inventory/warehouses", new { code, name = code }, Ct);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
-    }
+    private Task<Guid> CreateWarehouseAsync(Guid tenant, string code) => _stock.CreateWarehouseAsync(tenant, code);
 
-    private async Task<Guid> CreateItemAsync(Guid tenant, string sku, string name = "Item")
-    {
-        using var admin = api.CreateClientFor(tenant, "Admin");
-        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name, unitPrice = 1m, vatRate = "Standard" }, Ct);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
-    }
-
-    private sealed record IdOnly(Guid Id);
+    private Task<Guid> CreateItemAsync(Guid tenant, string sku, string name = "Item") => _stock.CreateItemAsync(tenant, sku, name);
 }

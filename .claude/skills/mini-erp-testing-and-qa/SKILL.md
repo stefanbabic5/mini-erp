@@ -23,7 +23,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-12-23: `dotnet test` runs **202** tests (11 architecture, 191
+State on 2026-12-23: `dotnet test` runs **234** tests (11 architecture, 223
 integration), all green, in about 16 seconds with Docker running. Trust the output of
 a fresh run over this number.
 
@@ -305,12 +305,13 @@ From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
 | BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers) | only the flag; "a blocked item cannot be added to an order" needs orders (phase 2) |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint; blocking a warehouse arrives with stock receipts |
-| BR-13 | 15 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, number series | per feature; a new entity is unproven until its own test exists |
+| BR-13 | 17 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
-| BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts` | receipts only; shipments, invoices and credit memos are not built |
-| BR-02 to BR-05, BR-07, BR-08, BR-14, BR-16 | nothing | not built |
+| BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments only; `Available` equals `OnHand` until reservations exist |
+| BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments` | receipts and adjustments; shipments, invoices and credit memos are not built |
+| BR-02, BR-04, BR-05, BR-07, BR-08, BR-14, BR-16 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
 ADR-0008; none of it exists):
@@ -318,7 +319,6 @@ ADR-0008; none of it exists):
 | Rule | Proof it needs |
 |---|---|
 | BR-02 `Available` never negative | the parallel release test (§5) |
-| BR-03 `OnHand` never negative | a refused negative adjustment; a parallel variant if adjustments can race |
 | BR-04 shipped ≤ reserved | a refused over-shipment |
 | BR-07, BR-08, BR-11 | the lifecycle table in §4 |
 | BR-14 idempotency | the same key and body returns the original response without repeating the effect; the same key with another body answers 422 |
@@ -334,7 +334,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 202 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: 234 passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.

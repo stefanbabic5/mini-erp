@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.IntegrationTests.Inventory;
 using Npgsql;
 using Shouldly;
 
@@ -43,6 +44,8 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["inventory.__ef_migrations_history"] = "",
         ["inventory.inventory_balances"] = "SELECT, INSERT, UPDATE",
         ["inventory.inventory_ledger_entries"] = "SELECT, INSERT",
+        ["inventory.posted_adjustment_lines"] = "SELECT, INSERT",
+        ["inventory.posted_adjustments"] = "SELECT, INSERT",
         ["inventory.posted_receipt_lines"] = "SELECT, INSERT",
         ["inventory.posted_receipts"] = "SELECT, INSERT",
         ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
@@ -148,6 +151,22 @@ public class DatabasePrivilegeTests(ApiFactory api)
         (await CountAsync("inventory.posted_receipt_lines", tenant)).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task BR06_the_database_refuses_to_update_or_delete_posted_adjustments()
+    {
+        var tenant = Guid.NewGuid();
+        var (warehouseId, itemId) = await PostReceiptAsync(tenant);
+        await PostAdjustmentAsync(tenant, warehouseId, itemId);
+
+        await ShouldBeRefusedAsync("UPDATE inventory.posted_adjustments SET reason = 'another reason' WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("DELETE FROM inventory.posted_adjustments WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("UPDATE inventory.posted_adjustment_lines SET quantity = quantity + 1 WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("DELETE FROM inventory.posted_adjustment_lines WHERE tenant_id = @tenant", tenant);
+
+        (await CountAsync("inventory.posted_adjustments", tenant)).ShouldBe(1);
+        (await CountAsync("inventory.posted_adjustment_lines", tenant)).ShouldBe(1);
+    }
+
     private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();
 
     // Raw SQL bypasses the tenant filter, so every statement here filters by tenant itself (ADR-0003).
@@ -168,22 +187,22 @@ public class DatabasePrivilegeTests(ApiFactory api)
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
-    private async Task PostReceiptAsync(Guid tenant)
+    private async Task<(Guid WarehouseId, Guid ItemId)> PostReceiptAsync(Guid tenant)
     {
-        using var admin = api.CreateClientFor(tenant, "Admin");
-
-        var warehouse = await admin.PostAsJsonAsync("/api/inventory/warehouses", new { code = "MAIN", name = "Main" }, Ct);
-        warehouse.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var warehouseId = (await warehouse.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
-
-        var item = await admin.PostAsJsonAsync("/api/catalog/items", new { sku = "BOLT-M8", name = "Bolt M8", unitPrice = 1m, vatRate = "Standard" }, Ct);
-        item.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var itemId = (await item.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
-
-        var receipt = await admin.PostAsJsonAsync(
-            "/api/inventory/receipts", new { warehouseId, lines = new[] { new { itemId, quantity = 5m } } }, Ct);
-        receipt.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var stock = new StockTestData(api);
+        var warehouseId = await stock.CreateWarehouseAsync(tenant, "MAIN");
+        var itemId = await stock.CreateItemAsync(tenant, "BOLT-M8", "Bolt M8");
+        await stock.ReceiveAsync(tenant, warehouseId, (itemId, 5m));
+        return (warehouseId, itemId);
     }
 
-    private sealed record IdOnly(Guid Id);
+    private async Task PostAdjustmentAsync(Guid tenant, Guid warehouseId, Guid itemId)
+    {
+        using var admin = api.CreateClientFor(tenant, "Admin");
+        var adjustment = await admin.PostAsJsonAsync(
+            "/api/inventory/adjustments",
+            new { warehouseId, reason = "Damaged", lines = new[] { new { itemId, entryType = "NegativeAdjustment", quantity = 1m } } },
+            Ct);
+        adjustment.StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
 }

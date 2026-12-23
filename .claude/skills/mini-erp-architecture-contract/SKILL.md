@@ -54,9 +54,9 @@ Terms, defined once:
 | Shared tables with a tenant column; tenant only from the token | [0003](../../../docs/adr/0003-multi-tenancy.md) | `Platform/Database/ModuleDbContext.cs`, `TenantSaveChangesInterceptor.cs`, `Platform/Security/TenantContext.cs` | BC separates companies by table name; here it is a column plus a filter |
 | Keycloak issues tokens; the API only validates them | [0006](../../../docs/adr/0006-keycloak-for-identity.md) | `Platform/Security/SecurityRegistration.cs`, `deploy/keycloak/realm-mini-erp.json` | Like Entra ID in front of BC |
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
-| Number series: gaps allowed for CUST/SO/SHIP/RCPT | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
+| Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
-| The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) (Proposed) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
+| The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/`, `Catalog/Items/CatalogItems.cs`, used by `Inventory/Receipts/` | like calling another extension's public codeunit through an interface |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -84,6 +84,7 @@ check (mini-erp-change-control §6).
 | I14 | Errors leave the API as RFC 9457 Problem Details. | `AddProblemDetails`, `UseExceptionHandler`, `UseStatusCodePages` in `Program.cs` | `HostingTests.Unknown_route_answers_404_as_problem_details` |
 | I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
 | I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (5 tests, every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
+| I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); the check constraint `ck_inventory_balances_on_hand_not_negative` (D2-26) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -199,7 +200,7 @@ filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
 (ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`,
 `/close-remainder`, `/shipments` under `/api/sales/orders/{id}` (specification §7); the
-series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts).
+series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts, `ADJ` for adjustments).
 
 ## 7. Known weak points (2026-11-15)
 
