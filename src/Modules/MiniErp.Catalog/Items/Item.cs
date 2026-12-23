@@ -50,7 +50,7 @@ internal sealed class Item : ITenantOwned
 
     public VatRate VatRate { get; private set; }
 
-    /// <summary>A blocked item cannot be added to new orders (BR-11). Items are blocked, never deleted (BR-12).</summary>
+    /// <summary>A blocked item cannot be added to new orders (BR-11). Items are blocked rather than deleted; one with ledger entries can never be deleted (BR-12).</summary>
     public bool IsBlocked { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }

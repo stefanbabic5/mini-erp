@@ -44,7 +44,7 @@ internal static class ItemEndpoints
         items.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
             .WithName("BlockItem")
-            .WithSummary("Blocks the item for new orders (BR-11). Items are never deleted (BR-12).");
+            .WithSummary("Blocks the item for new orders (BR-11). Items are blocked rather than deleted (BR-12).");
 
         items.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.CatalogWrite)

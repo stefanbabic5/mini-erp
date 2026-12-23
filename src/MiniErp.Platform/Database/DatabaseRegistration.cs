@@ -9,11 +9,11 @@ namespace MiniErp.Platform.Database;
 
 public static class DatabaseRegistration
 {
-    /// <summary>Name of the connection string in configuration (<c>ConnectionStrings:MiniErp</c>).</summary>
+    /// <summary>
+    /// Name of the API's connection string in configuration (<c>ConnectionStrings:MiniErp</c>). It logs in
+    /// as the application role, which may read and write rows but never change the schema (ADR-0012).
+    /// </summary>
     public const string ConnectionStringName = "MiniErp";
-
-    /// <summary>When true, pending migrations of every module are applied at start-up (development and tests).</summary>
-    public const string MigrateOnStartupSetting = "Database:MigrateOnStartup";
 
     /// <summary>Health check tag for checks that decide whether the API can take traffic.</summary>
     public const string ReadyTag = "ready";
@@ -21,16 +21,18 @@ public static class DatabaseRegistration
     /// <summary>
     /// Registers one shared <see cref="NpgsqlDataSource"/> (the connection pool) for the whole
     /// application, the tenant guard for SaveChanges, a readiness health check, and Platform's
-    /// own tables (number series).
+    /// own tables (number series). The pool connects with the connection string named
+    /// <paramref name="connectionStringName"/>: the API's by default, the owner's in the migrator.
     /// </summary>
-    public static IServiceCollection AddMiniErpDatabase(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddMiniErpDatabase(
+        this IServiceCollection services, IConfiguration configuration, string connectionStringName = ConnectionStringName)
     {
-        var connectionString = configuration.GetConnectionString(ConnectionStringName);
+        var connectionString = configuration.GetConnectionString(connectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new InvalidOperationException(
-                $"Connection string '{ConnectionStringName}' is missing. Set ConnectionStrings:{ConnectionStringName} " +
-                "in appsettings.Development.json or the ConnectionStrings__MiniErp environment variable.");
+                $"Connection string '{connectionStringName}' is missing. Set ConnectionStrings:{connectionStringName} " +
+                $"in appsettings.Development.json or the ConnectionStrings__{connectionStringName} environment variable.");
         }
 
         services.AddNpgsqlDataSource(connectionString);
@@ -62,7 +64,10 @@ public static class DatabaseRegistration
         return services;
     }
 
-    /// <summary>Applies pending migrations of every registered module DbContext, one after another.</summary>
+    /// <summary>
+    /// Applies pending migrations of every registered module DbContext, one after another. Only
+    /// MiniErp.Migrator calls this, connected as the owner role; the API never changes the schema.
+    /// </summary>
     public static async Task MigrateModuleDatabasesAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();

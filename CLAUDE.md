@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts and the inventory ledger done. ADR-0011 `Accepted`. ADRs 0001–0011 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, the inventory ledger and the database roles that make the ledger and posted documents append-only done. ADRs 0001–0011 are `Accepted`; ADR-0012 is `Proposed`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -57,11 +57,11 @@ Guidance for Claude Code sessions in this repository.
 - **Multi-tenancy** ([ADR-0003](docs/adr/0003-multi-tenancy.md)): tenant only from the token's `tenant_id` claim; global query filters; another tenant's id answers `404`. Every module DbContext derives from `ModuleDbContext` (own schema, own migrations history, a tenant query filter on every `ITenantOwned` entity) and is registered with `AddModuleDbContext<T>()`, which adds `TenantSaveChangesInterceptor` (stamps the tenant on inserts, throws `CrossTenantWriteException` on writes to another tenant's rows). Raw SQL bypasses the filter and must filter by tenant itself.
 - **Number series** (`src/MiniErp.Platform/Numbering/`): `INumberSeriesService.NextAsync(code)` is one atomic upsert in its own short transaction (gaps allowed, never duplicates).
 - **Module contracts** ([ADR-0011](docs/adr/0011-module-contracts-projects.md)): a module offers interfaces in a separate `MiniErp.<Name>.Contracts` project, implements them internally and registers them in DI; callers reference only that project. Calls run in the caller's scope, so the tenant filter applies.
-- **Inventory ledger** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): stock receipts write ledger entries and the balance projection in one transaction; every command that writes balances goes through `StockWriteRetry` (whole unit of work retried from a fresh read, [ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). Not yet built: the database role without UPDATE/DELETE on the ledger.
+- **Inventory ledger** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): stock receipts write ledger entries and the balance projection in one transaction; every command that writes balances goes through `StockWriteRetry` (whole unit of work retried from a fresh read, [ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)).
 - **Keycloak** ([ADR-0006](docs/adr/0006-keycloak-for-identity.md)) as OIDC provider; tests sign their own tokens (`tests/MiniErp.IntegrationTests/TestTokens.cs`).
 - **Security** (`src/MiniErp.Platform/Security/`): endpoints require a *permission* (`Permissions`, used as the policy name), never a role; `RolePermissions` is the only role → permission matrix (specification §2). A fallback policy makes every endpoint require an authenticated user with a valid `tenant_id` unless it calls `AllowAnonymous()`. Code gets the tenant from `ITenantContext`, never from the request.
+- **Database roles** ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)): the API connects as `mini_erp_app` (created by `deploy/postgres/init/`), which may not change the schema and may only read and insert the ledger and posted documents (BR-01, BR-06). `src/MiniErp.Migrator` applies the migrations as the owner; the API never migrates. **Every migration that creates a table grants the application role exactly what the code needs on it** (see the `GrantApplicationRole` migrations) and adds the table to `DatabasePrivilegeTests`.
 - Decided, not built yet (phases 2 and 3):
-  - **Ledger protection** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): the application's database role gets no UPDATE or DELETE on the ledger; migrations run under the owner role.
   - **Stock reservation** uses optimistic concurrency with a retry of the whole unit of work ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)).
   - **Transactional outbox** ([ADR-0005](docs/adr/0005-transactional-outbox.md)) for e-invoice submission; at-least-once delivery, idempotent handlers.
   - **Invoice numbers** are gapless through a row lock on the number series ([ADR-0009](docs/adr/0009-document-numbering.md)).
@@ -73,7 +73,7 @@ Guidance for Claude Code sessions in this repository.
 - Validation returns `TypedResults.ValidationProblem(errors)` keyed by field name; business conflicts return a Problem with a stable `code` extension (e.g. `catalog.duplicate_sku`).
 - Another tenant's id is simply not found by the filtered query, so it answers 404 (BR-13).
 - Updates use optimistic concurrency: responses carry `ETag` (the row's `xmin`); `PUT` requires `If-Match` (428 without it, 412 on a stale version) via `Platform/Http/ConcurrencyHeaders`.
-- Business operations are actions (`POST /items/{id}/block`), not field edits; master data is blocked, never deleted (BR-12).
+- Business operations are actions (`POST /items/{id}/block`), not field edits; master data is blocked, not deleted: there is no delete endpoint, and BR-12 forbids deleting an item or warehouse that has ledger entries.
 - Enums travel as names (`"Standard"`), money as `decimal` with 2 decimals (BR-10).
 - Tests: one class per feature under `tests/MiniErp.IntegrationTests/<Module>/`, fresh tenant ids per test, a cross-tenant test that tries every endpoint, and the business rule id in the test name.
 
@@ -92,14 +92,16 @@ Directory.Packages.props     every NuGet version, with its licence (central pack
 compose.yaml                 local infrastructure: PostgreSQL 18, Keycloak and the OpenTelemetry dashboard
 .env.example                 optional overrides for compose.yaml (copy to the git-ignored .env)
 deploy/keycloak/             realm imported by Keycloak on start: tenants Alfa and Beta, one user per role
-src/MiniErp.Api/             API host: wires modules together, no business logic
+deploy/postgres/init/        run by PostgreSQL on an empty volume (and by the tests): creates the application role mini_erp_app
+src/MiniErp.Api/             API host: wires modules together, no business logic; connects as the application role
+src/MiniErp.Migrator/        console program that applies every module's migrations as the database owner (ADR-0012)
   Hosting/                   observability (OpenTelemetry), health endpoints, OpenAPI bearer scheme
 src/MiniErp.Platform/        shared building blocks: module endpoint convention, Database/ (NpgsqlDataSource, ModuleDbContext, tenant interceptor, migration runner, health check), Security/ (JWT, permissions, tenant context, /api/platform/me), Numbering/ (number series), PlatformDbContext + Migrations/ (schema platform); later outbox
 dotnet-tools.json            local tools: dotnet-ef (MIT) (run `dotnet tool restore` once)
 src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory (warehouses, stock receipts, ledger, balances), Invoicing (not started); each with its DbContext and Migrations/
 src/Modules/MiniErp.<Name>.Contracts/  what a module offers other modules (ADR-0011): interfaces and records only; today Catalog (ICatalogItems)
 tests/MiniErp.ArchitectureTests/  module boundary rules (ADR-0001), checked on the compiled assemblies
-tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers)
+tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers), migrated by the migrator's code
 .github/workflows/ci.yml     build + test on every push to main and every pull request
 .claude/skills/              skill library: one runbook per folder (see "Skill library" below)
 ```
@@ -109,12 +111,15 @@ Each module exposes only `<Name>Module` (with `Add<Name>Module` and `Map<Name>Mo
 ## Commands
 
 ```bash
-docker compose up -d                  # start PostgreSQL, Keycloak and the dashboard
-dotnet build                          # build everything
-dotnet test                           # run all tests; integration tests need Docker running
-dotnet run --project src/MiniErp.Api  # start the API on http://localhost:5100 (applies pending migrations in Development)
-docker compose down                   # stop the containers (add -v to delete the database volume)
+docker compose up -d                       # start PostgreSQL, Keycloak and the dashboard
+dotnet build                               # build everything
+dotnet test                                # run all tests; integration tests need Docker running
+dotnet run --project src/MiniErp.Migrator  # apply pending migrations as the database owner (after every pull with new migrations)
+dotnet run --project src/MiniErp.Api       # start the API on http://localhost:5100, as the application role
+docker compose down                        # stop the containers (add -v to delete the database volume)
 ```
+
+A database volume created before the application role existed has no `mini_erp_app`: the init script runs only on an empty volume. Recreate it once with `docker compose down -v`, then `up -d` and the migrator.
 
 Migrations (one set per module DbContext; the API project is the startup project):
 

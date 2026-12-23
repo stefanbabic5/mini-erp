@@ -55,7 +55,7 @@ internal sealed class Customer : ITenantOwned
 
     public string? Email { get; private set; }
 
-    /// <summary>A blocked customer gets no new orders or releases (BR-11). Customers are never deleted.</summary>
+    /// <summary>A blocked customer gets no new orders or releases (BR-11). Customers are blocked rather than deleted.</summary>
     public bool IsBlocked { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }

@@ -23,7 +23,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-12-23: `dotnet test` runs **197** tests (11 architecture, 186
+State on 2026-12-23: `dotnet test` runs **202** tests (11 architecture, 191
 integration), all green, in about 16 seconds with Docker running. Trust the output of
 a fresh run over this number.
 
@@ -69,8 +69,13 @@ All three are in `tests/MiniErp.IntegrationTests/`.
 How they work, so failures make sense:
 
 - `ApiFactory` is an **assembly fixture**: one PostgreSQL container
-  (`postgres:18.7-alpine`) and one API host for the whole run. The host runs in the
-  `Development` environment, so all module migrations are applied at start.
+  (`postgres:18.7-alpine`) and one API host for the whole run. The container runs the
+  same init script as `compose.yaml` (`deploy/postgres/init/`, which creates
+  `mini_erp_app`); `ApiFactory` then applies every module's migrations as the owner
+  through `MigratorRegistration.AddMiniErpMigrator`, and only then starts the API,
+  connected as `mini_erp_app` (ADR-0012). The API's `NpgsqlDataSource` in `api.Services`
+  therefore has the application role's privileges: a test's raw SQL can read, but cannot
+  update or delete the ledger or posted documents.
 - All tests share that one database. Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
 - Keycloak is never contacted. The API validates tokens exactly as in production, only
@@ -303,14 +308,15 @@ From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
 | BR-13 | 15 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
-| BR-01 to BR-08, BR-14, BR-16 | nothing | not built |
+| BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
+| BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts` | receipts only; shipments, invoices and credit memos are not built |
+| BR-02 to BR-05, BR-07, BR-08, BR-14, BR-16 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
 ADR-0008; none of it exists):
 
 | Rule | Proof it needs |
 |---|---|
-| BR-01 ledger never updated or deleted | a test that an `UPDATE` or `DELETE` on the ledger is refused by the database (ADR-0004's restricted role), not only that no endpoint does it |
 | BR-02 `Available` never negative | the parallel release test (§5) |
 | BR-03 `OnHand` never negative | a refused negative adjustment; a parallel variant if adjustments can race |
 | BR-04 shipped ≤ reserved | a refused over-shipment |
@@ -328,7 +334,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 197 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: 202 passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.

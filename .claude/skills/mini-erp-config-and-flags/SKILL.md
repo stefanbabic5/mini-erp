@@ -27,9 +27,9 @@ code constants that act as switches.
 
 Terms, defined once:
 
-- **Configuration key**: a name such as `Database:MigrateOnStartup`. In JSON the colon
+- **Configuration key**: a name such as `ConnectionStrings:MiniErp`. In JSON the colon
   is nesting; as an environment variable it becomes a double underscore
-  (`Database__MigrateOnStartup`).
+  (`ConnectionStrings__MiniErp`).
 - **Environment**: the value of `ASPNETCORE_ENVIRONMENT`. `Development` makes ASP.NET
   Core also read `appsettings.Development.json`.
 - **Launch profile**: a named set of start options in `launchSettings.json`, used by
@@ -45,8 +45,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` �
 
 | Key | `appsettings.json` | `appsettings.Development.json` | Read by | If missing |
 |---|---|---|---|---|
-| `ConnectionStrings:MiniErp` | not set | `Host=localhost;Port=5432;Database=mini_erp;Username=mini_erp;Password=mini_erp_dev` | `DatabaseRegistration.AddMiniErpDatabase` | start-up throws "Connection string 'MiniErp' is missing" |
-| `Database:MigrateOnStartup` | not set (false) | `true` | `Program.cs` | migrations are not applied; the API still starts |
+| `ConnectionStrings:MiniErp` | not set | `Host=localhost;Port=5432;Database=mini_erp;Username=mini_erp_app;Password=mini_erp_app_dev` (the application role, ADR-0012) | `DatabaseRegistration.AddMiniErpDatabase` | start-up throws "Connection string 'MiniErp' is missing" |
 | `Authentication:Jwt:Authority` | not set | `http://localhost:8080/realms/mini-erp` | `SecurityRegistration.AddMiniErpSecurity` | start-up throws "...Authority and ...Audience must be configured" |
 | `Authentication:Jwt:Audience` | `mini-erp-api` | inherited | same | same |
 | `Authentication:Jwt:RequireHttpsMetadata` | `true` | `false` | same | defaults to `true` in code |
@@ -61,8 +60,19 @@ values are local defaults that match `compose.yaml`. Nothing here is a real cred
 Development-only value):
 
 - `/openapi/v1.json` and `/scalar` are mapped only when `app.Environment.IsDevelopment()`.
-- Migrations on start-up (`Database:MigrateOnStartup`).
 - HTTP (not HTTPS) metadata from Keycloak (`RequireHttpsMetadata: false`).
+
+The API never applies migrations; `Database:MigrateOnStartup` was removed on 2026-12-23
+(ADR-0012).
+
+**The migrator** (`src/MiniErp.Migrator`) reads `appsettings.json` and
+`appsettings.<environment>.json` from its own output folder, then environment variables and
+the command line. Its launch profile `migrate` sets `DOTNET_ENVIRONMENT=Development`.
+
+| Key | `appsettings.json` | `appsettings.Development.json` | Read by | If missing |
+|---|---|---|---|---|
+| `ConnectionStrings:MiniErpMigrations` | not set | `Host=localhost;Port=5432;Database=mini_erp;Username=mini_erp;Password=mini_erp_dev` (the owner) | `MigratorRegistration.AddMiniErpMigrator` | the migrator throws "Connection string 'MiniErpMigrations' is missing" |
+| `Logging:LogLevel` | `Default` Information, `Npgsql` and `Microsoft.EntityFrameworkCore.Database.Command` Warning | inherited | host logging | every SQL command is logged |
 
 There is no production configuration and no deployment. Outside Development the API
 needs at least `ConnectionStrings__MiniErp` and `Authentication__Jwt__Authority` as
@@ -93,6 +103,7 @@ to it; `.env.example` lists them.
 | `POSTGRES_USER` | `mini_erp` | database user |
 | `POSTGRES_PASSWORD` | `mini_erp_dev` | database password |
 | `POSTGRES_PORT` | `5432` | host port of PostgreSQL |
+| `MINI_ERP_APP_PASSWORD` | `mini_erp_app_dev` | password of `mini_erp_app`, read by `deploy/postgres/init/01-application-role.sql` when the volume is created |
 | `KEYCLOAK_ADMIN` | `admin` | Keycloak admin user |
 | `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Keycloak admin password |
 | `KEYCLOAK_PORT` | `8080` | host port of Keycloak |
@@ -110,7 +121,9 @@ the image versions, the volume name `postgres-data`.
 not `.env`. If you change `POSTGRES_PORT`, `POSTGRES_PASSWORD`, `POSTGRES_USER` or
 `POSTGRES_DB`, also set `ConnectionStrings__MiniErp` for the API; if you change
 `KEYCLOAK_PORT`, also set `Authentication__Jwt__Authority`. Otherwise the API talks to
-the old address.
+the old address. If you change `MINI_ERP_APP_PASSWORD`, set `ConnectionStrings__MiniErp`; if
+you change the owner's, set `ConnectionStrings__MiniErpMigrations` for the migrator. The two
+`POSTGRES_*` and `MINI_ERP_APP_PASSWORD` values take effect only when the volume is created.
 
 **Trap: the PostgreSQL image version appears twice.** `compose.yaml` and
 `tests/MiniErp.IntegrationTests/ApiFactory.cs` (`new PostgreSqlBuilder("postgres:18.7-alpine")`)
@@ -190,8 +203,12 @@ changes it with `PUT /api/platform/number-series/{code}`.
 
 `tests/MiniErp.IntegrationTests/ApiFactory.cs` overrides, for the in-memory API:
 
-- environment `Development` (so migrations run and OpenAPI is served);
-- `ConnectionStrings:MiniErp` → the Testcontainers PostgreSQL;
+- the Testcontainers database is created like `compose.yaml`'s: database and owner `mini_erp`,
+  `MINI_ERP_APP_PASSWORD`, and `deploy/postgres/init/` copied into
+  `/docker-entrypoint-initdb.d` (the test project copies it to `postgres-init/` in its output);
+- before the API starts, `MigratorRegistration.AddMiniErpMigrator` applies the migrations as the owner;
+- environment `Development` (so OpenAPI is served);
+- `ConnectionStrings:MiniErp` → the Testcontainers PostgreSQL, logged in as `mini_erp_app`;
 - JWT validation → issuer `https://tests.mini-erp.invalid`, audience `mini-erp-api`, the
   test signing key from `TestTokens`. Keycloak is never contacted.
 
@@ -203,8 +220,8 @@ as `HostingTests` does for the unreachable database.
 1. Decide whether it is really configuration (differs per environment) or a constant
    (§5). Prefer a constant until something needs to vary.
 2. Name the key `Section:Name`, and declare the name as a `public const string` in the
-   registration class it belongs to (as `DatabaseRegistration.MigrateOnStartupSetting`,
-   which `Program.cs` reads), so code and tests refer to one name.
+   registration class it belongs to (as `DatabaseRegistration.ConnectionStringName` and
+   `MigratorRegistration.ConnectionStringName`), so code and tests refer to one name.
 3. Give it a safe default in code or in `appsettings.json`. Put a development value in
    `appsettings.Development.json` only if a fresh clone needs it to run.
 4. A required setting must fail fast at start-up with a message that says which key to
@@ -217,16 +234,18 @@ as `HostingTests` does for the unreachable database.
    run the project.
 8. Add a test when the setting changes behaviour (`UseSetting` in a derived factory).
 
-## 8. What phase 2 will add here
+## 8. Database roles (ADR-0012, built 2026-12-23)
 
-Not built; listed so the change is not underestimated. ADR-0004 decides that the
-application's database role has no `UPDATE` or `DELETE` on the ledger table and that
-migrations run under a separate owner role. That means a second role and connection,
-and it touches four places at once: `compose.yaml` (creating the roles),
-`ConnectionStrings` (one for the application, one for migrations),
-`MigrateModuleDatabasesAsync` (which connection it uses), and
-`tests/MiniErp.IntegrationTests/ApiFactory.cs` (the Testcontainers database must have
-the same roles, or the test proves nothing). How to do it is undecided.
+Two roles and two connection strings, kept in step in four places:
+
+| Place | Owner (`mini_erp`) | Application (`mini_erp_app`) |
+|---|---|---|
+| `compose.yaml` / `.env` | `POSTGRES_USER`, `POSTGRES_PASSWORD` | `MINI_ERP_APP_PASSWORD`; the role is created by `deploy/postgres/init/01-application-role.sql` |
+| Settings | migrator: `ConnectionStrings:MiniErpMigrations` | API: `ConnectionStrings:MiniErp` |
+| Privileges | owns every schema and table | granted per table by the `GrantApplicationRole` migration of each module, and by the migration that creates any later table |
+| Tests | `ApiFactory` migrates with the container's owner connection | `ApiFactory` starts the API with the same database, user `mini_erp_app` |
+
+The role name `mini_erp_app` is fixed in the migrations; renaming it is a new migration.
 
 ## When NOT to use this skill
 

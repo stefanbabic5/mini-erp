@@ -1,0 +1,189 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Shouldly;
+
+namespace MiniErp.IntegrationTests;
+
+/// <summary>
+/// The API connects as the application role, which has only the table privileges the code needs
+/// (ADR-0012). The database itself refuses to change or delete ledger entries (BR-01) and posted
+/// documents (BR-06), whatever SQL the application sends. Migrations run under the owner role in a
+/// separate process (MiniErp.Migrator), so the API never holds the owner's privileges.
+/// </summary>
+public class DatabasePrivilegeTests(ApiFactory api)
+{
+    private const string InsufficientPrivilege = "42501";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Every schema that is not PostgreSQL's own, with what the application role may do in it,
+    /// written out on purpose: a new module schema fails this test until it is listed here.
+    /// </summary>
+    private static readonly SortedDictionary<string, string> ExpectedSchemaPrivileges = new()
+    {
+        ["catalog"] = "USAGE",
+        ["inventory"] = "USAGE",
+        ["platform"] = "USAGE",
+        ["public"] = "USAGE", // PostgreSQL's default schema: empty, usable by everyone, no CREATE since PostgreSQL 15
+        ["sales"] = "USAGE",
+    };
+
+    /// <summary>
+    /// Every table in every schema that is not PostgreSQL's own, with the privileges the application
+    /// role holds on it, written out on purpose: a new table appears here with no privileges and fails
+    /// this test until its migration grants exactly what it needs.
+    /// </summary>
+    private static readonly SortedDictionary<string, string> ExpectedTablePrivileges = new()
+    {
+        ["catalog.__ef_migrations_history"] = "",
+        ["catalog.items"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["inventory.__ef_migrations_history"] = "",
+        ["inventory.inventory_balances"] = "SELECT, INSERT, UPDATE",
+        ["inventory.inventory_ledger_entries"] = "SELECT, INSERT",
+        ["inventory.posted_receipt_lines"] = "SELECT, INSERT",
+        ["inventory.posted_receipts"] = "SELECT, INSERT",
+        ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["platform.__ef_migrations_history"] = "",
+        ["platform.number_series"] = "SELECT, INSERT, UPDATE",
+        ["sales.__ef_migrations_history"] = "",
+        ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",
+    };
+
+    [Fact]
+    public async Task The_api_connects_as_the_application_role_without_special_attributes()
+    {
+        await using var command = DataSource.CreateCommand("""
+            SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
+            FROM pg_roles
+            WHERE rolname = current_user
+            """);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+
+        (await reader.ReadAsync(Ct)).ShouldBeTrue();
+        reader.GetString(0).ShouldBe("mini_erp_app");
+        reader.GetBoolean(1).ShouldBeFalse("superuser");
+        reader.GetBoolean(2).ShouldBeFalse("may create roles");
+        reader.GetBoolean(3).ShouldBeFalse("may create databases");
+        reader.GetBoolean(4).ShouldBeFalse("bypasses row-level security");
+    }
+
+    [Fact]
+    public async Task The_application_role_has_exactly_the_expected_table_privileges()
+    {
+        await using var command = DataSource.CreateCommand("""
+            SELECT t.schemaname || '.' || t.tablename,
+                   COALESCE(string_agg(p.privilege, ', ' ORDER BY p.position), '')
+            FROM pg_tables t
+            LEFT JOIN LATERAL (
+                SELECT privilege, position
+                FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'])
+                     WITH ORDINALITY AS all_privileges(privilege, position)
+                WHERE has_table_privilege(current_user, format('%I.%I', t.schemaname, t.tablename), privilege)
+            ) p ON true
+            WHERE t.schemaname NOT IN ('pg_catalog', 'information_schema')
+            GROUP BY t.schemaname, t.tablename
+            """);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+
+        var actual = new SortedDictionary<string, string>();
+        while (await reader.ReadAsync(Ct))
+        {
+            actual.Add(reader.GetString(0), reader.GetString(1));
+        }
+
+        actual.ShouldBe(ExpectedTablePrivileges);
+    }
+
+    [Fact]
+    public async Task The_application_role_can_use_every_schema_but_create_in_none()
+    {
+        await using var command = DataSource.CreateCommand("""
+            SELECT n.nspname,
+                   concat_ws(', ',
+                       CASE WHEN has_schema_privilege(current_user, n.oid, 'USAGE') THEN 'USAGE' END,
+                       CASE WHEN has_schema_privilege(current_user, n.oid, 'CREATE') THEN 'CREATE' END)
+            FROM pg_namespace n
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND n.nspname NOT LIKE 'pg\_toast%'
+              AND n.nspname NOT LIKE 'pg\_temp\_%'
+            """);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+
+        var actual = new SortedDictionary<string, string>();
+        while (await reader.ReadAsync(Ct))
+        {
+            actual.Add(reader.GetString(0), reader.GetString(1));
+        }
+
+        actual.ShouldBe(ExpectedSchemaPrivileges);
+    }
+
+    [Fact]
+    public async Task BR01_the_database_refuses_to_update_or_delete_ledger_entries()
+    {
+        var tenant = Guid.NewGuid();
+        await PostReceiptAsync(tenant);
+
+        await ShouldBeRefusedAsync("UPDATE inventory.inventory_ledger_entries SET quantity = quantity + 1 WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("DELETE FROM inventory.inventory_ledger_entries WHERE tenant_id = @tenant", tenant);
+
+        (await CountAsync("inventory.inventory_ledger_entries", tenant)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR06_the_database_refuses_to_update_or_delete_posted_receipts()
+    {
+        var tenant = Guid.NewGuid();
+        await PostReceiptAsync(tenant);
+
+        await ShouldBeRefusedAsync("UPDATE inventory.posted_receipts SET posted_by = 'someone else' WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("DELETE FROM inventory.posted_receipts WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("UPDATE inventory.posted_receipt_lines SET quantity = quantity + 1 WHERE tenant_id = @tenant", tenant);
+        await ShouldBeRefusedAsync("DELETE FROM inventory.posted_receipt_lines WHERE tenant_id = @tenant", tenant);
+
+        (await CountAsync("inventory.posted_receipts", tenant)).ShouldBe(1);
+        (await CountAsync("inventory.posted_receipt_lines", tenant)).ShouldBe(1);
+    }
+
+    private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();
+
+    // Raw SQL bypasses the tenant filter, so every statement here filters by tenant itself (ADR-0003).
+    private async Task ShouldBeRefusedAsync(string sql, Guid tenant)
+    {
+        await using var command = DataSource.CreateCommand(sql);
+        command.Parameters.AddWithValue("tenant", tenant);
+
+        var error = await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+
+        error.SqlState.ShouldBe(InsufficientPrivilege, sql);
+    }
+
+    private async Task<long> CountAsync(string table, Guid tenant)
+    {
+        await using var command = DataSource.CreateCommand($"SELECT count(*) FROM {table} WHERE tenant_id = @tenant");
+        command.Parameters.AddWithValue("tenant", tenant);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private async Task PostReceiptAsync(Guid tenant)
+    {
+        using var admin = api.CreateClientFor(tenant, "Admin");
+
+        var warehouse = await admin.PostAsJsonAsync("/api/inventory/warehouses", new { code = "MAIN", name = "Main" }, Ct);
+        warehouse.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var warehouseId = (await warehouse.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
+
+        var item = await admin.PostAsJsonAsync("/api/catalog/items", new { sku = "BOLT-M8", name = "Bolt M8", unitPrice = 1m, vatRate = "Standard" }, Ct);
+        item.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var itemId = (await item.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
+
+        var receipt = await admin.PostAsJsonAsync(
+            "/api/inventory/receipts", new { warehouseId, lines = new[] { new { itemId, quantity = 5m } } }, Ct);
+        receipt.StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    private sealed record IdOnly(Guid Id);
+}

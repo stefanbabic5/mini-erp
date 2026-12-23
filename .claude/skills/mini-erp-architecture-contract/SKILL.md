@@ -56,6 +56,7 @@ Terms, defined once:
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
 | Number series: gaps allowed for CUST/SO/SHIP/RCPT | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
+| The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) (Proposed) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/`, `Catalog/Items/CatalogItems.cs`, used by `Inventory/Receipts/` | like calling another extension's public codeunit through an interface |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -78,10 +79,11 @@ check (mini-erp-change-control §6).
 | I9 | Who may do what is decided only in `RolePermissions`, and matches specification §2. | Endpoints call `.RequireAuthorization(Permissions.X)`, never check a role | `PermissionMatrixTests` (the expected matrix is written out in the test on purpose) |
 | I10 | A number from `INumberSeriesService.NextAsync` is never handed out twice, per tenant and series. | One `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` (50 parallel calls) |
 | I11 | An update based on a stale version does not overwrite a newer one. | `If-Match` compared with `Version`, then EF adds `WHERE xmin = ...` to the `UPDATE` | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change` (items), `Update_with_a_stale_etag_answers_412_and_without_one_428` (customers) |
-| I12 | Items and customers are never deleted. | No `DELETE` endpoint is mapped | `BR12_items_cannot_be_deleted`, `Customers_cannot_be_deleted` (405) |
-| I13 | The API starts and reports "not ready" while PostgreSQL is down. | `/health/ready` runs `DatabaseHealthCheck`; migrations run on start only when `Database:MigrateOnStartup` is true | `HostingTests.Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` |
+| I12 | Items, customers and warehouses cannot be deleted through the API; they are blocked instead. BR-12 forbids deleting an item or warehouse with ledger entries; deleting one without them is allowed by the rule but not built. | No `DELETE` endpoint is mapped | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted` (405) |
+| I13 | The API starts and reports "not ready" while PostgreSQL is down. | `/health/ready` runs `DatabaseHealthCheck`; the API never migrates | `HostingTests.Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` |
 | I14 | Errors leave the API as RFC 9457 Problem Details. | `AddProblemDetails`, `UseExceptionHandler`, `UseStatusCodePages` in `Program.cs` | `HostingTests.Unknown_route_answers_404_as_problem_details` |
 | I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
+| I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (5 tests, every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -140,8 +142,9 @@ Adding a permission touches four places: mini-erp-add-feature §7.
   `Map<Name>Module()`. The host has no business logic.
 - `AddModuleDbContext<T>()` registers the context on the one shared `NpgsqlDataSource`
   (one connection pool), with snake_case names and the tenant interceptor, and records
-  the type so `MigrateModuleDatabasesAsync` applies its migrations on start-up when
-  `Database:MigrateOnStartup` is true.
+  the type so `MigrateModuleDatabasesAsync` applies its migrations. Only `src/MiniErp.Migrator` (and `ApiFactory`, through the same
+  `AddMiniErpMigrator`) calls it, on the owner's connection; a module added to the API must
+  be added to `MigratorRegistration` too.
 - Each context keeps its own `__ef_migrations_history` table in its own schema, so
   modules migrate independently.
 - Platform has `InternalsVisibleTo("MiniErp.IntegrationTests")`; modules do not. Module
@@ -170,7 +173,7 @@ Do not describe any of these as existing. Each has an ADR; none has code or a te
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. Missing: the database role without UPDATE/DELETE on the ledger (decided, D2-09; a second role and connection: mini-erp-config-and-flags §8) |
+| Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. The database enforces it since 2026-12-23 (ADR-0012: the API's role has only SELECT and INSERT on the ledger and posted documents). Nothing missing for receipts |
 | Stock reservation with optimistic concurrency and whole-unit-of-work retry (BR-02) | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | **The retry helper is built** (`Inventory/Ledger/StockWriteRetry.cs`; only Inventory writes balances, so it lives there): the unit of work is rebuilt from a fresh read after `ChangeTracker.Clear()`, balance rows are touched in item id order, and `Parallel_receipts_for_the_same_item_add_up_exactly` proves it for receipts. Missing: reservations and the parallel release test |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
@@ -215,7 +218,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
 4. **Two requirements of specification §9 are not met yet** (§9 says so): unit tests
    on the domain, and tenant and user id in the logs. Places where documents say more
    than the code does are tracked in mini-erp-docs-and-writing §7.
-5. **Migrations run at start-up in Development only.** `Program.cs` says other
+5. *(Resolved 2026-12-23 by ADR-0012: the migrator is the separate step; the API never
+   migrates.)* **Migrations run at start-up in Development only.** `Program.cs` said other
    environments apply them "as a separate deployment step"; that step does not exist,
    because there is no deployment.
 6. **Number-series endpoints have no ETag.** Two admins changing a format at once: the

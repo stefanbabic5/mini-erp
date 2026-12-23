@@ -5,7 +5,7 @@ namespace MiniErp.Inventory.Warehouses;
 /// <summary>
 /// A place where a tenant keeps stock. BC equivalent: Location. The code (BC: Code) is fixed once
 /// created, because ledger entries and documents will refer to it; the name can change.
-/// A warehouse is never deleted (BR-12); blocking arrives with stock receipts.
+/// There is no delete endpoint; one with ledger entries can never be deleted (BR-12). Blocking is not built yet.
 /// </summary>
 internal sealed class Warehouse : ITenantOwned
 {

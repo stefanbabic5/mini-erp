@@ -3,10 +3,13 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using MiniErp.Migrator;
 using MiniErp.Platform.Database;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 [assembly: AssemblyFixture(typeof(MiniErp.IntegrationTests.ApiFactory))]
@@ -14,23 +17,58 @@ using Testcontainers.PostgreSql;
 namespace MiniErp.IntegrationTests;
 
 /// <summary>
-/// Starts one PostgreSQL container for the whole test run and hosts the real API in memory,
-/// pointed at that container and trusting <see cref="TestTokens"/> instead of Keycloak.
-/// Tests receive it through their constructor.
+/// Starts one PostgreSQL container for the whole test run, set up like compose.yaml: the same
+/// image, the same init script creating the application role, the migrations applied by the
+/// migrator as the owner. Hosts the real API in memory, connected as the application role and
+/// trusting <see cref="TestTokens"/> instead of Keycloak. Tests receive it through their constructor.
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    // Same image as compose.yaml, so tests run against the database version used locally.
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.7-alpine").Build();
+    private const string ApplicationRole = "mini_erp_app";
+    private const string ApplicationRolePassword = "mini_erp_app_test";
+
+    // Same image and init script as compose.yaml, so tests run against the database used locally.
+    // The script is copied next to the test assembly by the project file.
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.7-alpine")
+        .WithDatabase("mini_erp")
+        .WithUsername("mini_erp")
+        .WithPassword("mini_erp_test")
+        .WithEnvironment("MINI_ERP_APP_PASSWORD", ApplicationRolePassword)
+        .WithResourceMapping(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "postgres-init")), "/docker-entrypoint-initdb.d/")
+        .Build();
 
     public async ValueTask InitializeAsync()
     {
         await _postgres.StartAsync();
+        await MigrateAsOwnerAsync();
 
         // Start the API once, here, before any test runs. Otherwise the first parallel tests each
-        // trigger the lazy server start, two hosts can apply the migrations at the same time, and
-        // one fails with "relation already exists".
+        // trigger the lazy server start and two hosts start at the same time.
         _ = Server;
+    }
+
+    /// <summary>The API's connection string: the test database, logged in as the application role.</summary>
+    private string ApplicationConnectionString => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
+    {
+        Username = ApplicationRole,
+        Password = ApplicationRolePassword,
+    }.ConnectionString;
+
+    // The same code as `dotnet run --project src/MiniErp.Migrator`, on the owner's connection.
+    private async Task MigrateAsOwnerAsync()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"ConnectionStrings:{MigratorRegistration.ConnectionStringName}"] = _postgres.GetConnectionString(),
+            })
+            .Build();
+
+        await using var services = new ServiceCollection()
+            .AddMiniErpMigrator(configuration)
+            .BuildServiceProvider();
+
+        await services.MigrateModuleDatabasesAsync();
     }
 
     /// <summary>A client that sends a token for the given tenant and roles.</summary>
@@ -47,7 +85,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
-        builder.UseSetting($"ConnectionStrings:{DatabaseRegistration.ConnectionStringName}", _postgres.GetConnectionString());
+        builder.UseSetting($"ConnectionStrings:{DatabaseRegistration.ConnectionStringName}", ApplicationConnectionString);
 
         builder.ConfigureTestServices(services =>
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
