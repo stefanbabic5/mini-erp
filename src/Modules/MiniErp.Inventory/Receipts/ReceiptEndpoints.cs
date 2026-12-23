@@ -73,6 +73,13 @@ internal static class ReceiptEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        // A blocked warehouse takes no new business (BR-17). Blocking is not a stock invariant, so a block
+        // that lands between this read and the posting below does not undo the receipt.
+        if (await db.Warehouses.AnyAsync(w => w.Id == warehouseId && w.IsBlocked, cancellationToken))
+        {
+            return StockProblems.WarehouseBlocked();
+        }
+
         // Taken in its own short transaction: if posting fails below, the number is skipped,
         // which receipt numbers allow (ADR-0009).
         var no = await numberSeries.NextAsync(NumberSeriesCodes.StockReceipt, cancellationToken);

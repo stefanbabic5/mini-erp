@@ -102,7 +102,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 - **Item**: `Id`, `TenantId`, `Sku` (unique per tenant; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`, `UnitPrice` (decimal, RSD), `VatRate` (`Standard` 20%, `Reduced` 10%, `Exempt` 0%), `IsBlocked`, `CreatedAt`, `UpdatedAt`.
 
 ### 4.2 Inventory
-- **Warehouse**: `Id`, `TenantId`, `Code` (A-Z and 0-9, at most 10 characters, unique per tenant, fixed once created; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`. Blocking (BR-12) is added together with stock receipts, when there is something for it to prevent.
+- **Warehouse**: `Id`, `TenantId`, `Code` (A-Z and 0-9, at most 10 characters, unique per tenant, fixed once created; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`, `IsBlocked` (BR-17: `POST /warehouses/{id}/block` and `/unblock`, like items and customers not version-checked).
 - **InventoryLedgerEntry** (append-only, [ADR-0004](adr/0004-append-only-inventory-ledger.md)): `Id`, `TenantId`, `ItemId`, `WarehouseId`, `EntryType` (`Receipt`, `PositiveAdjustment`, `NegativeAdjustment`, `Shipment`, `ShipmentReversal`), `Quantity` (signed, decimal with 3 decimals), `DocumentType`, `DocumentNo`, `PostedAt`, `PostedBy` (the user name from the access token).
 - **InventoryBalance** (projection, updated in the same transaction as the ledger): `TenantId`, `ItemId`, `WarehouseId`, `OnHand`, `Reserved`, `RowVersion`. `Available = OnHand − Reserved`.
 - **PostedReceipt** + lines: an immutable record of a stock receipt: `No` (RCPT series), `WarehouseId`, `PostedAt`, `PostedBy`; each line has `LineNo`, `ItemId`, item snapshot (SKU, name) and `Quantity`. Posting it writes one `Receipt` ledger entry per line and the balances in the same transaction.
@@ -175,6 +175,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-14** | Every state-changing `POST` accepts an `Idempotency-Key` header. Repeating the request with the same key and body returns the original response without repeating the effect. The same key with a different body is `422`. |
 | **BR-15** | Customer `TaxId` (PIB) must pass the official checksum. `RegistrationNo` must be 8 digits. |
 | **BR-16** | After a partial shipment the outstanding quantity stays reserved (back order) until it is shipped or explicitly closed. Closing releases the reservation and can't be undone; a new order is needed for the rest. Each order has exactly one warehouse, set on the header. |
+| **BR-17** | A blocked warehouse takes no new business: stock receipts and new sales orders for it are refused (`409`, code `inventory.warehouse_blocked`). Stock adjustments and shipments of orders released before still post, so the ledger keeps matching the warehouse and a closing warehouse can be emptied. A warehouse with stock may be blocked. |
 
 ---
 

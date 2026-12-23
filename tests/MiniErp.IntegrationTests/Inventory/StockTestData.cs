@@ -37,6 +37,15 @@ internal sealed class StockTestData(ApiFactory api)
         return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
     }
 
+    /// <summary>Blocks (true) or unblocks (false) a warehouse as an Admin (BR-17).</summary>
+    public async Task SetWarehouseBlockedAsync(Guid tenant, Guid warehouseId, bool blocked)
+    {
+        using var admin = api.CreateClientFor(tenant, "Admin");
+        var action = blocked ? "block" : "unblock";
+        var response = await admin.PostAsync($"/api/inventory/warehouses/{warehouseId}/{action}", null, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
     /// <summary>Posts a stock receipt as an Admin, so a test starts with stock on hand.</summary>
     public async Task ReceiveAsync(Guid tenant, Guid warehouseId, params (Guid ItemId, decimal Quantity)[] lines)
     {

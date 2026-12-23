@@ -42,6 +42,16 @@ internal static class WarehouseEndpoints
             .WithName("UpdateWarehouse")
             .WithSummary("Changes the name. The code is fixed. Requires If-Match with the warehouse's ETag.");
 
+        // Like items and customers, blocking is not version-checked (D2-29).
+        warehouses.MapPost("/{id:guid}/block", BlockAsync)
+            .RequireAuthorization(Permissions.WarehousesWrite)
+            .WithName("BlockWarehouse")
+            .WithSummary("Blocks the warehouse for new business: stock receipts and new sales orders (BR-17).");
+
+        warehouses.MapPost("/{id:guid}/unblock", UnblockAsync)
+            .RequireAuthorization(Permissions.WarehousesWrite)
+            .WithName("UnblockWarehouse");
+
         return inventory;
     }
 
@@ -174,5 +184,36 @@ internal static class WarehouseEndpoints
 
         ConcurrencyHeaders.SetETag(response, warehouse.Version);
         return TypedResults.Ok(WarehouseResponse.From(warehouse));
+    }
+
+    private static Task<Results<NoContent, NotFound>> BlockAsync(Guid id, InventoryDbContext db, CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, block: true, cancellationToken);
+
+    private static Task<Results<NoContent, NotFound>> UnblockAsync(Guid id, InventoryDbContext db, CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, block: false, cancellationToken);
+
+    private static async Task<Results<NoContent, NotFound>> ChangeBlockingAsync(
+        Guid id,
+        InventoryDbContext db,
+        bool block,
+        CancellationToken cancellationToken)
+    {
+        var warehouse = await db.Warehouses.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
+        if (warehouse is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (block)
+        {
+            warehouse.Block();
+        }
+        else
+        {
+            warehouse.Unblock();
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return TypedResults.NoContent();
     }
 }

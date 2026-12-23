@@ -209,7 +209,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
 1. **Boundaries are checked at the assembly level only.** The tests see project
    references and public types. They would not notice a module querying another
    module's schema with raw SQL.
-2. **Block and unblock ignore the row version.** `POST .../block` and `/unblock` return
+2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
+   warehouses, kept alike on purpose: D2-29). `POST .../block` and `/unblock` return
    204 with no ETag and need no `If-Match`. Only `PUT` is protected against lost
    updates.
 3. **`CreateAsync` for items treats any unique violation as a duplicate SKU.** Correct

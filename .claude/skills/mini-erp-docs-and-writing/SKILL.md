@@ -141,8 +141,8 @@ as ADR-0010 does ("This is an exception to ADR-0007, recorded here").
 - Header line: `**Status:** draft vX.Y · **Owner:** Stefan · **Last updated:** YYYY-MM-DD`.
   Update the date with every change.
 - **Business rules (§6)**: one row per rule, id `BR-NN` in bold, one or two sentences
-  stating the rule so that a test could prove it. The next free id on 2026-11-15 is
-  BR-17. Ids are never reused or renumbered, even if a rule is dropped.
+  stating the rule so that a test could prove it. The next free id on 2026-12-23 is
+  BR-18. Ids are never reused or renumbered, even if a rule is dropped.
 - **Permissions (§2)**: the table is the contract; `PermissionMatrixTests` holds the
   same table in code.
 - **Domain model (§4)**: field lists per entity. It describes all phases, so many

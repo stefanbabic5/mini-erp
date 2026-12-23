@@ -5,7 +5,8 @@ namespace MiniErp.Inventory.Warehouses;
 /// <summary>
 /// A place where a tenant keeps stock. BC equivalent: Location. The code (BC: Code) is fixed once
 /// created, because ledger entries and documents will refer to it; the name can change.
-/// There is no delete endpoint; one with ledger entries can never be deleted (BR-12). Blocking is not built yet.
+/// There is no delete endpoint; one with ledger entries can never be deleted (BR-12). A blocked warehouse
+/// takes no new business, but corrections and promised shipments still post (BR-17).
 /// </summary>
 internal sealed class Warehouse : ITenantOwned
 {
@@ -37,6 +38,12 @@ internal sealed class Warehouse : ITenantOwned
 
     public string Name { get; private set; }
 
+    /// <summary>
+    /// A blocked warehouse refuses stock receipts and new sales orders; adjustments and shipments of
+    /// orders already released still post, so a closing warehouse can be emptied (BR-17, D2-27).
+    /// </summary>
+    public bool IsBlocked { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -47,6 +54,18 @@ internal sealed class Warehouse : ITenantOwned
     public void Rename(string name)
     {
         Name = name;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void Block()
+    {
+        IsBlocked = true;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void Unblock()
+    {
+        IsBlocked = false;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

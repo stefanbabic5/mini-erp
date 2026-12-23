@@ -346,6 +346,10 @@ namespace MiniErp.Inventory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("IsBlocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_blocked");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
