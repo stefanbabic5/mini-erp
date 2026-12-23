@@ -187,9 +187,12 @@ No document answers these. Each is the maintainer's decision; several need an AD
 
 1. The cross-module transaction (§5).
 2. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
-   a line does not change the header row.
-3. Cursor paging for lists that grow (specification §7) has no reference
-   implementation (a ledger list endpoint waits for it).
+   a line does not change the header row. *Decided 2026-12-23 (D2-30), built with sales
+   order lines:* one ETag for the whole order; every line change also changes the header.
+3. *(Answered 2026-12-23, D2-33.)* Cursor paging: the reference is
+   `Sales/Orders/SalesOrderEndpoints.ListAsync`: newest first, the cursor is the id of the
+   last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
+   next page exists.
 
 Answered on 2026-12-23: cross-module calls (ADR-0011); another tenant's or an unknown id
 in a request body answers 400 naming the field, like an unknown one (D2-14, stock

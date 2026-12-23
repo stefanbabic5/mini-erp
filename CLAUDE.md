@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), the inventory ledger and the database roles that make the ledger and posted documents append-only done. ADRs 0001–0012 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), draft sales order headers with a cursor-paged list, the inventory ledger and the database roles that make the ledger and posted documents append-only done. ADRs 0001–0012 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -98,8 +98,8 @@ src/MiniErp.Migrator/        console program that applies every module's migrati
   Hosting/                   observability (OpenTelemetry), health endpoints, OpenAPI bearer scheme
 src/MiniErp.Platform/        shared building blocks: module endpoint convention, Database/ (NpgsqlDataSource, ModuleDbContext, tenant interceptor, migration runner, health check), Security/ (JWT, permissions, tenant context, /api/platform/me), Numbering/ (number series), PlatformDbContext + Migrations/ (schema platform); later outbox
 dotnet-tools.json            local tools: dotnet-ef (MIT) (run `dotnet tool restore` once)
-src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory (warehouses, stock receipts and adjustments, ledger, balances), Invoicing (not started); each with its DbContext and Migrations/
-src/Modules/MiniErp.<Name>.Contracts/  what a module offers other modules (ADR-0011): interfaces and records only; today Catalog (ICatalogItems)
+src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers, sales orders), Inventory (warehouses, stock receipts and adjustments, ledger, balances), Invoicing (not started); each with its DbContext and Migrations/
+src/Modules/MiniErp.<Name>.Contracts/  what a module offers other modules (ADR-0011): interfaces and records only; today Catalog (ICatalogItems) and Inventory (IInventoryWarehouses)
 tests/MiniErp.ArchitectureTests/  module boundary rules (ADR-0001), checked on the compiled assemblies
 tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers), migrated by the migrator's code
 .github/workflows/ci.yml     build + test on every push to main and every pull request

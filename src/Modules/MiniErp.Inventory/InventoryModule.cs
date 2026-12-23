@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Inventory.Adjustments;
+using MiniErp.Inventory.Contracts;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Inventory.Receipts;
 using MiniErp.Inventory.Warehouses;
@@ -20,6 +21,7 @@ public static class InventoryModule
     public static IServiceCollection AddInventoryModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<InventoryDbContext>();
+        services.AddScoped<IInventoryWarehouses, InventoryWarehouses>();
         return services;
     }
 

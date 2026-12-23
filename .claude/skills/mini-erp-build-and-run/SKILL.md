@@ -69,7 +69,7 @@ dotnet run --project src/MiniErp.Api
 ```
 
 Expected: build ends with `0 Warning(s) 0 Error(s)`; the test summary shows
-`failed: 0` (237 tests on 2026-12-23; trust the output, not this number); the migrator
+`failed: 0` (273 tests on 2026-12-24; trust the output, not this number); the migrator
 logs "Applying migration ..." for every module and exits; the API listens on
 http://localhost:5100 as `mini_erp_app` and changes no schema. Run the migrator again
 after pulling new migrations: the API does not migrate.
@@ -131,7 +131,8 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:5100/api/platform/me
 ```
 
 Expected for `alfa.sales`: `"roles":["Sales"]` and the permissions `catalog.read`,
-`sales.customers.read`, `sales.customers.write`.
+`inventory.stock.read`, `inventory.warehouses.read`, `sales.customers.read`,
+`sales.customers.write`, `sales.orders.read`, `sales.orders.write`.
 
 Reading a response code:
 

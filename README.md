@@ -63,6 +63,7 @@ dotnet test
 | **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09) |
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
+| **Sales orders** (draft header; lines are next) | `/api/sales/orders`: list, get, create, change the date | number from the SO series; the order date is today's date in Belgrade unless one is sent, and a draft's date changes with `If-Match`; a copy of the customer's name, PIB and address (BR-08); a blocked customer or warehouse answers 409 (BR-11, BR-17); the list pages by cursor, newest first |
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
@@ -105,12 +106,12 @@ flowchart LR
 
 ## Tests
 
-237 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
+273 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | Tests | What |
 |---|---|---|
-| `MiniErp.ArchitectureTests` | 11 | module boundaries and contracts projects, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | 226 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
+| `MiniErp.ArchitectureTests` | 13 | module boundaries and contracts projects, checked on the compiled assemblies |
+| `MiniErp.IntegrationTests` | 260 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -127,7 +128,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (draft header done) with stock reservation under concurrency, shipments, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
+using MiniErp.Sales.Orders;
 
 namespace MiniErp.Sales;
 
@@ -24,7 +25,8 @@ public static class SalesModule
     public static IEndpointRouteBuilder MapSalesModule(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapModuleGroup(Name)
-            .MapCustomerEndpoints();
+            .MapCustomerEndpoints()
+            .MapSalesOrderEndpoints();
 
         return endpoints;
     }
