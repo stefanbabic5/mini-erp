@@ -1,0 +1,125 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using MiniErp.Catalog.Contracts;
+using MiniErp.Inventory.Ledger;
+using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Security;
+using Npgsql;
+
+namespace MiniErp.Inventory.Receipts;
+
+/// <summary>
+/// <c>/api/inventory/receipts</c>: posting a stock receipt (D2-10) writes the posted receipt, one
+/// ledger entry per line and the balances in one transaction (ADR-0004).
+/// </summary>
+internal static class ReceiptEndpoints
+{
+    public static RouteGroupBuilder MapReceiptEndpoints(this RouteGroupBuilder inventory)
+    {
+        var receipts = inventory.MapGroup("/receipts");
+
+        receipts.MapGet("/{id:guid}", GetAsync)
+            .RequireAuthorization(Permissions.StockRead)
+            .WithName("GetReceipt")
+            .WithSummary("One posted receipt with its lines.");
+
+        receipts.MapPost("/", PostAsync)
+            .RequireAuthorization(Permissions.StockWrite)
+            .WithName("PostReceipt")
+            .WithSummary("Posts a stock receipt: the stock of every line goes up, all or nothing.");
+
+        return inventory;
+    }
+
+    private static async Task<Results<Ok<ReceiptResponse>, NotFound>> GetAsync(
+        Guid id,
+        InventoryDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await db.Receipts.AsNoTracking()
+            .Include(r => r.Lines)
+            .SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+        return receipt is null ? TypedResults.NotFound() : TypedResults.Ok(ReceiptResponse.From(receipt));
+    }
+
+    private static async Task<Results<Created<ReceiptResponse>, ValidationProblem, ProblemHttpResult>> PostAsync(
+        PostReceiptRequest request,
+        InventoryDbContext db,
+        ICatalogItems catalogItems,
+        INumberSeriesService numberSeries,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        var errors = ReceiptValidation.ValidateShape(request);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var warehouseId = request.WarehouseId!.Value;
+        var lines = request.Lines!;
+
+        // Catalog is asked through its contract only (ADR-0011): one call for all lines.
+        var items = await catalogItems.FindAsync(lines.Select(line => line.ItemId!.Value).Distinct().ToList(), cancellationToken);
+
+        errors = await ReceiptValidation.ValidateReferencesAsync(request, db, items, cancellationToken);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        // Taken in its own short transaction: if posting fails below, the number is skipped,
+        // which receipt numbers allow (ADR-0009).
+        var no = await numberSeries.NextAsync(NumberSeriesCodes.StockReceipt, cancellationToken);
+        var postedAt = DateTimeOffset.UtcNow;
+        var postedBy = user.Identity?.Name ?? string.Empty;
+
+        PostedReceipt receipt = null!;
+
+        // The whole unit of work (receipt, ledger entries, balances) is built again on every attempt,
+        // because a retry starts from a fresh read of the balances (ADR-0008).
+        bool saved;
+        try
+        {
+            saved = await StockWriteRetry.SaveAsync(db, async () =>
+            {
+                receipt = new PostedReceipt(no, warehouseId, postedAt, postedBy);
+                foreach (var line in lines)
+                {
+                    var item = items[line.ItemId!.Value];
+                    receipt.AddLine(item.Id, item.Sku, item.Name, line.Quantity!.Value);
+                    db.LedgerEntries.Add(new InventoryLedgerEntry(
+                        item.Id, warehouseId, LedgerEntryType.Receipt, line.Quantity.Value, PostedReceipt.DocumentType, no, postedAt, postedBy));
+                }
+
+                db.Receipts.Add(receipt);
+                await StockBalances.ReceiveAsync(db, warehouseId, lines.Select(line => (line.ItemId!.Value, line.Quantity!.Value)), cancellationToken);
+            }, cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.NumericValueOutOfRange })
+        {
+            // The new balance would not fit numeric(18,3). The transaction was rolled back.
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The stock of an item would exceed the largest quantity that can be stored.",
+                detail: $"No balance can exceed {ReceiptValidation.MaxQuantityText}. Nothing was posted.",
+                extensions: new Dictionary<string, object?> { ["code"] = "inventory.quantity_out_of_range" });
+        }
+
+        if (!saved)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The stock was changed by other postings at the same time.",
+                detail: "Nothing was posted. Repeat the request.",
+                extensions: new Dictionary<string, object?> { ["code"] = "inventory.concurrent_update" });
+        }
+
+        return TypedResults.Created($"/api/inventory/receipts/{receipt.Id}", ReceiptResponse.From(receipt));
+    }
+}

@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses done. ADRs 0001–0010 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts and the inventory ledger done. ADR-0011 `Accepted`. ADRs 0001–0011 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -56,10 +56,12 @@ Guidance for Claude Code sessions in this repository.
 - **PostgreSQL + EF Core** ([ADR-0002](docs/adr/0002-postgresql-and-ef-core.md)), `xmin` as the concurrency token.
 - **Multi-tenancy** ([ADR-0003](docs/adr/0003-multi-tenancy.md)): tenant only from the token's `tenant_id` claim; global query filters; another tenant's id answers `404`. Every module DbContext derives from `ModuleDbContext` (own schema, own migrations history, a tenant query filter on every `ITenantOwned` entity) and is registered with `AddModuleDbContext<T>()`, which adds `TenantSaveChangesInterceptor` (stamps the tenant on inserts, throws `CrossTenantWriteException` on writes to another tenant's rows). Raw SQL bypasses the filter and must filter by tenant itself.
 - **Number series** (`src/MiniErp.Platform/Numbering/`): `INumberSeriesService.NextAsync(code)` is one atomic upsert in its own short transaction (gaps allowed, never duplicates).
+- **Module contracts** ([ADR-0011](docs/adr/0011-module-contracts-projects.md)): a module offers interfaces in a separate `MiniErp.<Name>.Contracts` project, implements them internally and registers them in DI; callers reference only that project. Calls run in the caller's scope, so the tenant filter applies.
+- **Inventory ledger** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): stock receipts write ledger entries and the balance projection in one transaction; every command that writes balances goes through `StockWriteRetry` (whole unit of work retried from a fresh read, [ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). Not yet built: the database role without UPDATE/DELETE on the ledger.
 - **Keycloak** ([ADR-0006](docs/adr/0006-keycloak-for-identity.md)) as OIDC provider; tests sign their own tokens (`tests/MiniErp.IntegrationTests/TestTokens.cs`).
 - **Security** (`src/MiniErp.Platform/Security/`): endpoints require a *permission* (`Permissions`, used as the policy name), never a role; `RolePermissions` is the only role → permission matrix (specification §2). A fallback policy makes every endpoint require an authenticated user with a valid `tenant_id` unless it calls `AllowAnonymous()`. Code gets the tenant from `ITenantContext`, never from the request.
 - Decided, not built yet (phases 2 and 3):
-  - **Inventory ledger** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): append-only entries plus a balance projection updated in the same transaction.
+  - **Ledger protection** ([ADR-0004](docs/adr/0004-append-only-inventory-ledger.md)): the application's database role gets no UPDATE or DELETE on the ledger; migrations run under the owner role.
   - **Stock reservation** uses optimistic concurrency with a retry of the whole unit of work ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)).
   - **Transactional outbox** ([ADR-0005](docs/adr/0005-transactional-outbox.md)) for e-invoice submission; at-least-once delivery, idempotent handlers.
   - **Invoice numbers** are gapless through a row lock on the number series ([ADR-0009](docs/adr/0009-document-numbering.md)).
@@ -94,14 +96,15 @@ src/MiniErp.Api/             API host: wires modules together, no business logic
   Hosting/                   observability (OpenTelemetry), health endpoints, OpenAPI bearer scheme
 src/MiniErp.Platform/        shared building blocks: module endpoint convention, Database/ (NpgsqlDataSource, ModuleDbContext, tenant interceptor, migration runner, health check), Security/ (JWT, permissions, tenant context, /api/platform/me), Numbering/ (number series), PlatformDbContext + Migrations/ (schema platform); later outbox
 dotnet-tools.json            local tools: dotnet-ef (MIT) (run `dotnet tool restore` once)
-src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory (warehouses), Invoicing (not started); each with its DbContext and Migrations/
+src/Modules/MiniErp.<Name>/  one project per module: Catalog (items), Sales (customers), Inventory (warehouses, stock receipts, ledger, balances), Invoicing (not started); each with its DbContext and Migrations/
+src/Modules/MiniErp.<Name>.Contracts/  what a module offers other modules (ADR-0011): interfaces and records only; today Catalog (ICatalogItems)
 tests/MiniErp.ArchitectureTests/  module boundary rules (ADR-0001), checked on the compiled assemblies
 tests/MiniErp.IntegrationTests/   the real API in memory against PostgreSQL in Docker (Testcontainers)
 .github/workflows/ci.yml     build + test on every push to main and every pull request
 .claude/skills/              skill library: one runbook per folder (see "Skill library" below)
 ```
 
-Each module exposes only `<Name>Module` (with `Add<Name>Module` and `Map<Name>Module`), types in `MiniErp.<Name>.Contracts`, and the migration classes EF Core generates as public in `MiniErp.<Name>.Migrations`; everything else is `internal`. A module never references another module's project.
+Each module exposes only `<Name>Module` (with `Add<Name>Module` and `Map<Name>Module`) and the migration classes EF Core generates as public in `MiniErp.<Name>.Migrations`; everything else is `internal`. A module never references another module's project; it may reference another module's `MiniErp.<Name>.Contracts` project, which holds only public interfaces and records (ADR-0011).
 
 ## Commands
 

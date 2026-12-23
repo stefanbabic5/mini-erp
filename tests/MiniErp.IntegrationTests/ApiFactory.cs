@@ -23,7 +23,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     // Same image as compose.yaml, so tests run against the database version used locally.
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.7-alpine").Build();
 
-    public async ValueTask InitializeAsync() => await _postgres.StartAsync();
+    public async ValueTask InitializeAsync()
+    {
+        await _postgres.StartAsync();
+
+        // Start the API once, here, before any test runs. Otherwise the first parallel tests each
+        // trigger the lazy server start, two hosts can apply the migrations at the same time, and
+        // one fails with "relation already exists".
+        _ = Server;
+    }
 
     /// <summary>A client that sends a token for the given tenant and roles.</summary>
     public HttpClient CreateClientFor(Guid tenantId, params string[] roles) =>

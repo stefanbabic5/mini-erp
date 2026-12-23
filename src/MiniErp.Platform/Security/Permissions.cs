@@ -14,6 +14,8 @@ public static class Permissions
     public const string NumberSeriesManage = "platform.number-series.manage";
     public const string WarehousesRead = "inventory.warehouses.read";
     public const string WarehousesWrite = "inventory.warehouses.write";
+    public const string StockRead = "inventory.stock.read";
+    public const string StockWrite = "inventory.stock.write";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -24,5 +26,7 @@ public static class Permissions
         NumberSeriesManage,
         WarehousesRead,
         WarehousesWrite,
+        StockRead,
+        StockWrite,
     ];
 }

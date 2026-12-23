@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.Catalog.Contracts;
 using MiniErp.Catalog.Items;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
@@ -17,6 +18,7 @@ public static class CatalogModule
     public static IServiceCollection AddCatalogModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<CatalogDbContext>();
+        services.AddScoped<ICatalogItems, CatalogItems>();
         return services;
     }
 

@@ -67,7 +67,7 @@ never let it name something that is only decided. Read it with
 
 ## 2. Claims that hold today, with their proof
 
-Verified on 2026-11-15, totals updated 2026-12-23 (`dotnet test`: 160 passed). Each proof can be rerun with
+Verified on 2026-11-15, totals updated 2026-12-23 (`dotnet test`: 197 passed). Each proof can be rerun with
 `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*<name>*"`
 unless another command is given.
 
@@ -82,7 +82,8 @@ unless another command is given.
 | Tokens with a wrong audience, an untrusted signing key or an expired lifetime are refused | `Token_for_another_audience_answers_401`, `Token_signed_with_an_untrusted_key_answers_401`, `Expired_token_answers_401` | do not add "issuer": the framework validates it, but no test sends a wrong issuer. Tests use a test issuer and key, not Keycloak |
 | No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items and customers; block and unblock are not version-checked |
 | 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP); not invoice numbers |
-| Module boundaries are enforced by tests | `dotnet test --project tests/MiniErp.ArchitectureTests` (9 tests) | assembly references and public types; not SQL across schemas |
+| Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests` (11 tests), ADR-0011 | assembly references and public types; not SQL across schemas |
+| A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only; reservations (BR-02) are not built |
 | Integration tests run the real API against real PostgreSQL in Docker | `tests/MiniErp.IntegrationTests/ApiFactory.cs` (Testcontainers, `WebApplicationFactory`) | |
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
 | PIB check digit and registration number are validated (BR-15) | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | |
@@ -94,7 +95,7 @@ unless another command is given.
 | Ten ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0004, ADR-0005 and ADR-0008 describe things not built yet, and ADR-0009 is half built (§3) |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
-| 160 tests: 9 architecture, 151 integration | `dotnet test` on 2026-12-23 | quote the run total, not the `--list-tests` count, which is lower (why: mini-erp-build-and-run §5). Current totals are owned by mini-erp-testing-and-qa |
+| 197 tests: 11 architecture, 186 integration | `dotnet test` on 2026-12-23 | quote the run total, not the `--list-tests` count, which is lower (why: mini-erp-build-and-run §5). Current totals are owned by mini-erp-testing-and-qa |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
 
 ## 3. Claims that are not allowed yet
@@ -106,7 +107,7 @@ are the goals in specification §1.
 | Do not say | Why not | What unlocks it |
 |---|---|---|
 | "Two orders racing for the last unit: exactly one wins" / "stock never goes negative under concurrency" (BR-02, goal G2) | no inventory, no orders, no reservation code | phase 2: the parallel release test described in ADR-0008 and specification §8 |
-| "Append-only inventory ledger" (BR-01) | ADR-0004 only | phase 2: the ledger, the restricted database role, the reconciliation test |
+| "Append-only inventory ledger, enforced by the database" (BR-01) | the ledger exists and no code path changes an entry, but the database does not forbid it yet | the restricted database role (D2-09) and a test that an UPDATE or DELETE is refused. Until then say "an inventory ledger that the code only appends to" |
 | "Gapless invoice numbers" | ADR-0009 only; today's series allow gaps | phase 3: the parallel posting test |
 | "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
 | "Idempotent POSTs" (BR-14) | not built | phase 2 |
@@ -116,14 +117,14 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has only warehouses and Invoicing is an empty module; Sales has customers only | the phase that builds them |
+| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts and the ledger, but no adjustments or reservations; Invoicing is an empty module; Sales has customers only | the phase that builds them |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim
 
 | Instead of | Write | Why |
 |---|---|---|
-| "Fully tested" | "160 tests, run on every pull request" (with the date or the command) | a number that can be checked |
+| "Fully tested" | "197 tests, run on every pull request" (with the date or the command) | a number that can be checked |
 | "Thread-safe numbering" | "a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers" | states the proof |
 | "Enterprise-grade multi-tenancy" | "tenant isolation by an EF Core query filter plus a SaveChanges guard, with a cross-tenant test per feature" | names the mechanism and the proof |
 | "Implements optimistic concurrency" (for stock) | "optimistic concurrency on item and customer updates via ETag / If-Match; the same approach is decided for stock reservation (ADR-0008), not built yet" | separates built from decided |

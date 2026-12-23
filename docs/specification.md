@@ -60,6 +60,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `platform.number-series.manage` | ✓ | | | |
 | `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
 | `inventory.warehouses.write` | ✓ | | ✓ | |
+| `inventory.stock.read` (stock receipts, balances) | ✓ | ✓ | ✓ | ✓ |
+| `inventory.stock.write` (post stock receipts) | ✓ | | ✓ | |
 
 Every endpoint without an explicit policy still requires an authenticated user with a valid `tenant_id` (the fallback policy). Only health probes and, in development, the OpenAPI document and its UI are anonymous.
 
@@ -101,8 +103,9 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.2 Inventory
 - **Warehouse**: `Id`, `TenantId`, `Code` (A-Z and 0-9, at most 10 characters, unique per tenant, fixed once created; input is trimmed and stored in upper case, as in a Business Central Code field), `Name`. Blocking (BR-12) is added together with stock receipts, when there is something for it to prevent.
-- **InventoryLedgerEntry** (append-only, [ADR-0004](adr/0004-append-only-inventory-ledger.md)): `Id`, `TenantId`, `ItemId`, `WarehouseId`, `EntryType` (`Receipt`, `PositiveAdjustment`, `NegativeAdjustment`, `Shipment`, `ShipmentReversal`), `Quantity` (signed), `DocumentType`, `DocumentNo`, `PostedAt`, `PostedBy`.
+- **InventoryLedgerEntry** (append-only, [ADR-0004](adr/0004-append-only-inventory-ledger.md)): `Id`, `TenantId`, `ItemId`, `WarehouseId`, `EntryType` (`Receipt`, `PositiveAdjustment`, `NegativeAdjustment`, `Shipment`, `ShipmentReversal`), `Quantity` (signed, decimal with 3 decimals), `DocumentType`, `DocumentNo`, `PostedAt`, `PostedBy` (the user name from the access token).
 - **InventoryBalance** (projection, updated in the same transaction as the ledger): `TenantId`, `ItemId`, `WarehouseId`, `OnHand`, `Reserved`, `RowVersion`. `Available = OnHand − Reserved`.
+- **PostedReceipt** + lines: an immutable record of a stock receipt: `No` (RCPT series), `WarehouseId`, `PostedAt`, `PostedBy`; each line has `LineNo`, `ItemId`, item snapshot (SKU, name) and `Quantity`. Posting it writes one `Receipt` ledger entry per line and the balances in the same transaction.
 - **Reservation**: `Id`, `TenantId`, `ItemId`, `WarehouseId`, `SalesOrderLineId`, `Quantity`, `CreatedAt`.
 
 ### 4.3 Sales
@@ -118,7 +121,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.5 Platform
 - **Tenant**: `Id`, `Name`, `TaxId`.
-- **NumberSeries**: `TenantId`, `Code`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code)`. Phase 1 has the series where gaps are allowed (`CUST`, `SO`, `SHIP`): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`). The gapless invoice series (`INV`, `CM`) with a yearly reset arrive in phase 3 ([ADR-0009](adr/0009-document-numbering.md)).
+- **NumberSeries**: `TenantId`, `Code`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code)`. The series where gaps are allowed are `CUST`, `SO`, `SHIP` and `RCPT` (stock receipts): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`). The gapless invoice series (`INV`, `CM`) with a yearly reset arrive in phase 3 ([ADR-0009](adr/0009-document-numbering.md)).
 - **OutboxMessage**: `Id`, `TenantId`, `Type`, `Payload` (jsonb), `OccurredAt`, `ProcessedAt`, `Attempts`, `LastError` ([ADR-0005](adr/0005-transactional-outbox.md)).
 - **IdempotencyRecord**: `TenantId`, `Key`, `RequestHash`, `ResponseStatus`, `ResponseBody`, `CreatedAt`.
 
@@ -165,7 +168,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-08** | Price, VAT rate, item name and customer data are copied onto the document when it is created. Later catalog changes do not alter existing documents. |
 | **BR-09** | Invoice and credit memo numbers are gapless and sequential per tenant per year (e.g. `INV-2026-00001`). Order, shipment and customer numbers are unique but may have gaps. |
 | **BR-10** | Money is `decimal` with 2 decimals, rounding `MidpointRounding.AwayFromZero`. VAT is calculated and rounded per line. Document totals are sums of rounded line amounts. |
-| **BR-11** | A blocked item cannot be added to an order. A blocked customer cannot get new orders or releases. |
+| **BR-11** | A blocked item cannot be added to an order. A blocked customer cannot get new orders or releases. Stock can still be received for a blocked item, because the ledger must match what is physically in the warehouse. |
 | **BR-12** | An item or warehouse with ledger entries cannot be deleted, only blocked. |
 | **BR-13** | Tenant isolation: no request can read or change another tenant's data. Another tenant's id answers `404`, never `403`, so ids from other tenants cannot be probed. |
 | **BR-14** | Every state-changing `POST` accepts an `Idempotency-Key` header. Repeating the request with the same key and body returns the original response without repeating the effect. The same key with a different body is `422`. |
