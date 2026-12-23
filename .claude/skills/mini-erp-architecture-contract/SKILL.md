@@ -23,10 +23,10 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-11-15: phase 1 is complete. Catalog (items) and Sales (customers) have
-code, and Inventory has warehouses (2026-12-23); Invoicing is an empty module shell. Anything about the ledger, stock
-reservation, the outbox, idempotency keys or gapless invoice numbers is **decided but
-not built** (§6).
+State on 2026-12-24: Catalog has items; Sales has customers and draft order headers;
+Inventory has warehouses, stock receipts, adjustments, the ledger and balances; Invoicing is
+an empty module shell. Stock reservation, the outbox, idempotency keys and gapless invoice
+numbers are **decided but not built** (§6).
 
 Terms, defined once:
 
@@ -57,7 +57,7 @@ Terms, defined once:
 | Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
-| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/`, `Catalog/Items/CatalogItems.cs`, used by `Inventory/Receipts/` | like calling another extension's public codeunit through an interface |
+| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/` and `Adjustments/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -72,19 +72,19 @@ check (mini-erp-change-control §6).
 | I2 | Platform references no module. | same | `ModuleBoundaryTests.Platform_does_not_depend_on_any_module` |
 | I3 | A module's only public types are `<Name>Module` and EF's generated `MiniErp.<Name>.Migrations` classes; what other modules use lives in a separate contracts project (I15). | `internal` on everything else | `ModuleBoundaryTests.Module_exposes_only_its_registration_class_and_migrations` |
 | I4 | The tenant comes only from the token's `tenant_id` claim. | `HttpTenantContext` reads `User.FindTenantId()`; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403) |
-| I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows` |
+| I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows`; `Every_entity_of_every_module_is_tenant_owned` (no entity is left out) |
 | I6 | An insert gets the current tenant; an insert, update or delete of another tenant's row throws `CrossTenantWriteException`, even after `IgnoreQueryFilters()`. | `TenantSaveChangesInterceptor`, attached by `AddModuleDbContext<T>()` | `TenantIsolationTests.BR13_insert...`, `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing...`, `BR13_deleting...` |
-| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint` |
+| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed` |
 | I8 | Every endpoint needs an authenticated user with a valid tenant unless it calls `AllowAnonymous()`. | `FallbackPolicy` in `SecurityRegistration` | `AuthenticationTests.Request_without_token_answers_401_as_problem_details`, `Token_without_tenant_answers_403` |
-| I9 | Who may do what is decided only in `RolePermissions`, and matches specification §2. | Endpoints call `.RequireAuthorization(Permissions.X)`, never check a role | `PermissionMatrixTests` (the expected matrix is written out in the test on purpose) |
+| I9 | Who may do what is decided only in `RolePermissions`, and matches specification §2. | Endpoints call `.RequireAuthorization(Permissions.X)`, never check a role | `PermissionMatrixTests` (the expected matrix is written out in the test on purpose); `EndpointPermissionTests` (every endpoint names a permission or is a listed exception) |
 | I10 | A number from `INumberSeriesService.NextAsync` is never handed out twice, per tenant and series. | One `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` (50 parallel calls) |
 | I11 | An update based on a stale version does not overwrite a newer one. | `If-Match` compared with `Version`, then EF adds `WHERE xmin = ...` to the `UPDATE` | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change` (items), `Update_with_a_stale_etag_answers_412_and_without_one_428` (customers) |
 | I12 | Items, customers and warehouses cannot be deleted through the API; they are blocked instead. BR-12 forbids deleting an item or warehouse with ledger entries; deleting one without them is allowed by the rule but not built. | No `DELETE` endpoint is mapped | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted` (405) |
 | I13 | The API starts and reports "not ready" while PostgreSQL is down. | `/health/ready` runs `DatabaseHealthCheck`; the API never migrates | `HostingTests.Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` |
 | I14 | Errors leave the API as RFC 9457 Problem Details. | `AddProblemDetails`, `UseExceptionHandler`, `UseStatusCodePages` in `Program.cs` | `HostingTests.Unknown_route_answers_404_as_problem_details` |
 | I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
-| I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (5 tests, every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
-| I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); the check constraint `ck_inventory_balances_on_hand_not_negative` (D2-26) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance` |
+| I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
+| I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); the check constraint `ck_inventory_balances_on_hand_not_negative` as the database's own guard | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -109,7 +109,8 @@ Consequences you must respect:
 
 - An entity is tenant-scoped **only if it implements `ITenantOwned`**. A new entity
   without it has no filter and no guard. Every unique index on a tenant-owned entity
-  starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`).
+  starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`), except a line's position in
+  its document (`(ReceiptId, LineNo)`), where the document id already belongs to one tenant.
 - **Raw SQL bypasses the filter and the interceptor.** `NumberSeriesService` is the one
   raw statement that touches tenant data today (the health check's `SELECT 1` touches
   none); it passes `tenant_id` as a parameter. Any new raw SQL must do the same and say
@@ -170,7 +171,8 @@ options and their consequences for the maintainer, and expect an ADR before ship
 
 ## 6. Decided but not built
 
-Do not describe any of these as existing. Each has an ADR; none has code or a test.
+Do not describe the missing part of any of these as existing; the last column says what is
+missing. The first two rows are partly built.
 
 | Topic | ADR | What is missing |
 |---|---|---|
@@ -183,20 +185,22 @@ Do not describe any of these as existing. Each has an ADR; none has code or a te
 
 ### Open design questions for phase 2
 
-No document answers these. Each is the maintainer's decision; several need an ADR.
+Open; the maintainer's decision, and it needs an ADR: the cross-module transaction (§5).
 
-1. The cross-module transaction (§5).
-2. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
-   a line does not change the header row. *Decided 2026-12-23 (D2-30), built with sales
-   order lines:* one ETag for the whole order; every line change also changes the header.
-3. *(Answered 2026-12-23, D2-33.)* Cursor paging: the reference is
+Decided:
+
+1. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
+   a line does not change the header row. *Decided 2026-12-23, to be
+   built with sales order lines:* one ETag for the whole order; every line change also
+   changes the header, because the lines depend on each other (the total, the release).
+2. Cursor paging: the reference is
    `Sales/Orders/SalesOrderEndpoints.ListAsync`: newest first, the cursor is the id of the
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
    next page exists.
 
 Answered on 2026-12-23: cross-module calls (ADR-0011); another tenant's or an unknown id
-in a request body answers 400 naming the field, like an unknown one (D2-14, stock
-receipts); quantities are `numeric(18,3)` (D2-08); `PostedBy` is the user name from the
+in a request body answers 400 naming the field, like an unknown one (stock
+receipts); quantities are `numeric(18,3)`; `PostedBy` is the user name from the
 token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL that
 filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
@@ -213,7 +217,7 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    references and public types. They would not notice a module querying another
    module's schema with raw SQL.
 2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
-   warehouses, kept alike on purpose: D2-29). `POST .../block` and `/unblock` return
+   warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
    204 with no ETag and need no `If-Match`. Only `PUT` is protected against lost
    updates.
 3. **`CreateAsync` for items treats any unique violation as a duplicate SKU.** Correct
@@ -245,8 +249,8 @@ Fixing any of these is a normal change through change control, not a silent clea
 
 ## Provenance and maintenance
 
-Written 2026-11-15 from the ADRs, `src/MiniErp.Platform`, both implemented modules and
-the test suite (all green that day; totals: mini-erp-testing-and-qa). Re-verify what may drift:
+Written 2026-11-15 from the ADRs, `src/MiniErp.Platform`, the implemented modules and the
+test suite; updated 2026-12-24. Re-verify what may drift:
 
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3
@@ -254,6 +258,6 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-ls src/Modules/MiniErp.Inventory src/Modules/MiniErp.Invoicing   # still shells? then §6 still holds
+git grep -n "/release\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```

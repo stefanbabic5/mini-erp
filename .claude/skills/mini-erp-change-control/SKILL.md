@@ -12,7 +12,7 @@ description: >
   reason behind each (never commit to main, no commit/push/PR without the maintainer's
   go-ahead, free dependencies only per ADR-0007, decisions are written down, evidence
   over claims), the change classification table, branch prefixes, the PR description
-  shape used by PRs #1-#9, the licence check for a new dependency, and the
+  shape, the licence check for a new dependency, and the
   planted-bug check. Does not cover how to write the code (mini-erp-add-feature), how
   to test it (mini-erp-testing-and-qa) or how to write an ADR
   (mini-erp-docs-and-writing).
@@ -61,7 +61,7 @@ Do not relax any of these unless the maintainer says so in the current conversat
 | 3 | Free dependencies only ([ADR-0007](../../../docs/adr/0007-free-dependencies-only.md)). Never add MediatR, AutoMapper, MassTransit v9+, FluentAssertions v8+, NServiceBus or a paid cloud service. | The project has no budget, and several popular .NET libraries went commercial in 2025. A pinned major version cannot become paid later. |
 | 4 | A significant decision gets an ADR; the decision of an `Accepted` ADR is never rewritten. | The ADRs record why, including the alternatives that were rejected. Rewriting a decision loses that history; a changed decision is a new ADR. Editorial fixes are allowed and named in the PR. |
 | 5 | A test that proves a business rule carries the rule id in its name (`BR13_...`). A new rule gets a new id; ids are never reused. | Any rule can be traced to its proof with one search. |
-| 6 | Never say something works without running it. Report results as they are. | "Evidence over claims" is working agreement 4. A PR description that says "121 passed" must come from a real run. |
+| 6 | Never say something works without running it. Report results as they are. | "Evidence over claims" is working agreement 4. A PR description that says "<n> passed" must come from a real run. |
 | 7 | Everything in the repository is in English. | Code, comments, documents, commit messages, PR text. |
 | 8 | Commit messages, PR descriptions, code and documents contain no AI attribution: no `Co-Authored-By` trailers, no "Generated with" footers, no "assisted by" tags. | `CLAUDE.md`, working agreement 5. With squash merges the PR description becomes the commit body on `main`, so a footer in a PR would land in the history. |
 
@@ -74,7 +74,7 @@ Do not relax any of these unless the maintainer says so in the current conversat
 | **New dependency or major version bump** | a NuGet package, a container image, a local tool | The licence check in §5, a row in the PR's "New packages and licences" table, and the licence written next to it: a comment in `Directory.Packages.props` (package) or `compose.yaml` (image), or in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s "Repository layout" (local tool). **An ADR only when** the dependency changes the architecture (as EF Core or Keycloak did) or is an exception to ADR-0007 (as ADR-0010 is) (`CLAUDE.md`, working agreements 1 and 2). If unsure which, ask the maintainer. |
 | **Decision** | a new pattern, a data-shape choice, a trade-off, anything that changes or contradicts an accepted ADR | The options and their consequences go to the maintainer first. Then a new ADR (`Proposed`, then `Accepted` by the maintainer). If it replaces an old one, the old one's status line becomes `Superseded by ADR-XXXX`; its text stays. How to write it: mini-erp-docs-and-writing §3. |
 | **Business rule change** | a new BR, a changed BR, a new permission or role mapping | The maintainer's agreement on the rule before coding it (a changed rule changes behaviour). Specification §6 (or §2 for permissions) updated in the same change; a test with the id in its name. A permission touches four places: mini-erp-add-feature §7. |
-| **Schema change** | a new table, column, index, or changed mapping | A new migration for that module's DbContext (never edit a migration that is already on `main`), the model-and-migrations check clean. Commands: mini-erp-add-feature §4. |
+| **Schema change** | a new table, column, index, or changed mapping | A new migration for that module's DbContext (never edit a migration that is already on `main`), the model-and-migrations check clean. A new table also needs its `GRANT` in that migration and its row in `DatabasePrivilegeTests` (ADR-0012). Commands: mini-erp-add-feature §4. |
 | **Tenant or security surface** | anything touching `ModuleDbContext`, `TenantSaveChangesInterceptor`, `SecurityRegistration`, `IgnoreQueryFilters`, raw SQL, `AllowAnonymous` | All of the above for its class, plus: the maintainer's agreement **before** writing it (§7), and a line at the top of the PR description. A data leak between tenants is the worst bug this system can have (BR-13). |
 
 When a change has a real design choice in it, lay out the options and their consequences
@@ -82,9 +82,8 @@ for the maintainer instead of choosing silently (working agreement 7).
 
 ## 3. Branches
 
-Allowed prefixes (`CLAUDE.md`): `feature/`, `fix/`, `docs/`, `test/`, `chore/`; PRs
-#1-#9 used `feature/`, `docs/` and `chore/`. Names are short
-and kebab-case: `feature/catalog-items`, `chore/phase-1-wrap-up`,
+Allowed prefixes (`CLAUDE.md`): `feature/`, `fix/`, `docs/`, `test/`, `chore/`.
+Names are short and kebab-case: `feature/catalog-items`, `chore/phase-1-wrap-up`,
 `docs/initial-specification`.
 
 ```bash
@@ -108,6 +107,7 @@ Before asking the maintainer for the go-ahead:
 dotnet build --configuration Release
 dotnet test --configuration Release   # Docker must be running; see mini-erp-build-and-run
 git status --short                    # only files you meant to change
+git add -N .                          # new files appear in git diff; stages no content
 git diff --stat                       # what the maintainer will be shown
 ```
 
@@ -116,15 +116,24 @@ results (as CI runs them); report only what you ran.
 
 **Code review before the PR** (`CLAUDE.md`, working agreement 5):
 
-1. Start a **separate session** that did not write the change, in the same checkout, read
-   only (it edits, commits and pushes nothing). A reviewer that wrote the code tends to
-   defend it.
-2. In it, run `/code-review medium` on the uncommitted diff against `main`. Medium is
-   enough for a change of this size; use a higher level only when the maintainer asks.
-3. Back in the authoring session, fix each finding that holds (with a test first when it is
-   a bug) or write down why it does not apply. Rerun build and tests.
-4. In the PR's Testing section, add one line: the review level, the number of findings, and
-   what was fixed or declined.
+1. With build and tests green, note the state of the change:
+   `git add -N . && git diff HEAD | git hash-object --stdin`.
+2. Start the **`mini-erp-reviewer`** agent (`.claude/agents/mini-erp-reviewer.md`). No approval
+   is needed: it only reads. It starts with a fresh context and does not see the authoring
+   conversation, because a reviewer that wrote the code tends to defend it. Give it only
+   facts: the branch, what the change is meant to do, the rule and ADR ids. **Do not** tell it
+   why the code is right, what was already checked, or which parts to skip.
+3. Run the command from step 1 again. A different hash means the agent changed something: tell
+   the maintainer and find out what before going on. The agent has no editing tools, but it has
+   a shell, so this check is the guard.
+4. Fix each finding that holds (with a test first when it is a bug) or write down why it does
+   not apply. Rerun build and tests.
+5. **Review again only when a fix adds or changes behaviour**: a new endpoint, field, status
+   code, rule, query, migration or permission. Start a new agent and name what changed since the
+   last review. This also holds when the fix does exactly what the finding asked.
+   Wording, a rename or a test alone needs no second round. When in doubt, review again.
+6. In the PR's Testing section, add one line: the number of rounds and findings, what was fixed
+   or declined, and any later change that was not reviewed again.
 
 Then show the maintainer what will be committed (files, the commit message) and wait for a yes.
 After that yes, and only then (a second yes is needed for the push and the PR unless the maintainer
@@ -229,7 +238,7 @@ or plain xUnit assertions.
 
 ## 6. The planted-bug check
 
-PRs #3, #6, #7 and #8 report one (#4 and #5 do not). It is not written in `CLAUDE.md`;
+Feature PRs report one (from #3 on; #4 and #5 do not). It is not written in `CLAUDE.md`;
 it is the practice that makes "evidence over claims" concrete, so do it for every
 change that adds behaviour. It proves the new tests can fail.
 
@@ -249,11 +258,12 @@ If nothing fails, the tests do not prove the rule. Fix the tests before the PR.
 - Commit, push, open or merge a PR, or delete a branch without the maintainer's go-ahead.
 - Edit a migration that is already on `main`, or an `Accepted` ADR's decision.
 - Add `IgnoreQueryFilters()`, raw SQL or `AllowAnonymous()` without the maintainer's agreement
-  **before** writing it. This is the one gate for bypassing tenant isolation or
+  **before** writing it. The one exception is the `GRANT`/`REVOKE` that ADR-0012 requires in a
+  migration that creates a table (mini-erp-add-feature §4). This is the one gate for bypassing tenant isolation or
   authorization; the other skills point here. Raw SQL that touches tenant data always
   carries a tenant condition (ADR-0003); that part is not negotiable.
 - Remove or weaken a test to make a change pass.
-- Raise a number in the README (test counts, claims) without a run that shows it. See
+- Raise a number in the README without a run that shows it. See
   mini-erp-claims-and-evidence §1.
 - Change a business rule, a permission mapping or other behaviour silently: agree it
   with the maintainer first (working agreement 7).

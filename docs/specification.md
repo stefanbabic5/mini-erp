@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-23
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-24
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -173,7 +173,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-10** | Money is `decimal` with 2 decimals, rounding `MidpointRounding.AwayFromZero`. VAT is calculated and rounded per line. Document totals are sums of rounded line amounts. |
 | **BR-11** | A blocked item cannot be added to an order. A blocked customer cannot get new orders or releases. Stock can still be received for a blocked item, because the ledger must match what is physically in the warehouse. |
 | **BR-12** | An item or warehouse with ledger entries cannot be deleted, only blocked. |
-| **BR-13** | Tenant isolation: no request can read or change another tenant's data. Another tenant's id answers `404`, never `403`, so ids from other tenants cannot be probed. |
+| **BR-13** | Tenant isolation: no request can read or change another tenant's data. Another tenant's id answers `404`, never `403`, so ids from other tenants cannot be probed. An id in a request body answers `400` on its field, the same as an unknown id. |
 | **BR-14** | Every state-changing `POST` accepts an `Idempotency-Key` header. Repeating the request with the same key and body returns the original response without repeating the effect. The same key with a different body is `422`. |
 | **BR-15** | Customer `TaxId` (PIB) must pass the official checksum. `RegistrationNo` must be 8 digits. |
 | **BR-16** | After a partial shipment the outstanding quantity stays reserved (back order) until it is shipped or explicitly closed. Closing releases the reservation and can't be undone; a new order is needed for the rest. Each order has exactly one warehouse, set on the header. |

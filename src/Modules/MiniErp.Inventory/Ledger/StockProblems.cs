@@ -27,7 +27,7 @@ internal static class StockProblems
 
     /// <summary>
     /// The warehouse is blocked and takes no new business (BR-17). 409, not 400: the warehouse exists,
-    /// and the same request posts once it is unblocked (D2-28).
+    /// and the same request posts once it is unblocked.
     /// </summary>
     public static ProblemHttpResult WarehouseBlocked() =>
         TypedResults.Problem(
@@ -38,7 +38,7 @@ internal static class StockProblems
 
     /// <summary>
     /// An item would lose more than its available quantity (BR-03). 409, not 400: the request is valid,
-    /// but the stock does not allow it now (D2-25). The code is the one ADR-0008 names for stock
+    /// but the stock does not allow it now. The code is the one ADR-0008 names for stock
     /// reservation too. <paramref name="shortages"/> is empty when only the database's check found it.
     /// </summary>
     public static ProblemHttpResult InsufficientStock(IReadOnlyList<StockShortage> shortages) =>

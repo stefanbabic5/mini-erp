@@ -13,7 +13,7 @@ using Npgsql;
 namespace MiniErp.Inventory.Receipts;
 
 /// <summary>
-/// <c>/api/inventory/receipts</c>: posting a stock receipt (D2-10) writes the posted receipt, one
+/// <c>/api/inventory/receipts</c>: posting a stock receipt writes the posted receipt, one
 /// ledger entry per line and the balances in one transaction (ADR-0004).
 /// </summary>
 internal static class ReceiptEndpoints

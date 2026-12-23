@@ -13,7 +13,7 @@ using Npgsql;
 namespace MiniErp.Inventory.Adjustments;
 
 /// <summary>
-/// <c>/api/inventory/adjustments</c>: posting a stock adjustment (D2-15, D2-23) writes the posted
+/// <c>/api/inventory/adjustments</c>: posting a stock adjustment writes the posted
 /// adjustment, one ledger entry per line and the balances in one transaction (ADR-0004).
 /// </summary>
 internal static class AdjustmentEndpoints
@@ -121,7 +121,7 @@ internal static class AdjustmentEndpoints
             ConstraintName: InventoryBalance.OnHandNotNegativeConstraint,
         })
         {
-            // The database's own guard (D2-26) refused a negative balance that the check above let
+            // The database's own guard refused a negative balance that the check above let
             // through. The transaction was rolled back. Which items fell short is not known here.
             return StockProblems.InsufficientStock([]);
         }

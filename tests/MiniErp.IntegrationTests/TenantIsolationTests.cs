@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Numbering;
@@ -26,6 +27,27 @@ public class TenantIsolationTests(ApiFactory api)
 
         rows.ShouldHaveSingleItem().Prefix.ShouldBe("A-");
         rows.Single().TenantId.ShouldBe(tenantA);
+    }
+
+    /// <summary>
+    /// Only <see cref="ITenantOwned"/> gives an entity its query filter and write guard, and forgetting it
+    /// is silent. A table that is meant to be shared by all tenants needs its own decision (ADR-0003).
+    /// </summary>
+    [Fact]
+    public async Task Every_entity_of_every_module_is_tenant_owned()
+    {
+        await using var scope = TenantScope.For(api, Guid.NewGuid());
+
+        var entities = scope.Get<ModuleDbContextRegistry>().ContextTypes
+            .Select(contextType => (DbContext)scope.Services.GetRequiredService(contextType))
+            .SelectMany(context => context.Model.GetEntityTypes())
+            .Select(entity => entity.ClrType)
+            .ToList();
+
+        entities.ShouldNotBeEmpty();
+        entities.Where(entity => !typeof(ITenantOwned).IsAssignableFrom(entity))
+            .Select(entity => entity.FullName)
+            .ShouldBeEmpty();
     }
 
     [Fact]
