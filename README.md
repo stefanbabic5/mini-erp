@@ -66,7 +66,7 @@ dotnet test
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
-| **Warehouses** | `/api/inventory/warehouses`: list, get, create, update | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12) |
+| **Warehouses** | `/api/inventory/warehouses`: list, get, create, update, block, unblock | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12); a blocked warehouse refuses stock receipts with 409 `inventory.warehouse_blocked` but still takes adjustments (BR-17) |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details, with field errors for validation and a stable `code` for business conflicts (e.g. `catalog.duplicate_sku`).
@@ -105,12 +105,12 @@ flowchart LR
 
 ## Tests
 
-234 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
+237 tests, run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | Tests | What |
 |---|---|---|
 | `MiniErp.ArchitectureTests` | 11 | module boundaries and contracts projects, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | 223 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
+| `MiniErp.IntegrationTests` | 226 | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, tenant isolation on every endpoint, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -127,7 +127,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders with stock reservation under concurrency, shipments, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

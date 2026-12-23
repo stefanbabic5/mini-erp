@@ -174,6 +174,29 @@ public class StockReceiptTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked()
+    {
+        var tenant = Guid.NewGuid();
+        var warehouseId = await CreateWarehouseAsync(tenant, "CLOSING");
+        var itemId = await CreateItemAsync(tenant, "BOLT-M8");
+        await _stock.ReceiveAsync(tenant, warehouseId, (itemId, 2m));
+        await _stock.SetWarehouseBlockedAsync(tenant, warehouseId, blocked: true);
+        using var warehouse = api.CreateClientFor(tenant, "Warehouse");
+
+        var refused = await warehouse.PostAsJsonAsync(ReceiptsUrl, NewReceipt(warehouseId, (itemId, 5m)), Ct);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("code").GetString().ShouldBe("inventory.warehouse_blocked");
+        (await BalanceAsync(warehouse, warehouseId, itemId)).OnHand.ShouldBe(2m);
+
+        await _stock.SetWarehouseBlockedAsync(tenant, warehouseId, blocked: false);
+        await PostAsync(warehouse, NewReceipt(warehouseId, (itemId, 5m)));
+        (await BalanceAsync(warehouse, warehouseId, itemId)).OnHand.ShouldBe(7m);
+        await ShouldReconcileAsync(tenant);
+    }
+
+    [Fact]
     public async Task A_long_user_name_is_stored_as_posted_by()
     {
         var tenant = Guid.NewGuid();

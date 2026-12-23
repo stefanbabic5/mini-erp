@@ -14,7 +14,7 @@ public class WarehouseEndpointTests(ApiFactory api)
 {
     private const string Url = "/api/inventory/warehouses";
 
-    internal sealed record Warehouse(Guid Id, string Code, string Name);
+    internal sealed record Warehouse(Guid Id, string Code, string Name, bool IsBlocked);
 
     internal sealed record WarehousePage(Warehouse[] Warehouses, int Skip, int Take, int Total);
 
@@ -32,7 +32,7 @@ public class WarehouseEndpointTests(ApiFactory api)
         var body = await created.Content.ReadFromJsonAsync<Warehouse>(Ct);
         body.ShouldNotBeNull();
         created.Headers.Location!.ToString().ShouldBe($"{Url}/{body.Id}");
-        body.ShouldBe(new Warehouse(body.Id, "MAIN", "Main warehouse"));
+        body.ShouldBe(new Warehouse(body.Id, "MAIN", "Main warehouse", IsBlocked: false));
 
         var read = await warehouse.GetFromJsonAsync<Warehouse>($"{Url}/{body.Id}", Ct);
         read.ShouldBe(body);
@@ -64,6 +64,8 @@ public class WarehouseEndpointTests(ApiFactory api)
 
         (await client.PostAsJsonAsync(Url, NewWarehouse("NEW1"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await PutAsync(client, warehouse.Id, etag, new { name = "Changed" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsync($"{Url}/{warehouse.Id}/block", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsync($"{Url}/{warehouse.Id}/unblock", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -209,6 +211,21 @@ public class WarehouseEndpointTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task BR17_block_and_unblock_change_the_flag()
+    {
+        var tenant = Guid.NewGuid();
+        var created = await CreateAsync(tenant, "CLOSING");
+        created.IsBlocked.ShouldBeFalse();
+        using var warehouse = api.CreateClientFor(tenant, "Warehouse");
+
+        (await warehouse.PostAsync($"{Url}/{created.Id}/block", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await warehouse.GetFromJsonAsync<Warehouse>($"{Url}/{created.Id}", Ct))!.IsBlocked.ShouldBeTrue();
+
+        (await warehouse.PostAsync($"{Url}/{created.Id}/unblock", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await warehouse.GetFromJsonAsync<Warehouse>($"{Url}/{created.Id}", Ct))!.IsBlocked.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task BR12_warehouses_cannot_be_deleted()
     {
         var tenant = Guid.NewGuid();
@@ -250,6 +267,8 @@ public class WarehouseEndpointTests(ApiFactory api)
 
         (await intruder.GetAsync($"{Url}/{warehouse.Id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await PutAsync(intruder, warehouse.Id, etag, new { name = "Hacked" })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await intruder.PostAsync($"{Url}/{warehouse.Id}/block", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await intruder.PostAsync($"{Url}/{warehouse.Id}/unblock", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         var list = await intruder.GetFromJsonAsync<WarehousePage>($"{Url}?search=SECRET", Ct);
         list!.Warehouses.ShouldBeEmpty();

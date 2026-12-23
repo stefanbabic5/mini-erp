@@ -23,7 +23,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-State on 2026-12-23: `dotnet test` runs **234** tests (11 architecture, 223
+State on 2026-12-23: `dotnet test` runs **237** tests (11 architecture, 226
 integration), all green, in about 16 seconds with Docker running. Trust the output of
 a fresh run over this number.
 
@@ -304,7 +304,8 @@ From the test names on 2026-11-15 (`dotnet test --no-build --list-tests`):
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
 | BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers) | only the flag; "a blocked item cannot be added to an order" needs orders (phase 2) |
-| BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint; blocking a warehouse arrives with stock receipts |
+| BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
+| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways` | receipts and adjustments; new sales orders and shipments are not built |
 | BR-13 | 17 tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
@@ -334,7 +335,7 @@ probes and Problem Details (`HostingTests`), module boundaries (`ModuleBoundaryT
 
 ## 7. Reporting results
 
-- Report the numbers from the run you just did: "`dotnet test`: 234 passed, 0 failed".
+- Report the numbers from the run you just did: "`dotnet test`: 237 passed, 0 failed".
   If something failed, say which tests and paste the assertion message.
 - "Passed locally" is not "CI is green". CI runs the Release configuration on Linux;
   check with `gh pr checks <number>` after pushing.

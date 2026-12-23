@@ -73,6 +73,26 @@ public class StockAdjustmentTests(ApiFactory api)
         await _stock.ShouldReconcileAsync(tenant);
     }
 
+    [Fact]
+    public async Task BR17_a_blocked_warehouse_still_takes_adjustments_both_ways()
+    {
+        var tenant = Guid.NewGuid();
+        var warehouseId = await _stock.CreateWarehouseAsync(tenant, "CLOSING");
+        var bolt = await _stock.CreateItemAsync(tenant, "BOLT-M8");
+        var nut = await _stock.CreateItemAsync(tenant, "NUT-M8");
+        await _stock.ReceiveAsync(tenant, warehouseId, (bolt, 5m));
+        await _stock.SetWarehouseBlockedAsync(tenant, warehouseId, blocked: true);
+        using var warehouse = api.CreateClientFor(tenant, "Warehouse");
+
+        // A closing warehouse is emptied and its count corrected: blocking stops new business only.
+        await PostAsync(warehouse, NewAdjustment(
+            warehouseId, "Closing count", (bolt, "NegativeAdjustment", 5m), (nut, "PositiveAdjustment", 1m)));
+
+        (await StockTestData.BalanceAsync(warehouse, warehouseId, bolt)).OnHand.ShouldBe(0m);
+        (await StockTestData.BalanceAsync(warehouse, warehouseId, nut)).OnHand.ShouldBe(1m);
+        await _stock.ShouldReconcileAsync(tenant);
+    }
+
     [Theory]
     [InlineData("Admin")]
     [InlineData("Sales")]
