@@ -101,7 +101,7 @@ on 2026-11-14, not repeated on 2026-11-15). Repeat it after any change to
 | Liveness / readiness | http://localhost:5100/health/live, `/health/ready` | the API | anonymous; ready is 503 while PostgreSQL is unreachable |
 | Who am I | http://localhost:5100/api/platform/me | the API | needs a token; shows user, tenant, roles, permissions |
 | PostgreSQL 18.7 | localhost:5432, database `mini_erp` | compose service `postgres` | data in the volume `postgres-data` |
-| Keycloak 26.8.2 | http://localhost:8080 | compose service `keycloak` | admin console `admin` / `admin`, realm `mini-erp` |
+| Keycloak 26.8.2 | http://localhost:8180 | compose service `keycloak` | admin console `admin` / `admin`, realm `mini-erp` |
 | Telemetry dashboard | http://localhost:18888 | compose service `dashboard` | logs, traces, metrics; receives OTLP on port 4317 |
 
 Check the stack: `docker compose ps` (three services, state `running`).
@@ -123,7 +123,7 @@ may do: specification §2.
 Get a token and call the API (bash; on Windows use Git Bash):
 
 ```bash
-TOKEN=$(curl -s http://localhost:8080/realms/mini-erp/protocol/openid-connect/token \
+TOKEN=$(curl -s http://localhost:8180/realms/mini-erp/protocol/openid-connect/token \
   -d grant_type=password -d client_id=mini-erp-dev -d username=alfa.sales -d password=dev-password \
   | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
 
@@ -206,7 +206,7 @@ vulnerability audit when nothing changed (§7).
 | `/health/ready` answers 503 while PostgreSQL is up, and `docker compose logs postgres` shows `password authentication failed for user "mini_erp_app"` (reproduced 2026-12-23) | The volume was created before the application role existed; the init script runs only on an empty volume | `docker compose down -v`, `docker compose up -d`, `dotnet run --project src/MiniErp.Migrator` (deletes local data) |
 | Requests fail with `relation "<schema>.<table>" does not exist` | The migrator has not run since new migrations arrived | `dotnet run --project src/MiniErp.Migrator` |
 | The migrator's first run on an empty database logs `fail: ... Failed executing DbCommand ... FROM <schema>.__ef_migrations_history` four times, then applies everything (seen 2026-12-23) | EF Core reads the history table before it creates it | Harmless; the next lines say "Applying migration" |
-| Every request answers 401 right after `docker compose up -d` | Keycloak is still starting (it is the slowest container), so the API cannot fetch its signing keys | Wait until `curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/realms/mini-erp` prints 200. Not reproduced on 2026-11-15 (Keycloak was already up); treat as the first suspect, not a fact |
+| Every request answers 401 right after `docker compose up -d` | Keycloak is still starting (it is the slowest container), so the API cannot fetch its signing keys | Wait until `curl -s -o /dev/null -w "%{http_code}" http://localhost:8180/realms/mini-erp` prints 200. Not reproduced on 2026-11-15 (Keycloak was already up); treat as the first suspect, not a fact |
 | A customer number is not `CUST-00001` on a database that has been used | The tenant's series already advanced, or an Admin changed its format | Expected; numbers have gaps by design (ADR-0009). `docker compose down -v` starts clean |
 | `dotnet build` cannot overwrite a `.dll` (Windows) | The API from an earlier `dotnet run` is still running and holds its files | Stop it (Ctrl+C in its terminal) and build again. Not reproduced on 2026-11-15; standard Windows behaviour |
 

@@ -32,7 +32,8 @@ services:
 
   # Identity provider (OIDC). Imports deploy/keycloak/realm-mini-erp.json on start:
   # tenants Alfa and Beta, one user per role in each (password: dev-password).
-  # Admin console: http://localhost:8080 (admin / admin). Development mode only.
+  # Admin console: http://localhost:8180 (admin / admin). Development mode only.
+  # Host port 8180, because many local tools use 8080; inside the container it stays 8080.
   keycloak:
     # Apache-2.0
     image: quay.io/keycloak/keycloak:26.8.2
@@ -42,7 +43,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HEALTH_ENABLED: "true"
     ports:
-      - "${KEYCLOAK_PORT:-8080}:8080"
+      - "${KEYCLOAK_PORT:-8180}:8080"
     volumes:
       - ./deploy/keycloak:/opt/keycloak/data/import:ro
 
