@@ -137,13 +137,13 @@ Platform uses `--project src/MiniErp.Platform --context PlatformDbContext`. A mo
 | http://localhost:5100/openapi/v1.json | OpenAPI document |
 | http://localhost:5100/health/live, /health/ready | liveness (process up) and readiness (PostgreSQL reachable) |
 | http://localhost:18888 | dashboard: logs, traces and metrics from the API |
-| http://localhost:8080 | Keycloak admin console (admin / admin), realm `mini-erp` |
+| http://localhost:8180 | Keycloak admin console (admin / admin), realm `mini-erp` |
 | http://localhost:5100/api/platform/me | who the API thinks you are: user, tenant, roles, permissions |
 
 Local users (password `dev-password`): `alfa.admin`, `alfa.sales`, `alfa.warehouse`, `alfa.finance` and the same four for `beta`. Get a token for manual calls (development client, password grant):
 
 ```bash
-curl -s http://localhost:8080/realms/mini-erp/protocol/openid-connect/token -d grant_type=password -d client_id=mini-erp-dev -d username=alfa.sales -d password=dev-password
+curl -s http://localhost:8180/realms/mini-erp/protocol/openid-connect/token -d grant_type=password -d client_id=mini-erp-dev -d username=alfa.sales -d password=dev-password
 ```
 
 Errors are RFC 9457 Problem Details (`application/problem+json`). Telemetry is exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the `http` launch profile sets it to the dashboard).

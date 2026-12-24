@@ -46,7 +46,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` â†
 | Key | `appsettings.json` | `appsettings.Development.json` | Read by | If missing |
 |---|---|---|---|---|
 | `ConnectionStrings:MiniErp` | not set | `Host=localhost;Port=5432;Database=mini_erp;Username=mini_erp_app;Password=mini_erp_app_dev` (the application role, ADR-0012) | `DatabaseRegistration.AddMiniErpDatabase` | start-up throws "Connection string 'MiniErp' is missing" |
-| `Authentication:Jwt:Authority` | not set | `http://localhost:8080/realms/mini-erp` | `SecurityRegistration.AddMiniErpSecurity` | start-up throws "...Authority and ...Audience must be configured" |
+| `Authentication:Jwt:Authority` | not set | `http://localhost:8180/realms/mini-erp` | `SecurityRegistration.AddMiniErpSecurity` | start-up throws "...Authority and ...Audience must be configured" |
 | `Authentication:Jwt:Audience` | `mini-erp-api` | inherited | same | same |
 | `Authentication:Jwt:RequireHttpsMetadata` | `true` | `false` | same | defaults to `true` in code |
 | `Logging:LogLevel:Default` / `Microsoft.AspNetCore` | `Information` / `Warning` | same | ASP.NET Core logging | framework defaults |
@@ -106,7 +106,7 @@ to it; `.env.example` lists them.
 | `MINI_ERP_APP_PASSWORD` | `mini_erp_app_dev` | password of `mini_erp_app`, read by `deploy/postgres/init/01-application-role.sql` when the volume is created |
 | `KEYCLOAK_ADMIN` | `admin` | Keycloak admin user |
 | `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Keycloak admin password |
-| `KEYCLOAK_PORT` | `8080` | host port of Keycloak |
+| `KEYCLOAK_PORT` | `8180` | host port of Keycloak (inside the container it stays 8080) |
 
 Not overridable (fixed in the file): the dashboard ports `18888` (UI) and `4317` (OTLP),
 the image versions, the volume name `postgres-data`.
