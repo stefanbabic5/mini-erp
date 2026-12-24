@@ -233,7 +233,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    because there is no deployment.
 6. **Number-series endpoints have no ETag.** Two admins changing a format at once: the
    last write wins.
-7. **`main` is not protected on GitHub.** See mini-erp-change-control.
+7. *(Resolved 2026-12-24 by the ruleset `Protect main`; what it does not check:
+   mini-erp-change-control.)* **`main` was not protected on GitHub.**
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 
