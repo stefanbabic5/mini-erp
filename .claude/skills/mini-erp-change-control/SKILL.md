@@ -27,13 +27,16 @@ The source of the rules is `CLAUDE.md` ("Working agreements"); this skill adds t
 reasons, the checklists and the traps. One thing below is **practice seen in the
 history, not text in `CLAUDE.md`**: the planted-bug check (§6).
 
-Two facts shape everything below (verified 2026-11-15):
+Two facts shape everything below (the first verified 2026-12-24):
 
-1. **Nothing on GitHub enforces the rules.** `main` has no branch protection
-   (`gh api repos/stefanbabic5/mini-erp/branches/main/protection` answers "Branch not
-   protected"). A red CI run does not block a merge, and a direct push to `main` would
-   succeed. Discipline is the gate. (What GitHub does enforce since 2026-11-15: a PR
-   can only be squash-merged, and its branch is deleted after the merge.)
+1. **GitHub enforces only part of the rules.** The ruleset `Protect main` (since 2026-12-24,
+   nobody can bypass it) lets a change reach `main` only through a PR whose `build-and-test`
+   check passed, and refuses a force push and a deletion. The repository settings allow only
+   squash merges and delete the branch after the merge. **Nothing checks** that the maintainer
+   agreed, that the change was reviewed (the ruleset requires 0 approvals, because an author
+   cannot approve their own PR) or that a new package has a licence check: those depend on
+   following this skill. Nor must the branch be up to date with `main`: the check may have
+   passed against an older `main`, so two green PRs can still break it together.
 2. **The repository is public and claims only what it proves** (working agreement 4).
    A change that makes a document say more than the code proves is a defect, even if
    every test passes.
@@ -56,7 +59,7 @@ Do not relax any of these unless the maintainer says so in the current conversat
 
 | # | Rule | Why |
 |---|---|---|
-| 1 | Never commit to `main`. Work on a branch. | `main` is what everyone who clones the repository gets; every change must arrive through a PR the maintainer has read. Nothing on GitHub prevents a direct push, so this rule is the only guard. |
+| 1 | Never commit to `main`. Work on a branch. | `main` is what everyone who clones the repository gets; every change must arrive through a PR the maintainer has read. GitHub refuses a direct push, but not a local commit, which then has to be moved to a branch. |
 | 2 | Never commit, push, create a remote or open a PR without the maintainer's explicit go-ahead **in the current conversation**. | The maintainer must be able to explain every line (working agreement 7). An approval given for one change does not carry over to the next. |
 | 3 | Free dependencies only ([ADR-0007](../../../docs/adr/0007-free-dependencies-only.md)). Never add MediatR, AutoMapper, MassTransit v9+, FluentAssertions v8+, NServiceBus or a paid cloud service. | The project has no budget, and several popular .NET libraries went commercial in 2025. A pinned major version cannot become paid later. |
 | 4 | A significant decision gets an ADR; the decision of an `Accepted` ADR is never rewritten. | The ADRs record why, including the alternatives that were rejected. Rewriting a decision loses that history; a changed decision is a new ADR. Editorial fixes are allowed and named in the PR. |
@@ -192,8 +195,9 @@ Phase N, step M: <one line>.
 
 **CI.** One job, `build-and-test`, runs on every push to `main` and every PR to `main`
 (its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>`. A red
-run is a blocker even though GitHub would allow the merge: reproduce it locally, fix
-it on the same branch, and tell the maintainer.
+run blocks the merge: reproduce it locally, fix it on the same branch, and tell the
+maintainer. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
+PR waiting for a check that never arrives: the maintainer changes the ruleset with it.
 
 ## 5. Adding a dependency: the licence check
 
@@ -284,7 +288,8 @@ Written 2026-11-15 from `CLAUDE.md`, ADR-0007, ADR-0010, `.github/workflows/ci.y
 PRs #1-#9. Re-verify what may drift:
 
 ```bash
-gh api repos/stefanbabic5/mini-erp/branches/main/protection   # "Branch not protected" as of 2026-11-15
+gh api repos/stefanbabic5/mini-erp/rules/branches/main        # deletion, non_fast_forward, pull_request, required_status_checks
+gh api repos/stefanbabic5/mini-erp/rulesets/30379584 --jq '{enforcement,bypass_actors}'   # active, [] (nobody can bypass it)
 git log --oneline -12 main                                    # merge commits up to PR #10, squash commits after it
 gh api repos/stefanbabic5/mini-erp --jq '{allow_squash_merge,allow_merge_commit,allow_rebase_merge,delete_branch_on_merge,squash_merge_commit_title,squash_merge_commit_message}'
 gh pr list --state merged --limit 20                          # branch prefixes in use
