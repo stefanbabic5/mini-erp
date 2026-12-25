@@ -27,7 +27,8 @@ public static class SalesModule
         endpoints.MapModuleGroup(Name)
             .MapCustomerEndpoints()
             .MapSalesOrderEndpoints()
-            .MapSalesOrderLineEndpoints();
+            .MapSalesOrderLineEndpoints()
+            .MapSalesOrderActionEndpoints();
 
         return endpoints;
     }

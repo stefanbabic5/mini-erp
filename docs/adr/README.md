@@ -18,6 +18,8 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0010](0010-docker-desktop-for-local-containers.md) | Docker Desktop for local containers (exception to ADR-0007) | Accepted |
 | [0011](0011-module-contracts-projects.md) | Modules call each other through separate contracts projects | Accepted |
 | [0012](0012-database-roles-and-privileges.md) | Database roles, a separate migrator and privileges granted per table | Accepted |
+| [0013](0013-cross-module-transactions.md) | One database transaction across modules through a Platform component | Accepted |
+| [0014](0014-shared-row-locks-for-blocked-checks.md) | A release locks the master data it checks | Accepted |
 
 ## Template
 

@@ -168,6 +168,8 @@ namespace MiniErp.Inventory.Migrations
                     b.ToTable("inventory_balances", "inventory", t =>
                         {
                             t.HasCheckConstraint("ck_inventory_balances_on_hand_not_negative", "on_hand >= 0");
+
+                            t.HasCheckConstraint("ck_inventory_balances_reserved_within_on_hand", "reserved >= 0 AND reserved <= on_hand");
                         });
                 });
 
@@ -329,6 +331,51 @@ namespace MiniErp.Inventory.Migrations
                     b.ToTable("posted_receipt_lines", "inventory");
                 });
 
+            modelBuilder.Entity("MiniErp.Inventory.Reservations.Reservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("SalesOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_line_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reservations");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_reservations_warehouse_id");
+
+                    b.HasIndex("TenantId", "SalesOrderLineId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_reservations_tenant_id_sales_order_line_id");
+
+                    b.ToTable("reservations", "inventory");
+                });
+
             modelBuilder.Entity("MiniErp.Inventory.Warehouses.Warehouse", b =>
                 {
                     b.Property<Guid>("Id")
@@ -438,6 +485,16 @@ namespace MiniErp.Inventory.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_posted_receipt_lines_posted_receipts_receipt_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Inventory.Reservations.Reservation", b =>
+                {
+                    b.HasOne("MiniErp.Inventory.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reservations_warehouses_warehouse_id");
                 });
 
             modelBuilder.Entity("MiniErp.Inventory.Adjustments.PostedAdjustment", b =>

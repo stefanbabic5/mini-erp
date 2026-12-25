@@ -9,6 +9,9 @@ internal enum SalesOrderStatus
 {
     /// <summary>Lines can be added, changed and removed; nothing is reserved.</summary>
     Draft,
+
+    /// <summary>The whole quantity of every line is reserved; lines cannot be changed (BR-07).</summary>
+    Released,
 }
 
 /// <summary>
@@ -141,6 +144,13 @@ internal sealed class SalesOrder : ITenantOwned
     {
         _lines.Remove(line);
         LinesChanged();
+    }
+
+    /// <summary>The caller reserves the stock in the same transaction (ADR-0013).</summary>
+    public void Release()
+    {
+        Status = SalesOrderStatus.Released;
+        UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     private void LinesChanged()

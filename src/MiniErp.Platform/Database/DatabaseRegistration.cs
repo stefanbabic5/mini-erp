@@ -38,6 +38,7 @@ public static class DatabaseRegistration
         services.AddNpgsqlDataSource(connectionString);
         services.AddSingleton<ModuleDbContextRegistry>();
         services.AddScoped<TenantSaveChangesInterceptor>();
+        services.AddScoped<CrossModuleTransaction>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>("database", HealthStatus.Unhealthy, [ReadyTag]);

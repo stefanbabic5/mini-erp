@@ -23,9 +23,9 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-25: Catalog has items; Sales has customers and draft orders with lines;
-Inventory has warehouses, stock receipts, adjustments, the ledger and balances; Invoicing is
-an empty module shell. Stock reservation, the outbox, idempotency keys and gapless invoice
+State on 2026-12-25: Catalog has items; Sales has customers and orders with lines and release;
+Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
+Invoicing is an empty module shell. The outbox, idempotency keys and gapless invoice
 numbers are **decided but not built** (§6).
 
 Terms, defined once:
@@ -58,6 +58,8 @@ Terms, defined once:
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
+| One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by `Sales/Orders/SalesOrderActionEndpoints.cs` with `Inventory/Reservations/` | everything between two Commits is one transaction, whichever codeunit wrote it |
+| A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -85,6 +87,9 @@ check (mini-erp-change-control §6).
 | I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
 | I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
 | I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); the check constraint `ck_inventory_balances_on_hand_not_negative` as the database's own guard | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance` |
+| I18 | `Available` never goes below zero (BR-02), and `Reserved` equals the sum of the reservations. | `StockBalances.ReserveAsync` decides on balances read inside the transaction; `xmin` and the retry in `CrossModuleTransaction`; the check constraint `ck_inventory_balances_reserved_within_on_hand` | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` |
+| I19 | An operation across modules is committed whole or not at all (ADR-0013). | `CrossModuleTransaction`: one connection and one transaction for every DbContext that joined | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` |
+| I20 | No release is committed after a block of its customer, item or warehouse was committed (ADR-0014). | `SELECT ... FOR SHARE` on the three inside the release's transaction | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `A_release_does_not_wait_for_another_release_of_the_same_customer_item_and_warehouse` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -112,9 +117,10 @@ Consequences you must respect:
   starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`), except one that starts with
   the parent document's id (`(ReceiptId, LineNo)`, `(OrderId, ItemId)`), which already belongs to
   one tenant.
-- **Raw SQL bypasses the filter and the interceptor.** `NumberSeriesService` is the one
-  raw statement that touches tenant data today (the health check's `SELECT 1` touches
-  none); it passes `tenant_id` as a parameter. Any new raw SQL must do the same and say
+- **Raw SQL bypasses the filter and the interceptor.** The raw
+  statements that touch tenant data today are `NumberSeriesService` and the three `FOR SHARE`
+  reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter.
+  The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
   so in a comment.
 - `IgnoreQueryFilters()` appears only in tests today
   (`git grep -n "IgnoreQueryFilters()" -- src` finds nothing).
@@ -153,7 +159,7 @@ Adding a permission touches four places: mini-erp-add-feature §7.
 - Platform has `InternalsVisibleTo("MiniErp.IntegrationTests")`; modules do not. Module
   behaviour is tested through HTTP.
 
-### Cross-module calls: designed (ADR-0011); cross-module transactions: not designed yet
+### Cross-module calls (ADR-0011) and transactions (ADR-0013)
 
 **Calls** go through a separate `MiniErp.<Name>.Contracts` project (ADR-0011, 2026-12-23).
 The first one: Inventory's stock receipts ask Catalog for items through
@@ -163,22 +169,22 @@ caller's DI scope, so the tenant filter applies; a contract never takes a tenant
 Architecture tests: a contracts project references no module, no other contracts project
 and no EF Core, and holds only public interfaces and records.
 
-**Transactions across modules** are still open. No code opens one
-(`git grep -n "BeginTransaction\|UseTransaction" -- src` finds nothing), and each module's
-DbContext takes its own connection from the shared `NpgsqlDataSource`, so two contexts do
-not share a transaction by themselves. ADR-0001 requires it for operations that must be
-atomic across modules (posting a shipment writes Sales and Inventory). Stop, lay out the
-options and their consequences for the maintainer, and expect an ADR before shipments.
+**Transactions across modules** go through `CrossModuleTransaction` (ADR-0013, 2026-12-25).
+Each module's DbContext takes its own connection from the shared `NpgsqlDataSource`, so two
+contexts do not share a transaction by themselves; the component gives every context that
+joins one connection and one transaction, and takes them back afterwards. It is the only
+code in `src/` that opens a transaction. A contract's signature does not show that it needs
+one: its doc comment says so, and `JoinAsync` throws outside one. The operations that use it
+are listed in `CLAUDE.md`; the recipe is mini-erp-add-feature §7.
 
 ## 6. Decided but not built
 
 Do not describe the missing part of any of these as existing; the last column says what is
-missing. The first two rows are partly built.
+missing. The first row is partly built.
 
 | Topic | ADR | What is missing |
 |---|---|---|
 | Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. The database enforces it since 2026-12-23 (ADR-0012: the API's role has only SELECT and INSERT on the ledger and posted documents). Nothing missing for receipts |
-| Stock reservation with optimistic concurrency and whole-unit-of-work retry (BR-02) | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | **The retry helper is built** (`Inventory/Ledger/StockWriteRetry.cs`; only Inventory writes balances, so it lives there): the unit of work is rebuilt from a fresh read after `ChangeTracker.Clear()`, balance rows are touched in item id order, and `Parallel_receipts_for_the_same_item_add_up_exactly` proves it for receipts. Missing: reservations and the parallel release test |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
 | Idempotency keys (BR-14) | none yet; specification §6 and §4.5 (`IdempotencyRecord`) | Everything, including the ADR. It is Platform-wide and will change every state-changing `POST` |
@@ -186,7 +192,7 @@ missing. The first two rows are partly built.
 
 ### Open design questions for phase 2
 
-Open; the maintainer's decision, and it needs an ADR: the cross-module transaction (§5).
+Open; the maintainer's decision, and it needs an ADR: idempotency keys (BR-14).
 
 Decided:
 
@@ -199,6 +205,9 @@ Decided:
    `Sales/Orders/SalesOrderEndpoints.ListAsync`: newest first, the cursor is the id of the
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
    next page exists.
+3. The cross-module transaction: ADR-0013 (2026-12-25).
+4. Release, and later reopen and cancel, need `If-Match`, unlike block and unblock: the user
+   releases the content they have seen.
 
 Answered on 2026-12-23: cross-module calls (ADR-0011); another tenant's or an unknown id
 in a request body answers 400 naming the field, like an unknown one (stock
@@ -207,7 +216,7 @@ token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL
 filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
 Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
-(ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`,
+(ADR-0008, specification §7); action routes `/release` (built), `/reopen`, `/cancel`,
 `/close-remainder`, `/shipments` under `/api/sales/orders/{id}` (specification §7); the
 series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts, `ADJ` for adjustments).
 
@@ -220,8 +229,11 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    module's schema with raw SQL.
 2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
-   204 with no ETag and need no `If-Match`. Only `PUT`, and
-   adding or removing an order line, are protected against lost updates.
+   204 with no ETag and need no `If-Match`. Only `PUT`,
+   adding or removing an order line, and releasing an order are protected against lost updates.
+   A block also does not stop an order or a stock receipt that is being created, or a line being
+   added, at the same moment: the blocked flag is read before the save, without a lock. The result
+   is the same as if it had been created just before the block. A release does lock (ADR-0014).
 3. **`CreateAsync` for items treats any unique violation as a duplicate SKU.** Correct
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn
@@ -253,7 +265,7 @@ Fixing any of these is a normal change through change control, not a silent clea
 ## Provenance and maintenance
 
 Written 2026-11-15 from the ADRs, `src/MiniErp.Platform`, the implemented modules and the
-test suite; updated 2026-12-24. Re-verify what may drift:
+test suite; updated 2026-12-25. Re-verify what may drift:
 
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3
@@ -261,6 +273,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "/release\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
+git grep -n "/shipments\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
+git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```

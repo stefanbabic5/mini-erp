@@ -11,6 +11,12 @@ public interface ICatalogItems
     /// unknown or belong to another tenant are missing from the result.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, CatalogItem>> FindAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Like <see cref="FindAsync"/>, and nobody can change or block the items until the running cross-module
+    /// transaction ends (ADR-0014). Waits for a change in progress. Throws outside such a transaction (ADR-0013).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, CatalogItem>> FindAndLockAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 }
 
 /// <summary>

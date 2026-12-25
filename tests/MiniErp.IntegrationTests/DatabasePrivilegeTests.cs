@@ -48,6 +48,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["inventory.posted_adjustments"] = "SELECT, INSERT",
         ["inventory.posted_receipt_lines"] = "SELECT, INSERT",
         ["inventory.posted_receipts"] = "SELECT, INSERT",
+        ["inventory.reservations"] = "SELECT, INSERT",
         ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
         ["platform.__ef_migrations_history"] = "",
         ["platform.number_series"] = "SELECT, INSERT, UPDATE",

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MiniErp.Inventory.Ledger;
 
-/// <summary>An item whose stock in a warehouse is too low for what a document takes out (BR-03).</summary>
+/// <summary>An item whose stock in a warehouse is too low for what a document takes out (BR-03) or an order reserves (BR-02).</summary>
 internal sealed record StockShortage(Guid ItemId, decimal Available, decimal Requested);
 
 /// <summary>Updates the balance projection next to the ledger entries, in the caller's unit of work.</summary>
@@ -54,6 +54,49 @@ internal static class StockBalances
             }
 
             balance.Apply(quantity);
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// Reserves positive quantities in one warehouse (BR-02). Lines of the same item are summed first.
+    /// When an item has less available than asked for, nothing changes and the shortages are returned.
+    /// Concurrent changes and deadlocks: as in <see cref="ApplyAsync"/>.
+    /// </summary>
+    public static async Task<IReadOnlyList<StockShortage>> ReserveAsync(
+        InventoryDbContext db,
+        Guid warehouseId,
+        IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        CancellationToken cancellationToken)
+    {
+        var totals = quantities
+            .GroupBy(entry => entry.ItemId)
+            .Select(group => (ItemId: group.Key, Quantity: group.Sum(entry => entry.Quantity)))
+            .OrderBy(entry => entry.ItemId)
+            .ToList();
+        var itemIds = totals.Select(entry => entry.ItemId).ToList();
+
+        var balances = await db.Balances
+            .Where(balance => balance.WarehouseId == warehouseId && itemIds.Contains(balance.ItemId))
+            .ToDictionaryAsync(balance => balance.ItemId, cancellationToken);
+
+        // An item that was never received has no balance row, so nothing of it is available.
+        var shortages = totals
+            .Select(total => new StockShortage(
+                total.ItemId,
+                balances.TryGetValue(total.ItemId, out var balance) ? balance.Available : 0m,
+                total.Quantity))
+            .Where(shortage => shortage.Requested > shortage.Available)
+            .ToList();
+        if (shortages.Count > 0)
+        {
+            return shortages;
+        }
+
+        foreach (var (itemId, quantity) in totals)
+        {
+            balances[itemId].Reserve(quantity);
         }
 
         return [];
