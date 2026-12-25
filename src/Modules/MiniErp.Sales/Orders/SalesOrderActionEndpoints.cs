@@ -12,7 +12,7 @@ using MiniErp.Platform.Security;
 namespace MiniErp.Sales.Orders;
 
 /// <summary>
-/// <c>/api/sales/orders/{id}/release</c>: the actions that move an order through its life (specification
+/// <c>/api/sales/orders/{id}/release</c>, <c>/reopen</c> and <c>/cancel</c>: the actions that move an order through its life (specification
 /// §5). They change stock too, so they run in one transaction across Sales and Inventory (ADR-0013).
 /// </summary>
 internal static class SalesOrderActionEndpoints
@@ -25,6 +25,16 @@ internal static class SalesOrderActionEndpoints
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("ReleaseSalesOrder")
             .WithSummary("Releases a draft order and reserves the quantity of every line, all or nothing. Requires If-Match with the order's ETag.");
+
+        order.MapPost("/reopen", ReopenAsync)
+            .RequireAuthorization(Permissions.OrdersWrite)
+            .WithName("ReopenSalesOrder")
+            .WithSummary("Turns a released order back into a draft and removes its reservations. Requires If-Match with the order's ETag.");
+
+        order.MapPost("/cancel", CancelAsync)
+            .RequireAuthorization(Permissions.OrdersWrite)
+            .WithName("CancelSalesOrder")
+            .WithSummary("Cancels a draft or released order for good and removes its reservations. Requires If-Match with the order's ETag.");
 
         return sales;
     }
@@ -106,6 +116,99 @@ internal static class SalesOrderActionEndpoints
 
             // Without a blocker or shortages the only reason to refuse is that someone changed the order after our first read.
             return shortages.Count > 0 ? SalesOrderProblems.InsufficientStock(shortages) : ConcurrencyHeaders.PreconditionFailed();
+        }
+
+        ConcurrencyHeaders.SetETag(response, order.Version);
+        return TypedResults.Ok(SalesOrderResponse.From(order));
+    }
+
+    private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> ReopenAsync(
+        Guid id,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IStockReservations reservations,
+        HttpRequest httpRequest,
+        HttpResponse response,
+        CancellationToken cancellationToken) =>
+        GiveStockBackAsync(
+            id,
+            order => order.Status == SalesOrderStatus.Released
+                ? null
+                : SalesOrderProblems.Conflict("sales.order_not_released", "The order is not released.", $"The order is {order.Status}; only a released order can be reopened."),
+            order => order.Reopen(),
+            db, transaction, reservations, httpRequest, response, cancellationToken);
+
+    private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> CancelAsync(
+        Guid id,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IStockReservations reservations,
+        HttpRequest httpRequest,
+        HttpResponse response,
+        CancellationToken cancellationToken) =>
+        GiveStockBackAsync(
+            id,
+            order => order.Status is SalesOrderStatus.Draft or SalesOrderStatus.Released
+                ? null
+                : SalesOrderProblems.Conflict("sales.order_cannot_be_cancelled", "The order cannot be cancelled.", $"The order is {order.Status}; only a draft or a released order can be cancelled."),
+            order => order.Cancel(),
+            db, transaction, reservations, httpRequest, response, cancellationToken);
+
+    /// <summary>
+    /// What reopen and cancel share: change the status and remove the order's reservations, in one
+    /// transaction (ADR-0013). Nothing blocked stops them, because they take back business, not add it
+    /// (BR-11, BR-17). A draft has no reservations, so cancelling one changes only the order.
+    /// </summary>
+    private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> GiveStockBackAsync(
+        Guid id,
+        Func<SalesOrder, ProblemHttpResult?> checkStatus,
+        Action<SalesOrder> changeStatus,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IStockReservations reservations,
+        HttpRequest httpRequest,
+        HttpResponse response,
+        CancellationToken cancellationToken)
+    {
+        var current = await db.SalesOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (current is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if ((SalesOrderProblems.CheckVersion(httpRequest, current) ?? checkStatus(current)) is { } problem)
+        {
+            return problem;
+        }
+
+        SalesOrder order = null!;
+
+        // The same steps as in a release: the order's row first, then the stock, all from a fresh read.
+        var outcome = await transaction.RunAsync(async () =>
+        {
+            await transaction.JoinAsync(db, cancellationToken);
+
+            order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
+            if (order.Version != current.Version)
+            {
+                return false;
+            }
+
+            changeStatus(order);
+            await db.SaveChangesAsync(cancellationToken);
+            await reservations.RemoveAsync(order.Lines.Select(line => line.Id).ToList(), cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        if (outcome == CrossModuleOutcome.Conflict)
+        {
+            return SalesOrderProblems.ConcurrentStockUpdate();
+        }
+
+        if (outcome == CrossModuleOutcome.Refused)
+        {
+            // Someone changed the order after our first read.
+            return ConcurrencyHeaders.PreconditionFailed();
         }
 
         ConcurrencyHeaders.SetETag(response, order.Version);

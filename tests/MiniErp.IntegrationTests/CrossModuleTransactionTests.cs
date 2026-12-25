@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.Catalog.Contracts;
+using MiniErp.Inventory.Contracts;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Numbering;
@@ -148,6 +150,26 @@ public class CrossModuleTransactionTests(ApiFactory api)
 
         await Should.ThrowAsync<InvalidOperationException>(
             () => scope.Get<CrossModuleTransaction>().JoinAsync(scope.Get<PlatformDbContext>(), Ct));
+    }
+
+    [Fact]
+    public async Task Contract_methods_that_need_the_transaction_refuse_to_run_outside_one()
+    {
+        await using var scope = TenantScope.For(api, Guid.NewGuid());
+        var id = Guid.NewGuid();
+
+        Func<Task>[] calls =
+        [
+            () => scope.Get<IStockReservations>().ReserveAsync(id, [new StockReservationLine(id, id, 1m)], Ct),
+            () => scope.Get<IStockReservations>().RemoveAsync([id], Ct),
+            () => scope.Get<IInventoryWarehouses>().FindAndLockAsync(id, Ct),
+            () => scope.Get<ICatalogItems>().FindAndLockAsync([id], Ct),
+        ];
+
+        foreach (var call in calls)
+        {
+            await Should.ThrowAsync<InvalidOperationException>(call);
+        }
     }
 
     [Fact]

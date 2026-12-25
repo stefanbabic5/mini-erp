@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-25
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-26
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -113,7 +113,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.3 Sales
 - **Customer**: `Id`, `TenantId`, `No`, `Name`, `TaxId` (PIB, 9 digits, checksum validated), `RegistrationNo` (matični broj, 8 digits), `Address`, `Email`, `IsBlocked`.
-- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate` (today's date in Belgrade when none is sent, as Order Date comes from the work date in Business Central; a draft's date can be changed with `PUT /api/sales/orders/{id}` and `If-Match`), `NetAmount`, `VatAmount`, `GrossAmount` (stored, so the list can show them; the sums of the rounded line amounts, BR-10, changed in the same transaction as the lines), `CreatedAt`, `UpdatedAt`, `RowVersion` (covers the lines too: every change of a line also changes the order's row, so the order has one `ETag`). Built so far: creating a draft (`POST /api/sales/orders`), reading one with its lines, its lines, and the list without lines (newest first, cursor `?after=<id of the last order seen>&limit=`); a blocked customer (BR-11) or warehouse (BR-17) gets no new order (`409`, codes `sales.customer_blocked` and `inventory.warehouse_blocked`); releasing a draft (§5).
+- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate` (today's date in Belgrade when none is sent, as Order Date comes from the work date in Business Central; a draft's date can be changed with `PUT /api/sales/orders/{id}` and `If-Match`), `NetAmount`, `VatAmount`, `GrossAmount` (stored, so the list can show them; the sums of the rounded line amounts, BR-10, changed in the same transaction as the lines), `CreatedAt`, `UpdatedAt`, `RowVersion` (covers the lines too: every change of a line also changes the order's row, so the order has one `ETag`). Built so far: creating a draft (`POST /api/sales/orders`), reading one with its lines, its lines, and the list without lines (newest first, cursor `?after=<id of the last order seen>&limit=`); a blocked customer (BR-11) or warehouse (BR-17) gets no new order (`409`, codes `sales.customer_blocked` and `inventory.warehouse_blocked`); releasing a draft, reopening and cancelling (§5).
 - **SalesOrderLine**: `Id`, `LineNo` (one more than the highest on the order; other lines are never renumbered), `ItemId`, item snapshot (SKU, name), `Quantity` (3 decimals), `UnitPrice` (the item's price unless another one is agreed and sent), `VatRate` and `VatPercent` (the category's name and its rate; snapshots taken when the line is added), `NetAmount`, `VatAmount`, `GrossAmount`, `QuantityShipped`, `QuantityInvoiced`, `QuantityClosed` (these three come with shipments and invoices). Outstanding quantity = `Quantity − QuantityShipped − QuantityClosed`. Lines of a draft are changed one at a time with the order's `If-Match`: `POST /api/sales/orders/{id}/lines`, `PUT` and `DELETE` on `/lines/{lineId}`; each answers with the whole order. `PUT` changes the quantity and the price; another item is another line. At most 100 lines (`409`, code `sales.too_many_lines`).
 - **PostedShipment** + lines: immutable record of what was shipped, with `No`, `SalesOrderId`, `PostedAt` and the quantity per line.
 
@@ -147,11 +147,11 @@ Invoices can be posted from `PartiallyShipped` and `Shipped` for whatever has be
 
 - **Draft**: lines can be added, changed and removed. Nothing is reserved.
 - **Release** (`POST /api/sales/orders/{id}/release`, with `If-Match`: what is released is what the user has seen): every line reserves its full quantity in the order's warehouse, all or nothing. If any line lacks available stock, the release fails, nothing is reserved, and the response says which items were short, with the available and the requested quantity (`409`, code `inventory.insufficient_stock`). The status and the reservations are saved in one transaction across Sales and Inventory ([ADR-0013](adr/0013-cross-module-transactions.md)). An order without lines (`sales.order_has_no_lines`), one that is not a draft (`sales.order_not_draft`) and one with a blocked customer, item (BR-11) or warehouse (BR-17) is refused with `409`. The three stay locked until the release is saved, so none can be blocked in between ([ADR-0014](adr/0014-shared-row-locks-for-blocked-checks.md)).
-- **Reopen**: back to Draft. Reservations for unshipped quantities are removed. Not allowed once anything has been shipped.
+- **Reopen** (`POST /api/sales/orders/{id}/reopen`, with `If-Match`): a released order goes back to Draft and its reservations are removed, in one transaction. Any other status is refused (`409`, code `sales.order_not_released`), so it is not allowed once anything has been shipped.
 - **Post shipment**: ships some or all of the reserved quantity per line. It writes a negative `Shipment` ledger entry, lowers `OnHand` and `Reserved`, raises `QuantityShipped`, and creates a `PostedShipment`. Whatever is not shipped stays reserved as a back order.
 - **Close remainder**: from `PartiallyShipped`, ends the back order. Every line's outstanding quantity moves to `QuantityClosed`, its reservation is removed, and the order becomes `Shipped` (BR-16).
 - **Post invoice**: invoices shipped but not yet invoiced quantities. It creates a `PostedInvoice` with a gapless number and enqueues the e-invoice submission through the outbox.
-- **Cancel**: only from Draft or Released with nothing shipped. Releases all reservations.
+- **Cancel** (`POST /api/sales/orders/{id}/cancel`, with `If-Match`): only from Draft or Released, so with nothing shipped; otherwise `409`, code `sales.order_cannot_be_cancelled`. Removes all reservations in the same transaction. Final: a cancelled order cannot be changed, released or reopened. A blocked customer, item or warehouse stops neither reopen nor cancel, because they give stock back.
 
 ---
 
@@ -167,7 +167,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-04** | Shipped quantity per line ≤ reserved quantity for that line. |
 | **BR-05** | Invoiced quantity per line ≤ shipped quantity for that line. |
 | **BR-06** | Posted documents (stock receipts, adjustments, shipments, invoices, credit memos) are immutable. Mistakes are corrected with a new document: an adjustment, a credit memo or a shipment reversal. The database enforces it: the API's role may only read and insert posted documents and their lines ([ADR-0012](adr/0012-database-roles-and-privileges.md)). |
-| **BR-07** | Only a draft can be changed: a released order keeps its lines and its order date (`409`, code `sales.order_not_draft`). Reopen first. |
+| **BR-07** | Only a draft can be changed: a released order keeps its lines and its order date (`409`, code `sales.order_not_draft`). Reopen first. A cancelled order stays as it is for good. |
 | **BR-08** | Price, VAT rate, item name and customer data are copied onto the document when it is created. Later catalog changes do not alter existing documents. |
 | **BR-09** | Invoice and credit memo numbers are gapless and sequential per tenant per year (e.g. `INV-2026-00001`). Order, shipment and customer numbers are unique but may have gaps. |
 | **BR-10** | Money is `decimal` with 2 decimals, rounding `MidpointRounding.AwayFromZero`. VAT is calculated and rounded per line. Document totals are sums of rounded line amounts. |

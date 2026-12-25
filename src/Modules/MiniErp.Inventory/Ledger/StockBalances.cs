@@ -101,4 +101,31 @@ internal static class StockBalances
 
         return [];
     }
+
+    /// <summary>
+    /// Makes reserved quantities in one warehouse available again: the opposite of <see cref="ReserveAsync"/>.
+    /// The quantities come from reservations, so every item has a balance row.
+    /// </summary>
+    public static async Task UnreserveAsync(
+        InventoryDbContext db,
+        Guid warehouseId,
+        IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        CancellationToken cancellationToken)
+    {
+        var totals = quantities
+            .GroupBy(entry => entry.ItemId)
+            .Select(group => (ItemId: group.Key, Quantity: group.Sum(entry => entry.Quantity)))
+            .OrderBy(entry => entry.ItemId)
+            .ToList();
+        var itemIds = totals.Select(entry => entry.ItemId).ToList();
+
+        var balances = await db.Balances
+            .Where(balance => balance.WarehouseId == warehouseId && itemIds.Contains(balance.ItemId))
+            .ToDictionaryAsync(balance => balance.ItemId, cancellationToken);
+
+        foreach (var (itemId, quantity) in totals)
+        {
+            balances[itemId].Unreserve(quantity);
+        }
+    }
 }
