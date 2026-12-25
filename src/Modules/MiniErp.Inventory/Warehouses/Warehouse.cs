@@ -39,7 +39,7 @@ internal sealed class Warehouse : ITenantOwned
     public string Name { get; private set; }
 
     /// <summary>
-    /// A blocked warehouse refuses stock receipts and new sales orders; adjustments and shipments of
+    /// A blocked warehouse refuses stock receipts, new sales orders and releases of drafts; adjustments and shipments of
     /// orders already released still post, so a closing warehouse can be emptied (BR-17).
     /// </summary>
     public bool IsBlocked { get; private set; }

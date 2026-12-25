@@ -53,9 +53,9 @@ internal static class SalesOrderLineEndpoints
             return TypedResults.NotFound();
         }
 
-        if (CheckVersion(httpRequest, order) is { } versionProblem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
         {
-            return versionProblem;
+            return problem;
         }
 
         var errors = SalesOrderLineValidation.Validate(request);
@@ -74,17 +74,17 @@ internal static class SalesOrderLineEndpoints
 
         if (item.IsBlocked)
         {
-            return Conflict("catalog.item_blocked", "The item is blocked.", "A blocked item cannot be added to an order (BR-11).");
+            return SalesOrderProblems.Conflict("catalog.item_blocked", "The item is blocked.", "A blocked item cannot be added to an order (BR-11).");
         }
 
         if (order.Lines.Any(line => line.ItemId == item.Id))
         {
-            return Conflict("sales.item_already_on_order", "The item is already on the order.", "An item is on an order at most once (BR-18). Change the quantity of its line instead.");
+            return SalesOrderProblems.Conflict("sales.item_already_on_order", "The item is already on the order.", "An item is on an order at most once (BR-18). Change the quantity of its line instead.");
         }
 
         if (order.Lines.Count >= SalesOrder.MaxLines)
         {
-            return Conflict("sales.too_many_lines", "The order is full.", $"An order has at most {SalesOrder.MaxLines} lines.");
+            return SalesOrderProblems.Conflict("sales.too_many_lines", "The order is full.", $"An order has at most {SalesOrder.MaxLines} lines.");
         }
 
         if (!order.TryAddLine(item, request.Quantity!.Value, request.UnitPrice ?? item.UnitPrice))
@@ -117,9 +117,9 @@ internal static class SalesOrderLineEndpoints
             return TypedResults.NotFound();
         }
 
-        if (CheckVersion(httpRequest, order) is { } versionProblem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
         {
-            return versionProblem;
+            return problem;
         }
 
         var errors = SalesOrderLineValidation.Validate(request);
@@ -157,9 +157,9 @@ internal static class SalesOrderLineEndpoints
             return TypedResults.NotFound();
         }
 
-        if (CheckVersion(httpRequest, order) is { } versionProblem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
         {
-            return versionProblem;
+            return problem;
         }
 
         order.RemoveLine(line);
@@ -171,17 +171,6 @@ internal static class SalesOrderLineEndpoints
 
         ConcurrencyHeaders.SetETag(response, order.Version);
         return TypedResults.Ok(SalesOrderResponse.From(order));
-    }
-
-    /// <summary>Null when If-Match carries the order's current version; otherwise the 428 or 412 answer.</summary>
-    private static ProblemHttpResult? CheckVersion(HttpRequest httpRequest, SalesOrder order)
-    {
-        if (!ConcurrencyHeaders.TryReadIfMatch(httpRequest, out var expectedVersion, out var problem))
-        {
-            return problem;
-        }
-
-        return order.Version == expectedVersion ? null : ConcurrencyHeaders.PreconditionFailed();
     }
 
     /// <summary>
@@ -213,11 +202,4 @@ internal static class SalesOrderLineEndpoints
         {
             ["quantity"] = ["The amount of the line or of the whole order is too large."],
         });
-
-    private static ProblemHttpResult Conflict(string code, string title, string detail) =>
-        TypedResults.Problem(
-            statusCode: StatusCodes.Status409Conflict,
-            title: title,
-            detail: $"{detail} Nothing was changed.",
-            extensions: new Dictionary<string, object?> { ["code"] = code });
 }

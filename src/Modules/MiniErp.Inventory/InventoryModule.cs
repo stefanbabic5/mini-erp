@@ -4,6 +4,7 @@ using MiniErp.Inventory.Adjustments;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Inventory.Receipts;
+using MiniErp.Inventory.Reservations;
 using MiniErp.Inventory.Warehouses;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
@@ -22,6 +23,7 @@ public static class InventoryModule
     {
         services.AddModuleDbContext<InventoryDbContext>();
         services.AddScoped<IInventoryWarehouses, InventoryWarehouses>();
+        services.AddScoped<IStockReservations, StockReservations>();
         return services;
     }
 

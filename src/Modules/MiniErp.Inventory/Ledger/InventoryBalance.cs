@@ -12,6 +12,9 @@ internal sealed class InventoryBalance : ITenantOwned
     /// <summary>The database's own guard for BR-03, whatever the code does: <c>on_hand &gt;= 0</c>.</summary>
     public const string OnHandNotNegativeConstraint = "ck_inventory_balances_on_hand_not_negative";
 
+    /// <summary>The database's own guard for BR-02: <c>Available</c> never negative, <c>Reserved</c> neither.</summary>
+    public const string ReservedWithinOnHandConstraint = "ck_inventory_balances_reserved_within_on_hand";
+
     // For EF Core, which materialises rows through this constructor and private setters.
     private InventoryBalance()
     {
@@ -33,7 +36,7 @@ internal sealed class InventoryBalance : ITenantOwned
     /// <summary>The sum of the ledger entries for this item and warehouse.</summary>
     public decimal OnHand { get; private set; }
 
-    /// <summary>Reserved by released sales orders (BR-02; phase 2, not built yet).</summary>
+    /// <summary>Reserved by released sales orders (BR-02): the sum of the reservations.</summary>
     public decimal Reserved { get; private set; }
 
     public decimal Available => OnHand - Reserved;
@@ -43,4 +46,7 @@ internal sealed class InventoryBalance : ITenantOwned
 
     /// <summary>Adds a signed quantity: positive into the warehouse, negative out of it.</summary>
     public void Apply(decimal quantity) => OnHand += quantity;
+
+    /// <summary>Sets a positive quantity aside. The caller has checked that it is available.</summary>
+    public void Reserve(decimal quantity) => Reserved += quantity;
 }

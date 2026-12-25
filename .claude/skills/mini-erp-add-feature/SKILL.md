@@ -26,8 +26,8 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-25: Catalog has items; Sales has customers and draft orders with lines;
-Inventory has warehouses, stock receipts, stock adjustments and balances. Invoicing is an
+State on 2026-12-25: Catalog has items; Sales has customers and orders with lines and release;
+Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing is an
 empty module. For a document that posts stock, start from §7, "A posted document".
 
 Before starting, on a branch (never `main`; see mini-erp-change-control):
@@ -342,11 +342,29 @@ lines next to its ledger entries.
     in the body and in the route, and a
     `BR06_the_database_refuses_...` test in `DatabasePrivilegeTests`.
 
-A shipment does not fit this recipe whole: it writes Sales and Inventory together, which is
-the open question below.
+A shipment does not fit this recipe whole: it writes Sales and Inventory together, so it
+also needs the next recipe.
 
-**One transaction across two modules:** stop. It is not designed
-(mini-erp-architecture-contract §5). Present options to the maintainer; expect an ADR.
+**One transaction across two modules** (ADR-0013; reference:
+`Sales/Orders/SalesOrderActionEndpoints.ReleaseAsync` and
+`Inventory/Reservations/StockReservations.cs`):
+
+1. The module that owns the operation takes `CrossModuleTransaction` in its handler. The other
+   module offers a contract; its implementation starts with `transaction.JoinAsync(db)`, which
+   throws outside a transaction.
+2. **Before** `RunAsync`: the 404, `If-Match` and status checks. Do not call a contract method
+   that does not join from inside the transaction: it takes a second connection from the pool,
+   which could exhaust the pool under load.
+3. **Inside**: join, read again with tracking, return `false` if the version is no longer the one
+   checked, check what may be blocked, change, `SaveChanges`. Master data that must not change
+   before the commit is read with a `FindAndLockAsync` (`FOR SHARE`, ADR-0014), which joins. Everything is built from this read, because the unit may
+   run again. Reset variables that the callback sets for the outside.
+4. **Order of writes**: the document's own row first, then the balances. Two requests for one
+   document then meet at its row, and the second answers 412. The other way round it fails on
+   the unique index of the reservations.
+5. Map the outcomes: `Refused` (the reason is in your own variables), `Conflict` → 409
+   `inventory.concurrent_update`.
+6. List the operation in `CLAUDE.md`, "Transactions across modules" (ADR-0001 asks for it).
 
 ## 8. Traps
 
@@ -360,7 +378,7 @@ the open question below.
 | A line changes but its document's row does not | the ETag stays the same and a concurrent change is lost | change the header in the same method (`SalesOrder.LinesChanged` always sets `UpdatedAt`) |
 | Two requests add a line under the same ETag | the loser can fail on the line's unique index instead of the header's version, which would be a 500 | treat the unique violation as 412 too, after checking duplicates in the handler (`SalesOrderLineEndpoints.TrySaveAsync`) |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, "A call from one module to another" |
-| Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside |
+| Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside. If another module changes too: `CrossModuleTransaction` (§7) |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |
@@ -376,7 +394,7 @@ the open question below.
 | Adding a package the feature needs | mini-erp-change-control §5 |
 | A setting rather than code | mini-erp-config-and-flags |
 | Updating the specification, README or writing an ADR | mini-erp-docs-and-writing |
-| Stock reservation or the inventory ledger (phase 2's hard part) | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built, open questions) and mini-erp-testing-and-qa §5 (the proof standard). A skill with the traps may follow once reservation is built (`CLAUDE.md`, "Skill library") |
+| Stock reservation or the inventory ledger (phase 2's hard part) | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built) and mini-erp-testing-and-qa §5 (the proof standard); for an operation across two modules, §7 here |
 
 ## Provenance and maintenance
 

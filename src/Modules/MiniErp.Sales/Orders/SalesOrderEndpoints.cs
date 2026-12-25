@@ -12,7 +12,7 @@ using MiniErp.Platform.Time;
 namespace MiniErp.Sales.Orders;
 
 /// <summary>
-/// <c>/api/sales/orders</c>: draft sales orders. Every query goes through the tenant filter, so
+/// <c>/api/sales/orders</c>: creating, reading and dating sales orders. Every query goes through the tenant filter, so
 /// another tenant's order is simply not found (404, BR-13).
 /// </summary>
 internal static class SalesOrderEndpoints
@@ -175,14 +175,9 @@ internal static class SalesOrderEndpoints
             return TypedResults.NotFound();
         }
 
-        if (!ConcurrencyHeaders.TryReadIfMatch(httpRequest, out var expectedVersion, out var preconditionProblem))
+        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
         {
-            return preconditionProblem!;
-        }
-
-        if (order.Version != expectedVersion)
-        {
-            return ConcurrencyHeaders.PreconditionFailed();
+            return problem;
         }
 
         if (request.OrderDate is null)

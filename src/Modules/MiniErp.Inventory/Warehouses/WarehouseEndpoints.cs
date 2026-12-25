@@ -46,7 +46,7 @@ internal static class WarehouseEndpoints
         warehouses.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
             .WithName("BlockWarehouse")
-            .WithSummary("Blocks the warehouse for new business: stock receipts and new sales orders (BR-17).");
+            .WithSummary("Blocks the warehouse for new business: stock receipts, new sales orders and releases of drafts (BR-17).");
 
         warehouses.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)

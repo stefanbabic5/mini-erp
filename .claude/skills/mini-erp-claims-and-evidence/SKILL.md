@@ -54,7 +54,7 @@ A claim may be made when all four hold:
    reproduces them.
 
 If a claim fails one of these, either narrow it until it passes, or label it:
-"planned (phase 2)", "decided in ADR-0008, not built yet".
+"planned (phase 2)", "decided in ADR-0005, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
 visitor reads, and nothing in the repository checks it. On 2026-11-15 it reads:
@@ -83,18 +83,21 @@ unless another command is given.
 | No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428`, `Adding_a_line_with_a_stale_etag_answers_412_and_without_one_428`, `Changing_or_removing_a_line_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses and draft sales orders, and every change of an order line; block and unblock are not version-checked |
 | 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); not invoice numbers |
 | Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests`, ADR-0011 | assembly references and public types; not SQL across schemas |
-| A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only; reservations (BR-02) are not built |
+| A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only |
 | The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts and adjustments are the only posted documents today; a database superuser can still change anything |
-| Stock never goes below zero: 20 parallel negative adjustments against 10 units give exactly 10 successes and a balance of 0; the database refuses a negative balance too (BR-03) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_the_database_refuses_a_negative_balance` | adjustments only; reservations (BR-02, `Available`) are not built |
+| Stock never goes below zero: 20 parallel negative adjustments against 10 units give exactly 10 successes and a balance of 0; the database refuses a negative balance too (BR-03) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_the_database_refuses_a_negative_balance` | adjustments only; releases: the row "No overselling" |
 | Integration tests run the real API against real PostgreSQL in Docker | `tests/MiniErp.IntegrationTests/ApiFactory.cs` (Testcontainers, `WebApplicationFactory`) | |
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
 | PIB check digit and registration number are validated (BR-15) | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | |
 | SKU and PIB are unique per tenant | `Duplicate_sku_in_the_same_tenant_answers_409`, `BR13_the_same_sku_in_another_tenant_is_allowed`, `Duplicate_pib_in_the_same_tenant_answers_409`, `BR13_the_same_pib_in_another_tenant_is_allowed_and_numbered_from_1` | |
-| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item cannot be added to an order (`BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`) |
+| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item cannot be added to an order (`BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`); a draft with any of the three blocked is not released (`BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`) |
 | Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | list the codes from the code: mini-erp-add-feature §6 |
 | Readiness fails while PostgreSQL is unreachable, liveness stays up | `Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` | |
 | One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14 | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
-| Twelve ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0008 (no reservation yet) and ADR-0009 (no gapless numbers yet) are half built (§3) |
+| No overselling: 20 parallel releases with stock for 8 give exactly 8 successes, and `Available` never goes below zero (BR-02, goal G2) | `BR02_parallel_releases_never_make_available_negative` | release only; the test's numbers, not a throughput claim |
+| An operation across Sales and Inventory is saved whole or not at all (ADR-0013) | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` | |
+| A release and a block of its customer, item or warehouse wait for each other (ADR-0014) | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` | releases only; creating an order, adding a line and posting a receipt read the flag without a lock |
+| Fourteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 (no gapless numbers yet) is half built (§3) |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
@@ -107,7 +110,6 @@ are the goals in specification §1.
 
 | Do not say | Why not | What unlocks it |
 |---|---|---|
-| "Two orders racing for the last unit: exactly one wins" / "`Available` never goes negative under parallel releases" (BR-02, goal G2) | receipts, adjustments and draft orders with lines exist; reservation does not | phase 2: the parallel release test described in ADR-0008 and specification §8 |
 | "Gapless invoice numbers" | ADR-0009 only; today's series allow gaps | phase 3: the parallel posting test |
 | "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
 | "Idempotent POSTs" (BR-14) | not built | phase 2 |
@@ -117,7 +119,7 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts, adjustments and the ledger, but no reservations; Invoicing is an empty module; Sales has customers and draft orders with lines (no release or shipments yet) | the phase that builds them |
+| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts, adjustments, the ledger and reservations; Invoicing is an empty module; Sales has customers and orders up to release (no reopen, cancel or shipments yet) | the phase that builds them |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim
@@ -127,7 +129,7 @@ are the goals in specification §1.
 | "Fully tested" | "tests run on every pull request; a test that proves a business rule carries its id" | says what is checked; no document holds a test count (`dotnet test` prints it) |
 | "Thread-safe numbering" | "a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers" | states the proof |
 | "Enterprise-grade multi-tenancy" | "tenant isolation by an EF Core query filter plus a SaveChanges guard, with a cross-tenant test per feature" | names the mechanism and the proof |
-| "Implements optimistic concurrency" (for stock) | "optimistic concurrency on updates via ETag / If-Match; the same approach is decided for stock reservation (ADR-0008), not built yet" | separates built from decided |
+| "Implements optimistic concurrency" (for stock) | "optimistic concurrency on updates via ETag / If-Match; a release repeats its whole unit of work when the stock changed under it (ADR-0008)" | names the mechanism |
 | "Uses microservices best practices" | "a modular monolith; architecture tests fail the build when a module references another" | accurate, and the ADR explains why not microservices |
 
 Rules of thumb:

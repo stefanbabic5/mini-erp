@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Database;
 using Npgsql;
 
 namespace MiniErp.Inventory.Ledger;
@@ -18,12 +19,12 @@ internal enum StockWriteOutcome
 
 /// <summary>
 /// Runs a unit of work that writes stock balances, and repeats the whole unit from a fresh read when
-/// another transaction changed the same balance rows in between (ADR-0008). Every command that
-/// writes balances goes through here.
+/// another transaction changed the same balance rows in between (ADR-0008). Every command of this module
+/// that writes balances goes through here; an operation that changes another module too goes through
+/// <see cref="CrossModuleTransaction"/> (ADR-0013).
 /// </summary>
 internal static class StockWriteRetry
 {
-    public const int MaxAttempts = 10;
     private const string BalancePrimaryKey = "pk_inventory_balances";
 
     /// <summary>
@@ -34,7 +35,7 @@ internal static class StockWriteRetry
     public static async Task<StockWriteOutcome> SaveAsync(
         InventoryDbContext db, Func<Task<bool>> buildChanges, CancellationToken cancellationToken)
     {
-        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        for (var attempt = 1; attempt <= ConcurrencyRetry.MaxAttempts; attempt++)
         {
             if (!await buildChanges())
             {
@@ -50,7 +51,7 @@ internal static class StockWriteRetry
             catch (DbUpdateException exception) when (IsConflict(exception))
             {
                 db.ChangeTracker.Clear();
-                await Task.Delay(JitteredDelay(attempt), cancellationToken);
+                await ConcurrencyRetry.DelayAsync(attempt, cancellationToken);
             }
         }
 
@@ -62,8 +63,4 @@ internal static class StockWriteRetry
     private static bool IsConflict(DbUpdateException exception) =>
         exception is DbUpdateConcurrencyException
         || exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: BalancePrimaryKey };
-
-    // Spreads the retries out so the same requests do not collide again at the same moment.
-    private static TimeSpan JitteredDelay(int attempt) =>
-        TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * Math.Min(attempt, 6));
 }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Inventory.Adjustments;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Inventory.Receipts;
+using MiniErp.Inventory.Reservations;
 using MiniErp.Inventory.Warehouses;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
@@ -22,6 +23,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<InventoryLedgerEntry> LedgerEntries => Set<InventoryLedgerEntry>();
 
     public DbSet<InventoryBalance> Balances => Set<InventoryBalance>();
+
+    public DbSet<Reservation> Reservations => Set<Reservation>();
 
     public DbSet<PostedReceipt> Receipts => Set<PostedReceipt>();
 
@@ -55,13 +58,25 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
         modelBuilder.Entity<InventoryBalance>(balance =>
         {
             balance.ToTable("inventory_balances", table =>
-                table.HasCheckConstraint(InventoryBalance.OnHandNotNegativeConstraint, "on_hand >= 0"));
+            {
+                table.HasCheckConstraint(InventoryBalance.OnHandNotNegativeConstraint, "on_hand >= 0");
+                table.HasCheckConstraint(InventoryBalance.ReservedWithinOnHandConstraint, "reserved >= 0 AND reserved <= on_hand");
+            });
             balance.HasKey(b => new { b.TenantId, b.ItemId, b.WarehouseId });
             balance.HasOne<Warehouse>().WithMany().HasForeignKey(b => b.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             balance.Property(b => b.OnHand).HasPrecision(18, 3);
             balance.Property(b => b.Reserved).HasPrecision(18, 3);
             balance.Ignore(b => b.Available);
             balance.Property(b => b.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<Reservation>(reservation =>
+        {
+            reservation.ToTable("reservations");
+            reservation.HasKey(r => r.Id);
+            reservation.HasIndex(r => new { r.TenantId, r.SalesOrderLineId }).IsUnique();
+            reservation.HasOne<Warehouse>().WithMany().HasForeignKey(r => r.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            reservation.Property(r => r.Quantity).HasPrecision(18, 3);
         });
 
         modelBuilder.Entity<PostedReceipt>(receipt =>
