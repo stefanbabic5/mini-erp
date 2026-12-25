@@ -23,7 +23,7 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-24: Catalog has items; Sales has customers and draft order headers;
+State on 2026-12-25: Catalog has items; Sales has customers and draft orders with lines;
 Inventory has warehouses, stock receipts, adjustments, the ledger and balances; Invoicing is
 an empty module shell. Stock reservation, the outbox, idempotency keys and gapless invoice
 numbers are **decided but not built** (§6).
@@ -57,7 +57,7 @@ Terms, defined once:
 | Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
-| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/` and `Adjustments/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
+| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -109,8 +109,9 @@ Consequences you must respect:
 
 - An entity is tenant-scoped **only if it implements `ITenantOwned`**. A new entity
   without it has no filter and no guard. Every unique index on a tenant-owned entity
-  starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`), except a line's position in
-  its document (`(ReceiptId, LineNo)`), where the document id already belongs to one tenant.
+  starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`), except one that starts with
+  the parent document's id (`(ReceiptId, LineNo)`, `(OrderId, ItemId)`), which already belongs to
+  one tenant.
 - **Raw SQL bypasses the filter and the interceptor.** `NumberSeriesService` is the one
   raw statement that touches tenant data today (the health check's `SELECT 1` touches
   none); it passes `tenant_id` as a parameter. Any new raw SQL must do the same and say
@@ -189,10 +190,11 @@ Open; the maintainer's decision, and it needs an ADR: the cross-module transacti
 
 Decided:
 
-1. The ETag of a document with lines: the ETag is the header row's `xmin`, and changing
-   a line does not change the header row. *Decided 2026-12-23, to be
-   built with sales order lines:* one ETag for the whole order; every line change also
-   changes the header, because the lines depend on each other (the total, the release).
+1. The ETag of a document with lines (decided 2026-12-23, built 2026-12-25): one ETag for the
+   whole order, the header row's `xmin`; every line change also changes the header
+   (`SalesOrder.LinesChanged`), because the lines depend on each other (the total, the
+   release). Proof: `Parallel_lines_under_one_etag_let_exactly_one_through`,
+   `Parallel_changes_of_different_lines_under_one_etag_let_exactly_one_through`.
 2. Cursor paging: the reference is
    `Sales/Orders/SalesOrderEndpoints.ListAsync`: newest first, the cursor is the id of the
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
@@ -218,8 +220,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    module's schema with raw SQL.
 2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
-   204 with no ETag and need no `If-Match`. Only `PUT` is protected against lost
-   updates.
+   204 with no ETag and need no `If-Match`. Only `PUT`, and
+   adding or removing an order line, are protected against lost updates.
 3. **`CreateAsync` for items treats any unique violation as a duplicate SKU.** Correct
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn

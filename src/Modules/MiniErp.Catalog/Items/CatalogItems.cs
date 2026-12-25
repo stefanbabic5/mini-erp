@@ -18,7 +18,8 @@ internal sealed class CatalogItems(CatalogDbContext db) : ICatalogItems
             .Where(item => ids.Contains(item.Id))
             .ToDictionaryAsync(
                 item => item.Id,
-                item => new CatalogItem(item.Id, item.Sku, item.Name, item.IsBlocked),
+                item => new CatalogItem(
+                    item.Id, item.Sku, item.Name, item.IsBlocked, item.UnitPrice, item.VatRate.ToString(), (decimal)item.VatRate),
                 cancellationToken);
     }
 }

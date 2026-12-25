@@ -1,0 +1,79 @@
+using MiniErp.Catalog.Contracts;
+using MiniErp.Platform.Database;
+
+namespace MiniErp.Sales.Orders;
+
+/// <summary>
+/// One line of a sales order: an item, how much of it and at what price. BC: Sales Line. The SKU,
+/// name, price and VAT rate are copied when the line is added, so later catalog changes do not change
+/// the order (BR-08). The price starts as the item's and can be agreed per order, like Unit Price in BC.
+/// Change it only through <see cref="SalesOrder"/>, which keeps the order's totals in step.
+/// </summary>
+internal sealed class SalesOrderLine : ITenantOwned
+{
+    public const int MaxSkuLength = 20;
+    public const int MaxItemNameLength = 100;
+    public const int MaxVatRateLength = 20;
+
+    // For EF Core, which materialises rows through this constructor and private setters.
+    private SalesOrderLine()
+    {
+        Sku = string.Empty;
+        ItemName = string.Empty;
+        VatRate = string.Empty;
+    }
+
+    public SalesOrderLine(Guid orderId, int lineNo, CatalogItem item, decimal quantity, decimal unitPrice, SalesLineAmounts amounts)
+    {
+        Id = Guid.CreateVersion7();
+        OrderId = orderId;
+        LineNo = lineNo;
+        ItemId = item.Id;
+        Sku = item.Sku;
+        ItemName = item.Name;
+        VatRate = item.VatRate;
+        VatPercent = item.VatPercent;
+        Change(quantity, unitPrice, amounts);
+    }
+
+    public Guid Id { get; private set; }
+
+    /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
+    public Guid TenantId { get; private set; }
+
+    public Guid OrderId { get; private set; }
+
+    public int LineNo { get; private set; }
+
+    /// <summary>The item lives in Catalog; it is on an order at most once (BR-18).</summary>
+    public Guid ItemId { get; private set; }
+
+    public string Sku { get; private set; }
+
+    public string ItemName { get; private set; }
+
+    public decimal Quantity { get; private set; }
+
+    /// <summary>Price per unit in RSD, without VAT, 2 decimals (BR-10).</summary>
+    public decimal UnitPrice { get; private set; }
+
+    /// <summary>The VAT category by name, e.g. <c>Standard</c>. Amounts are calculated from <see cref="VatPercent"/>.</summary>
+    public string VatRate { get; private set; }
+
+    public decimal VatPercent { get; private set; }
+
+    public decimal NetAmount { get; private set; }
+
+    public decimal VatAmount { get; private set; }
+
+    public decimal GrossAmount { get; private set; }
+
+    public void Change(decimal quantity, decimal unitPrice, SalesLineAmounts amounts)
+    {
+        Quantity = quantity;
+        UnitPrice = unitPrice;
+        NetAmount = amounts.Net;
+        VatAmount = amounts.Vat;
+        GrossAmount = amounts.Gross;
+    }
+}

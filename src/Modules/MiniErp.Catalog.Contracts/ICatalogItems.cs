@@ -13,5 +13,10 @@ public interface ICatalogItems
     Task<IReadOnlyDictionary<Guid, CatalogItem>> FindAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 }
 
-/// <summary>What another module may know about an item.</summary>
-public sealed record CatalogItem(Guid Id, string Sku, string Name, bool IsBlocked);
+/// <summary>
+/// What another module may know about an item. <paramref name="UnitPrice"/> is in RSD without VAT.
+/// <paramref name="VatRate"/> is the category's name (e.g. <c>Standard</c>) and
+/// <paramref name="VatPercent"/> what it means today (20); a document copies both (BR-08).
+/// </summary>
+public sealed record CatalogItem(
+    Guid Id, string Sku, string Name, bool IsBlocked, decimal UnitPrice, string VatRate, decimal VatPercent);

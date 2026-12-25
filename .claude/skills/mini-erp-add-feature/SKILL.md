@@ -26,7 +26,7 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-24: Catalog has items; Sales has customers and draft order headers;
+State on 2026-12-25: Catalog has items; Sales has customers and draft orders with lines;
 Inventory has warehouses, stock receipts, stock adjustments and balances. Invoicing is an
 empty module. For a document that posts stock, start from §7, "A posted document".
 
@@ -104,8 +104,9 @@ In `<Name>DbContext.ConfigureModel` add the `DbSet` and the mapping. Rules:
 
 - `ToTable("<plural_snake_case>")`; column names become snake_case automatically.
 - Every unique index on something a user can see or enter starts with `TenantId`:
-  `HasIndex(x => new { x.TenantId, x.Sku }).IsUnique()`. The one exception is a line's
-  position in its document, `(ReceiptId, LineNo)`: the document id already belongs to one tenant.
+  `HasIndex(x => new { x.TenantId, x.Sku }).IsUnique()`. The one exception is an
+  index on lines that starts with their document's id, `(ReceiptId, LineNo)` or `(OrderId, ItemId)`:
+  the document id already belongs to one tenant.
 - `HasMaxLength` on every string; `HasPrecision(18, 2)` on money.
 - Enums are stored as text: `.HasConversion<string>().HasMaxLength(n)`.
 - `.Property(x => x.Version).IsRowVersion()` maps `uint Version` to `xmin`.
@@ -355,6 +356,9 @@ the open question below.
 | Endpoint without a permission | every role can call it (the fallback policy asks only for a tenant); `EndpointPermissionTests` fails | `.RequireAuthorization(Permissions.X)`; the exception list in that test is for endpoints that truly need none |
 | A unique index without `TenantId` | tenant B cannot use a SKU tenant A used | start every unique index with `TenantId`; test "the same value in another tenant is allowed" |
 | A public type in a module | `Module_exposes_only_its_registration_class_and_migrations` fails | `internal` by default |
+| A new child added through its parent's collection, with an id the entity sets itself | EF Core takes it for an existing row and sends an `UPDATE`, which matches nothing: `DbUpdateConcurrencyException` | `.Property(x => x.Id).ValueGeneratedNever()` on the child, as on `SalesOrderLine` |
+| A line changes but its document's row does not | the ETag stays the same and a concurrent change is lost | change the header in the same method (`SalesOrder.LinesChanged` always sets `UpdatedAt`) |
+| Two requests add a line under the same ETag | the loser can fail on the line's unique index instead of the header's version, which would be a 500 | treat the unique violation as 412 too, after checking duplicates in the handler (`SalesOrderLineEndpoints.TrySaveAsync`) |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, "A call from one module to another" |
 | Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |

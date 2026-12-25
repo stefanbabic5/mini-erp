@@ -74,7 +74,7 @@ internal static class SalesOrderEndpoints
 
         var page = rows.Take(size).ToList();
         Guid? next = rows.Count > size ? page[^1].Id : null;
-        return TypedResults.Ok(new SalesOrderPage(page.Select(SalesOrderResponse.From).ToList(), next));
+        return TypedResults.Ok(new SalesOrderPage(page.Select(SalesOrderSummary.From).ToList(), next));
     }
 
     private static async Task<Results<Ok<SalesOrderResponse>, NotFound>> GetAsync(
@@ -83,7 +83,7 @@ internal static class SalesOrderEndpoints
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var order = await db.SalesOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        var order = await db.SalesOrders.AsNoTracking().Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
         if (order is null)
         {
             return TypedResults.NotFound();
@@ -169,7 +169,7 @@ internal static class SalesOrderEndpoints
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        var order = await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
         if (order is null)
         {
             return TypedResults.NotFound();

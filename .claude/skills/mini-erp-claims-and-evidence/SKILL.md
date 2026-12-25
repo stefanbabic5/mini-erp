@@ -80,7 +80,7 @@ unless another command is given.
 | Secure by default: an endpoint needs an authenticated user with a tenant unless it opts out | `FallbackPolicy` in `SecurityRegistration.cs`; `Request_without_token_answers_401_as_problem_details` | |
 | Endpoints require permissions; roles map to permissions in one place | `RolePermissions.cs`; `PermissionMatrixTests.Role_grants_exactly_the_permissions_in_the_matrix` (every role and permission pair); `EndpointPermissionTests` (every endpoint) | the listed exceptions in `EndpointPermissionTests` need no permission |
 | Tokens with a wrong audience, an untrusted signing key or an expired lifetime are refused | `Token_for_another_audience_answers_401`, `Token_signed_with_an_untrusted_key_answers_401`, `Expired_token_answers_401` | do not add "issuer": the framework validates it, but no test sends a wrong issuer. Tests use a test issuer and key, not Keycloak |
-| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses and draft sales orders; block and unblock are not version-checked |
+| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428`, `Adding_a_line_with_a_stale_etag_answers_412_and_without_one_428`, `Changing_or_removing_a_line_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses and draft sales orders, and every change of an order line; block and unblock are not version-checked |
 | 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); not invoice numbers |
 | Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests`, ADR-0011 | assembly references and public types; not SQL across schemas |
 | A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only; reservations (BR-02) are not built |
@@ -90,7 +90,7 @@ unless another command is given.
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
 | PIB check digit and registration number are validated (BR-15) | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | |
 | SKU and PIB are unique per tenant | `Duplicate_sku_in_the_same_tenant_answers_409`, `BR13_the_same_sku_in_another_tenant_is_allowed`, `Duplicate_pib_in_the_same_tenant_answers_409`, `BR13_the_same_pib_in_another_tenant_is_allowed_and_numbered_from_1` | |
-| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item has no effect until order lines exist |
+| Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item cannot be added to an order (`BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`) |
 | Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | list the codes from the code: mini-erp-add-feature §6 |
 | Readiness fails while PostgreSQL is unreachable, liveness stays up | `Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` | |
 | One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14 | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
@@ -107,7 +107,7 @@ are the goals in specification §1.
 
 | Do not say | Why not | What unlocks it |
 |---|---|---|
-| "Two orders racing for the last unit: exactly one wins" / "`Available` never goes negative under parallel releases" (BR-02, goal G2) | receipts, adjustments and draft order headers exist; order lines and reservation do not | phase 2: the parallel release test described in ADR-0008 and specification §8 |
+| "Two orders racing for the last unit: exactly one wins" / "`Available` never goes negative under parallel releases" (BR-02, goal G2) | receipts, adjustments and draft orders with lines exist; reservation does not | phase 2: the parallel release test described in ADR-0008 and specification §8 |
 | "Gapless invoice numbers" | ADR-0009 only; today's series allow gaps | phase 3: the parallel posting test |
 | "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
 | "Idempotent POSTs" (BR-14) | not built | phase 2 |
@@ -117,7 +117,7 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts, adjustments and the ledger, but no reservations; Invoicing is an empty module; Sales has customers and draft order headers (no lines, release or shipments yet) | the phase that builds them |
+| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts, adjustments and the ledger, but no reservations; Invoicing is an empty module; Sales has customers and draft orders with lines (no release or shipments yet) | the phase that builds them |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim

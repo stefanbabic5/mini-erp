@@ -1,3 +1,4 @@
+using MiniErp.Catalog.Contracts;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
 
@@ -18,6 +19,9 @@ internal enum SalesOrderStatus
 internal sealed class SalesOrder : ITenantOwned
 {
     public const int MaxNoLength = 20;
+    public const int MaxLines = 100;
+
+    private readonly List<SalesOrderLine> _lines = [];
 
     // For EF Core, which materialises rows through this constructor and private setters.
     private SalesOrder()
@@ -66,17 +70,86 @@ internal sealed class SalesOrder : ITenantOwned
 
     public DateOnly OrderDate { get; private set; }
 
+    /// <summary>
+    /// The order's amounts are stored, so the list can show them without reading lines. They are sums of
+    /// the rounded line amounts (BR-10) and change together with the lines, in one transaction.
+    /// </summary>
+    public decimal NetAmount { get; private set; }
+
+    public decimal VatAmount { get; private set; }
+
+    public decimal GrossAmount { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    /// <summary>PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002).</summary>
+    /// <summary>
+    /// PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002). It covers the lines too:
+    /// every change of a line also changes this row.
+    /// </summary>
     public uint Version { get; private set; }
+
+    /// <summary>Filled only when the query includes them.</summary>
+    public IReadOnlyList<SalesOrderLine> Lines => _lines;
 
     /// <summary>A draft's date can be changed, like Order Date on an open order in BC.</summary>
     public void ChangeOrderDate(DateOnly orderDate)
     {
         OrderDate = orderDate;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    // The methods below need every line loaded: the line number and the totals come from all of them.
+
+    /// <summary>
+    /// Adds a line after the last one; numbers of the other lines never change. False, with nothing
+    /// changed, when the amount of the line or of the order would be too large to store.
+    /// </summary>
+    public bool TryAddLine(CatalogItem item, decimal quantity, decimal unitPrice)
+    {
+        var amounts = SalesLineAmounts.Calculate(quantity, unitPrice, item.VatPercent);
+        if (amounts is null || GrossAmount + amounts.Gross > SalesLineAmounts.Max)
+        {
+            return false;
+        }
+
+        var lineNo = _lines.Count == 0 ? 1 : _lines.Max(line => line.LineNo) + 1;
+        _lines.Add(new SalesOrderLine(Id, lineNo, item, quantity, unitPrice, amounts));
+        LinesChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// Changes a line's quantity and price; its copy of the item stays (BR-08). False, with nothing
+    /// changed, when the amount of the line or of the order would be too large to store.
+    /// </summary>
+    public bool TryChangeLine(SalesOrderLine line, decimal quantity, decimal unitPrice)
+    {
+        var amounts = SalesLineAmounts.Calculate(quantity, unitPrice, line.VatPercent);
+        if (amounts is null || GrossAmount - line.GrossAmount + amounts.Gross > SalesLineAmounts.Max)
+        {
+            return false;
+        }
+
+        line.Change(quantity, unitPrice, amounts);
+        LinesChanged();
+        return true;
+    }
+
+    public void RemoveLine(SalesOrderLine line)
+    {
+        _lines.Remove(line);
+        LinesChanged();
+    }
+
+    private void LinesChanged()
+    {
+        NetAmount = _lines.Sum(line => line.NetAmount);
+        VatAmount = _lines.Sum(line => line.VatAmount);
+        GrossAmount = _lines.Sum(line => line.GrossAmount);
+
+        // Always a new value, so the order's row (and with it the ETag) changes even when the totals do not.
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }
