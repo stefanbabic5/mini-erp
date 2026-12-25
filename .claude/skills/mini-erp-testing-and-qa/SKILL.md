@@ -138,9 +138,9 @@ that test project.
 ### A document with a lifecycle (phase 2: sales orders)
 
 The table above is shaped by master data. These rows come from specification §5 and §6
-and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the header's part:
-the customer copy, a blocked customer, and another tenant's ids. The rest waits for lines and
-release:
+and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the header's part
+(the customer copy, a blocked customer, another tenant's ids) and `Sales/SalesOrderLineTests.cs`
+the lines of a draft. The rest waits for release:
 
 | Proves | Rule |
 |---|---|
@@ -298,25 +298,26 @@ test does not exist yet. Both halves have a working example in
 
 ## 6. Which rules have a proof today
 
-From the test names on 2026-12-24 (`dotnet test --no-build --list-tests`):
+From the test names on 2026-12-25 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
-| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order` | new orders for a blocked customer; "a blocked item cannot be added to an order" needs order lines |
+| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed` | releases for a blocked customer are not built |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
 | BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order` | shipments are not built |
-| BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes` | the customer on an order; item name, price and VAT rate need order lines |
+| BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes` | sales orders; invoices are not built |
 | BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
-| BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name | rounding and per-line VAT need documents (phase 2-3) |
+| BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_order_amounts_are_the_sums_of_lines_rounded_one_by_one`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders; invoices are not built |
+| BR-18 | `BR18_an_item_already_on_the_order_answers_409_and_changes_nothing`, `BR18_the_database_refuses_a_second_line_for_the_same_item` | complete |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
 | BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments only; `Available` equals `OnHand` until reservations exist |
 | BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments` | receipts and adjustments; shipments, invoices and credit memos are not built |
 | BR-02, BR-04, BR-05, BR-07, BR-14, BR-16 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
-ADR-0008; the order header's part of BR-08 and BR-11 exists, see above):
+ADR-0008; the draft order's part of BR-08 and BR-11 exists, see above):
 
 | Rule | Proof it needs |
 |---|---|

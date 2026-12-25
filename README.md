@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses with blocking, stock receipts, stock adjustments, the database-enforced append-only ledger and draft sales order headers are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses with blocking, stock receipts, stock adjustments, the database-enforced append-only ledger and draft sales orders with lines are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -63,7 +63,7 @@ dotnet test
 | **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09) |
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
-| **Sales orders** (draft header; lines are next) | `/api/sales/orders`: list, get, create, change the date | number from the SO series; the order date is today's date in Belgrade unless one is sent, and a draft's date changes with `If-Match`; a copy of the customer's name, PIB and address (BR-08); a blocked customer or warehouse answers 409 (BR-11, BR-17); the list pages by cursor, newest first |
+| **Sales orders** (drafts; release is next) | `/api/sales/orders`: list, get, create, change the date; `/api/sales/orders/{id}/lines`: add, change, remove | number from the SO series; the order date is today's date in Belgrade unless one is sent, and a draft's date changes with `If-Match`; a copy of the customer's name, PIB and address (BR-08); a blocked customer or warehouse answers 409 (BR-11, BR-17); the list pages by cursor, newest first. A line copies the item's name, price and VAT rate (BR-08), the price can be agreed per order, amounts are rounded per line and the order stores their sums (BR-10); one ETag covers the order with its lines; a blocked item (BR-11) or one already on the order (BR-18) answers 409 |
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
@@ -89,6 +89,7 @@ flowchart LR
     inventory --> platform
     inventory -.->|"ICatalogItems"| catalog
     sales -.->|"IInventoryWarehouses"| inventory
+    sales -.->|"ICatalogItems"| catalog
   end
 
   keycloak["Keycloak<br/>(OIDC)"] -.->|"signing keys"| api
@@ -129,7 +130,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (draft header done) with stock reservation under concurrency, shipments, idempotency keys | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines done) with stock reservation under concurrency, shipments, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

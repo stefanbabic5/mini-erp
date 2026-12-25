@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-23):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), draft sales order headers with a cursor-paged list, the inventory ledger and the database roles that make the ledger and posted documents append-only done. ADRs 0001–0012 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-25):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), draft sales orders with lines and stored amounts, a cursor-paged order list, the inventory ledger and the database roles that make the ledger and posted documents append-only done. ADRs 0001–0012 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -72,7 +72,7 @@ Guidance for Claude Code sessions in this repository.
 - Each endpoint requires a permission (`.RequireAuthorization(Permissions.X)`) and returns typed results (`Results<Ok<T>, NotFound, ValidationProblem, ...>`), so OpenAPI lists every response.
 - Validation returns `TypedResults.ValidationProblem(errors)` keyed by field name; business conflicts return a Problem with a stable `code` extension (e.g. `catalog.duplicate_sku`).
 - Another tenant's id is simply not found by the filtered query, so it answers 404 (BR-13); in a request body it answers 400 on its field, the same as an unknown id.
-- Updates use optimistic concurrency: responses carry `ETag` (the row's `xmin`); `PUT` requires `If-Match` (428 without it, 412 on a stale version) via `Platform/Http/ConcurrencyHeaders`.
+- Updates use optimistic concurrency: responses carry `ETag` (the row's `xmin`); `PUT` requires `If-Match` (428 without it, 412 on a stale version) via `Platform/Http/ConcurrencyHeaders`. A document with lines has one ETag, the header's: every change of a line needs it and changes the header row too (`Sales/Orders/SalesOrderLineEndpoints.cs`).
 - Business operations are actions (`POST /items/{id}/block`), not field edits; master data is blocked, not deleted: there is no delete endpoint, and BR-12 forbids deleting an item or warehouse that has ledger entries.
 - Enums travel as names (`"Standard"`), money as `decimal` with 2 decimals (BR-10).
 - Tests: one class per feature under `tests/MiniErp.IntegrationTests/<Module>/`, fresh tenant ids per test, a cross-tenant test that tries every endpoint, and the business rule id in the test name.

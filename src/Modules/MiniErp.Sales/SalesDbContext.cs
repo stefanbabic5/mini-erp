@@ -47,7 +47,33 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             order.Property(o => o.CustomerTaxId).HasMaxLength(9).IsFixedLength();
             order.Property(o => o.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
             order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+            order.Property(o => o.NetAmount).HasPrecision(18, 2);
+            order.Property(o => o.VatAmount).HasPrecision(18, 2);
+            order.Property(o => o.GrossAmount).HasPrecision(18, 2);
             order.Property(o => o.Version).IsRowVersion();
+            // A line removed from the order is deleted. The order itself never is (no DELETE grant).
+            order.HasMany(o => o.Lines).WithOne().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Cascade);
+            order.Navigation(o => o.Lines).HasField("_lines");
+        });
+
+        modelBuilder.Entity<SalesOrderLine>(line =>
+        {
+            line.ToTable("sales_order_lines");
+            line.HasKey(l => l.Id);
+            // The entity sets its own id. Without this EF Core takes a new line that already has an id
+            // for an existing row and sends an UPDATE instead of an INSERT.
+            line.Property(l => l.Id).ValueGeneratedNever();
+            line.HasIndex(l => new { l.OrderId, l.LineNo }).IsUnique();
+            line.HasIndex(l => new { l.OrderId, l.ItemId }).IsUnique();
+            line.Property(l => l.Sku).HasMaxLength(SalesOrderLine.MaxSkuLength);
+            line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            line.Property(l => l.VatRate).HasMaxLength(SalesOrderLine.MaxVatRateLength);
+            line.Property(l => l.VatPercent).HasPrecision(5, 2);
+            line.Property(l => l.NetAmount).HasPrecision(18, 2);
+            line.Property(l => l.VatAmount).HasPrecision(18, 2);
+            line.Property(l => l.GrossAmount).HasPrecision(18, 2);
         });
     }
 }

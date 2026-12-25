@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-24
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-25
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -113,8 +113,8 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 
 ### 4.3 Sales
 - **Customer**: `Id`, `TenantId`, `No`, `Name`, `TaxId` (PIB, 9 digits, checksum validated), `RegistrationNo` (matični broj, 8 digits), `Address`, `Email`, `IsBlocked`.
-- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate` (today's date in Belgrade when none is sent, as Order Date comes from the work date in Business Central; a draft's date can be changed with `PUT /api/sales/orders/{id}` and `If-Match`), `CreatedAt`, `UpdatedAt`, `RowVersion`. Built so far: creating a draft (`POST /api/sales/orders`), reading one, and the list (newest first, cursor `?after=<id of the last order seen>&limit=`); a blocked customer (BR-11) or warehouse (BR-17) gets no new order (`409`, codes `sales.customer_blocked` and `inventory.warehouse_blocked`).
-- **SalesOrderLine**: `Id`, `LineNo`, `ItemId`, item snapshot (SKU, name), `Quantity`, `UnitPrice`, `VatRate` (snapshots taken when the line is added), `QuantityShipped`, `QuantityInvoiced`, `QuantityClosed`. Outstanding quantity = `Quantity − QuantityShipped − QuantityClosed`.
+- **SalesOrder**: `Id`, `TenantId`, `No`, `CustomerId`, customer snapshot (name, tax id, address), `WarehouseId`, `Status` (`Draft`, `Released`, `PartiallyShipped`, `Shipped`, `Invoiced`, `Cancelled`), `OrderDate` (today's date in Belgrade when none is sent, as Order Date comes from the work date in Business Central; a draft's date can be changed with `PUT /api/sales/orders/{id}` and `If-Match`), `NetAmount`, `VatAmount`, `GrossAmount` (stored, so the list can show them; the sums of the rounded line amounts, BR-10, changed in the same transaction as the lines), `CreatedAt`, `UpdatedAt`, `RowVersion` (covers the lines too: every change of a line also changes the order's row, so the order has one `ETag`). Built so far: creating a draft (`POST /api/sales/orders`), reading one with its lines, its lines, and the list without lines (newest first, cursor `?after=<id of the last order seen>&limit=`); a blocked customer (BR-11) or warehouse (BR-17) gets no new order (`409`, codes `sales.customer_blocked` and `inventory.warehouse_blocked`).
+- **SalesOrderLine**: `Id`, `LineNo` (one more than the highest on the order; other lines are never renumbered), `ItemId`, item snapshot (SKU, name), `Quantity` (3 decimals), `UnitPrice` (the item's price unless another one is agreed and sent), `VatRate` and `VatPercent` (the category's name and its rate; snapshots taken when the line is added), `NetAmount`, `VatAmount`, `GrossAmount`, `QuantityShipped`, `QuantityInvoiced`, `QuantityClosed` (these three come with shipments and invoices). Outstanding quantity = `Quantity − QuantityShipped − QuantityClosed`. Lines of a draft are changed one at a time with the order's `If-Match`: `POST /api/sales/orders/{id}/lines`, `PUT` and `DELETE` on `/lines/{lineId}`; each answers with the whole order. `PUT` changes the quantity and the price; another item is another line. At most 100 lines (`409`, code `sales.too_many_lines`).
 - **PostedShipment** + lines: immutable record of what was shipped, with `No`, `SalesOrderId`, `PostedAt` and the quantity per line.
 
 ### 4.4 Invoicing
@@ -171,13 +171,14 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-08** | Price, VAT rate, item name and customer data are copied onto the document when it is created. Later catalog changes do not alter existing documents. |
 | **BR-09** | Invoice and credit memo numbers are gapless and sequential per tenant per year (e.g. `INV-2026-00001`). Order, shipment and customer numbers are unique but may have gaps. |
 | **BR-10** | Money is `decimal` with 2 decimals, rounding `MidpointRounding.AwayFromZero`. VAT is calculated and rounded per line. Document totals are sums of rounded line amounts. |
-| **BR-11** | A blocked item cannot be added to an order. A blocked customer cannot get new orders or releases. Stock can still be received for a blocked item, because the ledger must match what is physically in the warehouse. |
+| **BR-11** | A blocked item cannot be added to an order (`409`, code `catalog.item_blocked`); a line added before can still be changed or removed. A blocked customer cannot get new orders or releases. Stock can still be received for a blocked item, because the ledger must match what is physically in the warehouse. |
 | **BR-12** | An item or warehouse with ledger entries cannot be deleted, only blocked. |
 | **BR-13** | Tenant isolation: no request can read or change another tenant's data. Another tenant's id answers `404`, never `403`, so ids from other tenants cannot be probed. An id in a request body answers `400` on its field, the same as an unknown id. |
 | **BR-14** | Every state-changing `POST` accepts an `Idempotency-Key` header. Repeating the request with the same key and body returns the original response without repeating the effect. The same key with a different body is `422`. |
 | **BR-15** | Customer `TaxId` (PIB) must pass the official checksum. `RegistrationNo` must be 8 digits. |
 | **BR-16** | After a partial shipment the outstanding quantity stays reserved (back order) until it is shipped or explicitly closed. Closing releases the reservation and can't be undone; a new order is needed for the rest. Each order has exactly one warehouse, set on the header. |
 | **BR-17** | A blocked warehouse takes no new business: stock receipts and new sales orders for it are refused (`409`, code `inventory.warehouse_blocked`). Stock adjustments and shipments of orders released before still post, so the ledger keeps matching the warehouse and a closing warehouse can be emptied. A warehouse with stock may be blocked. |
+| **BR-18** | An item is on a sales order at most once: adding it again is refused (`409`, code `sales.item_already_on_order`), and the quantity of its line is changed instead. The database refuses a second line too (a unique index). |
 
 ---
 

@@ -8,6 +8,42 @@ internal sealed record CreateSalesOrderRequest(Guid? CustomerId, Guid? Warehouse
 
 internal sealed record UpdateSalesOrderRequest(DateOnly? OrderDate);
 
+/// <summary>Without a unit price the line gets the item's price.</summary>
+internal sealed record AddSalesOrderLineRequest(Guid? ItemId, decimal? Quantity, decimal? UnitPrice);
+
+/// <summary>Both are required: a changed quantity never changes the price by itself.</summary>
+internal sealed record UpdateSalesOrderLineRequest(decimal? Quantity, decimal? UnitPrice);
+
+internal sealed record SalesOrderLineResponse(
+    Guid Id,
+    int LineNo,
+    Guid ItemId,
+    string Sku,
+    string ItemName,
+    decimal Quantity,
+    decimal UnitPrice,
+    string VatRate,
+    decimal VatPercent,
+    decimal NetAmount,
+    decimal VatAmount,
+    decimal GrossAmount)
+{
+    public static SalesOrderLineResponse From(SalesOrderLine line) => new(
+        line.Id,
+        line.LineNo,
+        line.ItemId,
+        line.Sku,
+        line.ItemName,
+        line.Quantity,
+        line.UnitPrice,
+        line.VatRate,
+        line.VatPercent,
+        line.NetAmount,
+        line.VatAmount,
+        line.GrossAmount);
+}
+
+/// <summary>The whole order with its lines, in line number order.</summary>
 internal sealed record SalesOrderResponse(
     Guid Id,
     string No,
@@ -18,9 +54,14 @@ internal sealed record SalesOrderResponse(
     Guid WarehouseId,
     SalesOrderStatus Status,
     DateOnly OrderDate,
+    decimal NetAmount,
+    decimal VatAmount,
+    decimal GrossAmount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<SalesOrderLineResponse> Lines)
 {
+    /// <summary>The order must be read together with its lines.</summary>
     public static SalesOrderResponse From(SalesOrder order) => new(
         order.Id,
         order.No,
@@ -31,6 +72,44 @@ internal sealed record SalesOrderResponse(
         order.WarehouseId,
         order.Status,
         order.OrderDate,
+        order.NetAmount,
+        order.VatAmount,
+        order.GrossAmount,
+        order.CreatedAt,
+        order.UpdatedAt,
+        order.Lines.OrderBy(line => line.LineNo).Select(SalesOrderLineResponse.From).ToList());
+}
+
+/// <summary>An order as the list shows it: the header with its amounts, without lines.</summary>
+internal sealed record SalesOrderSummary(
+    Guid Id,
+    string No,
+    Guid CustomerId,
+    string CustomerName,
+    string CustomerTaxId,
+    string CustomerAddress,
+    Guid WarehouseId,
+    SalesOrderStatus Status,
+    DateOnly OrderDate,
+    decimal NetAmount,
+    decimal VatAmount,
+    decimal GrossAmount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
+{
+    public static SalesOrderSummary From(SalesOrder order) => new(
+        order.Id,
+        order.No,
+        order.CustomerId,
+        order.CustomerName,
+        order.CustomerTaxId,
+        order.CustomerAddress,
+        order.WarehouseId,
+        order.Status,
+        order.OrderDate,
+        order.NetAmount,
+        order.VatAmount,
+        order.GrossAmount,
         order.CreatedAt,
         order.UpdatedAt);
 }
@@ -39,4 +118,4 @@ internal sealed record SalesOrderResponse(
 /// One page of orders, newest first. <see cref="Next"/> is the cursor for the next page (the id of the
 /// last order on this one), or null on the last page.
 /// </summary>
-internal sealed record SalesOrderPage(IReadOnlyList<SalesOrderResponse> Orders, Guid? Next);
+internal sealed record SalesOrderPage(IReadOnlyList<SalesOrderSummary> Orders, Guid? Next);
