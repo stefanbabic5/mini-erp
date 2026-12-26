@@ -24,3 +24,6 @@ A release is refused when the order's customer or an item on it is blocked (BR-1
 - A block or an edit of an item, customer or warehouse can wait for the releases that use it. Units of work must stay short, as ADR-0013 already asks. A steady stream of releases of one item could keep a block waiting; this is not measured.
 - The read contracts have two methods, and the caller must pick the right one.
 - `FOR SHARE` needs the `UPDATE` privilege on the table, which the application role has on all three ([ADR-0012](0012-database-roles-and-privileges.md)).
+
+## Notes
+- **2026-12-26:** posting a shipment uses the same lock, for the customer only: a blocked customer stops a shipment (BR-11), a blocked item or warehouse does not (BR-17). The decision above is unchanged.

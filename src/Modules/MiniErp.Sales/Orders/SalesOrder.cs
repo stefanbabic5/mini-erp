@@ -1,6 +1,7 @@
 using MiniErp.Catalog.Contracts;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
+using MiniErp.Sales.Shipments;
 
 namespace MiniErp.Sales.Orders;
 
@@ -12,6 +13,12 @@ internal enum SalesOrderStatus
 
     /// <summary>The whole quantity of every line is reserved; lines cannot be changed (BR-07).</summary>
     Released,
+
+    /// <summary>Some of the quantity has been shipped; the rest stays reserved (BR-16).</summary>
+    PartiallyShipped,
+
+    /// <summary>Everything on the order has been shipped.</summary>
+    Shipped,
 
     /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
     Cancelled,
@@ -168,6 +175,25 @@ internal sealed class SalesOrder : ITenantOwned
     {
         Status = SalesOrderStatus.Cancelled;
         UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Ships the given quantities, by line id, and returns the document that records it. The caller has checked
+    /// that no line ships more than its outstanding quantity, and takes the stock out in the same transaction
+    /// (ADR-0013).
+    /// </summary>
+    public PostedShipment Ship(IReadOnlyDictionary<Guid, decimal> quantities, string no, DateTimeOffset postedAt, string postedBy)
+    {
+        var shipment = new PostedShipment(no, this, postedAt, postedBy);
+        foreach (var line in _lines.Where(line => quantities.ContainsKey(line.Id)).OrderBy(line => line.LineNo))
+        {
+            line.Ship(quantities[line.Id]);
+            shipment.AddLine(line, quantities[line.Id]);
+        }
+
+        Status = _lines.All(line => line.QuantityOutstanding == 0) ? SalesOrderStatus.Shipped : SalesOrderStatus.PartiallyShipped;
+        UpdatedAt = DateTimeOffset.UtcNow;
+        return shipment;
     }
 
     private void LinesChanged()

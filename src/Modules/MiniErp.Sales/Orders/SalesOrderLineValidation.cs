@@ -43,23 +43,32 @@ internal static class SalesOrderLineValidation
         return errors;
     }
 
-    private static void ValidateQuantity(decimal? quantity, Dictionary<string, string[]> errors)
+    /// <summary>The error for a quantity, ordered or shipped, or null when it is valid.</summary>
+    public static string? QuantityError(decimal? quantity)
     {
         if (quantity is null)
         {
-            errors["quantity"] = ["Quantity is required."];
+            return "Quantity is required.";
         }
-        else if (quantity <= 0)
+
+        if (quantity <= 0)
         {
-            errors["quantity"] = ["Quantity must be greater than zero."];
+            return "Quantity must be greater than zero.";
         }
-        else if (quantity > MaxQuantity)
+
+        if (quantity > MaxQuantity)
         {
-            errors["quantity"] = [$"Quantity must be at most {MaxQuantity.ToString(CultureInfo.InvariantCulture)}."];
+            return $"Quantity must be at most {MaxQuantity.ToString(CultureInfo.InvariantCulture)}.";
         }
-        else if (decimal.Round(quantity.Value, 3) != quantity.Value)
+
+        return decimal.Round(quantity.Value, 3) == quantity.Value ? null : "Quantity has at most 3 decimals.";
+    }
+
+    private static void ValidateQuantity(decimal? quantity, Dictionary<string, string[]> errors)
+    {
+        if (QuantityError(quantity) is { } error)
         {
-            errors["quantity"] = ["Quantity has at most 3 decimals."];
+            errors["quantity"] = [error];
         }
     }
 

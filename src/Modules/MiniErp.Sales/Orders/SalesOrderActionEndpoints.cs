@@ -8,6 +8,7 @@ using MiniErp.Inventory.Contracts;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
 using MiniErp.Platform.Security;
+using MiniErp.Sales.Customers;
 
 namespace MiniErp.Sales.Orders;
 
@@ -228,11 +229,7 @@ internal static class SalesOrderActionEndpoints
         ICatalogItems catalogItems,
         CancellationToken cancellationToken)
     {
-        // Raw SQL, because EF Core cannot express a row lock; it names the tenant itself (ADR-0003).
-        var customer = await db.Customers
-            .FromSql($"SELECT *, xmin FROM sales.customers WHERE tenant_id = {tenant.TenantId} AND id = {order.CustomerId} FOR SHARE")
-            .AsNoTracking()
-            .SingleAsync(cancellationToken);
+        var customer = await CustomerLock.ReadAndLockAsync(db, tenant, order.CustomerId, cancellationToken);
         if (customer.IsBlocked)
         {
             return SalesOrderProblems.Conflict("sales.customer_blocked", "The customer is blocked.", "Orders of a blocked customer cannot be released (BR-11).");

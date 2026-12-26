@@ -19,9 +19,12 @@ internal sealed class SalesOrderTestData(ApiFactory api)
 
     private readonly StockTestData _stock = new(api);
 
-    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity);
+    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity, decimal QuantityShipped);
 
     internal sealed record Order(Guid Id, string Status, Line[] Lines);
+
+    /// <summary>An order as a client has read it, with the ETag it needs to change it.</summary>
+    internal sealed record ReadOrder(Guid Id, string ETag, string Status, Line[] Lines);
 
     private sealed record IdOnly(Guid Id);
 
@@ -67,8 +70,36 @@ internal sealed class SalesOrderTestData(ApiFactory api)
         return (orderId, response.Headers.ETag!.Tag);
     }
 
+    /// <summary>A released order: the quantity of every line is reserved.</summary>
+    public async Task<ReadOrder> CreateReleasedOrderAsync(Company company, params (Guid ItemId, decimal Quantity)[] lines)
+    {
+        var (orderId, etag) = await CreateOrderAsync(company, lines);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await ReleaseAsync(admin, orderId, etag)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        return await ReadOrderAsync(company, orderId);
+    }
+
+    public async Task<ReadOrder> ReadOrderAsync(Company company, Guid orderId)
+    {
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var response = await admin.GetAsync($"{OrdersUrl}/{orderId}", Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var order = (await response.Content.ReadFromJsonAsync<Order>(Ct))!;
+        return new ReadOrder(orderId, response.Headers.ETag!.Tag, order.Status, order.Lines);
+    }
+
     public static Task<HttpResponseMessage> ReleaseAsync(HttpClient client, Guid orderId, string? etag) =>
         SendAsync(client, HttpMethod.Post, $"{OrdersUrl}/{orderId}/release", etag, null);
+
+    /// <summary>Posts a shipment of the given order lines under the ETag the client has read.</summary>
+    public static Task<HttpResponseMessage> ShipAsync(HttpClient client, ReadOrder order, params (Guid LineId, decimal Quantity)[] lines) =>
+        ShipAsync(client, order.Id, order.ETag, ShipmentBody(lines));
+
+    public static Task<HttpResponseMessage> ShipAsync(HttpClient client, Guid orderId, string? etag, object body) =>
+        SendAsync(client, HttpMethod.Post, $"{OrdersUrl}/{orderId}/shipments", etag, body);
+
+    public static object ShipmentBody(params (Guid LineId, decimal Quantity)[] lines) =>
+        new { lines = lines.Select(line => new { salesOrderLineId = line.LineId, quantity = line.Quantity }).ToArray() };
 
     public static Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string url, string? etag, object? body)
     {
@@ -133,6 +164,24 @@ internal sealed class SalesOrderTestData(ApiFactory api)
         return rows;
     }
 
+    /// <summary>The ledger entries of shipments; the sign shows that the stock left.</summary>
+    public async Task<List<(Guid ItemId, Guid WarehouseId, decimal Quantity, string DocumentNo)>> ShipmentEntriesAsync(Guid tenant)
+    {
+        await using var command = DataSource.CreateCommand("""
+            SELECT item_id, warehouse_id, quantity, document_no FROM inventory.inventory_ledger_entries
+            WHERE tenant_id = @tenant AND entry_type = 'Shipment' AND document_type = 'Shipment'
+            """);
+        command.Parameters.AddWithValue("tenant", tenant);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        var rows = new List<(Guid, Guid, decimal, string)>();
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetDecimal(2), reader.GetString(3)));
+        }
+
+        return rows;
+    }
+
     /// <summary>For every item and warehouse, the balance's Reserved is the sum of its reservations.</summary>
     public async Task ReservationsShouldReconcileAsync(Guid tenant)
     {
@@ -156,5 +205,60 @@ internal sealed class SalesOrderTestData(ApiFactory api)
             "SELECT count(*) FROM sales.sales_orders WHERE tenant_id = @tenant AND status = 'Released'");
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>Another user's transaction, left open after its first statement. Disposing it rolls it back.</summary>
+    public async Task<OpenTransaction> OpenTransactionAsync(string sql, Guid id, Guid tenant)
+    {
+        var connection = await DataSource.OpenConnectionAsync(Ct);
+        var open = new OpenTransaction(connection, await connection.BeginTransactionAsync(Ct));
+        await ExecuteAsync(open, sql, id, tenant);
+        return open;
+    }
+
+    public static async Task ExecuteAsync(OpenTransaction open, string sql, Guid id, Guid tenant)
+    {
+        await using var command = new NpgsqlCommand(sql, open.Connection);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("tenant", tenant);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    internal sealed class OpenTransaction(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
+    {
+        public NpgsqlConnection Connection => connection;
+
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public Task RollbackAsync(CancellationToken cancellationToken) => transaction.RollbackAsync(cancellationToken);
+
+        public async ValueTask DisposeAsync()
+        {
+            await transaction.DisposeAsync();
+            await connection.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Waits until PostgreSQL reports a connection waiting for a lock that <paramref name="pid"/> holds, and
+    /// returns that connection's process id; or null when <paramref name="request"/> finished without waiting.
+    /// </summary>
+    public async Task<int?> WaitUntilBlockedByAsync(int pid, Task request)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!request.IsCompleted)
+        {
+            await using var command = DataSource.CreateCommand("SELECT pid FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid)) LIMIT 1");
+            command.Parameters.AddWithValue("pid", pid);
+            if (await command.ExecuteScalarAsync(timeout.Token) is int waiting)
+            {
+                return waiting;
+            }
+
+            await Task.Delay(20, timeout.Token);
+        }
+
+        return null;
     }
 }

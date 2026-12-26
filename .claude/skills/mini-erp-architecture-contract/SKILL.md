@@ -23,7 +23,7 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-26: Catalog has items; Sales has customers and orders with lines, release, reopen and cancel;
+State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen and cancel, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
 Invoicing is an empty module shell. The outbox, idempotency keys and gapless invoice
 numbers are **decided but not built** (§6).
@@ -86,10 +86,11 @@ check (mini-erp-change-control §6).
 | I14 | Errors leave the API as RFC 9457 Problem Details. | `AddProblemDetails`, `UseExceptionHandler`, `UseStatusCodePages` in `Program.cs` | `HostingTests.Unknown_route_answers_404_as_problem_details` |
 | I15 | A contracts project holds only public interfaces and records, and references no module, no other contracts project and no EF Core; a module may reference another module only through it (ADR-0011). | Separate `MiniErp.<Name>.Contracts` projects | `ModuleBoundaryTests.Contracts_project_depends_on_no_module_no_other_contracts_and_no_ef_core`, `Contracts_project_holds_only_public_interfaces_and_records` |
 | I16 | The API connects as `mini_erp_app`, which cannot change the schema and may only read and insert the ledger and posted documents; every table's privileges are exactly the listed ones (ADR-0012, BR-01, BR-06). | The init script, the `GrantApplicationRole` migrations, the API's connection string | `DatabasePrivilegeTests` (every non-system schema and table, including `BR01_the_database_refuses_to_update_or_delete_ledger_entries` and `The_application_role_has_exactly_the_expected_table_privileges`) |
-| I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); the check constraint `ck_inventory_balances_on_hand_not_negative` as the database's own guard | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance` |
-| I18 | `Available` never goes below zero (BR-02), and `Reserved` equals the sum of the reservations. | `StockBalances.ReserveAsync` decides on balances read inside the transaction; `xmin` and the retry in `CrossModuleTransaction`; the check constraint `ck_inventory_balances_reserved_within_on_hand` | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` |
+| I17 | `OnHand` never goes below zero (BR-03): a document that would take more than is available is refused whole. | `StockBalances.ApplyAsync` returns the shortages from the balances read inside `StockWriteRetry` (so a race is decided on fresh rows); a shipment takes only reserved stock: `StockShipments.PostAsync` throws for a line above its reservation before `StockBalances.ShipReservedAsync` lowers `OnHand` and `Reserved` together; the check constraint `ck_inventory_balances_on_hand_not_negative` as the database's own guard | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_the_database_refuses_a_negative_balance`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` |
+| I18 | `Available` never goes below zero (BR-02), and `Reserved` equals the sum of the reservations. | `StockBalances.ReserveAsync` decides on balances read inside the transaction; `ShipReservedAsync` lowers `OnHand` and `Reserved` by the same quantity as the reservation; `xmin` and the retry in `CrossModuleTransaction`; the check constraint `ck_inventory_balances_reserved_within_on_hand` | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` |
 | I19 | An operation across modules is committed whole or not at all (ADR-0013). | `CrossModuleTransaction`: one connection and one transaction for every DbContext that joined | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` |
 | I20 | No release is committed after a block of its customer, item or warehouse was committed (ADR-0014). | `SELECT ... FOR SHARE` on the three inside the release's transaction | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `A_release_does_not_wait_for_another_release_of_the_same_customer_item_and_warehouse` |
+| I21 | No shipment is committed after a block of its customer was committed (ADR-0014). | The same lock on the customer (`CustomerLock`) inside the shipment's transaction | `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -206,8 +207,12 @@ Decided:
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
    next page exists.
 3. The cross-module transaction: ADR-0013 (2026-12-25).
-4. Release, reopen and cancel need `If-Match`, unlike block and unblock: the user
-   releases the content they have seen.
+4. Release, reopen, cancel and posting a shipment need `If-Match`, unlike block and unblock: the user
+   releases or ships the content they have seen.
+5. A blocked customer stops the shipment of an order released before the block; a blocked item or
+   warehouse does not (BR-11, BR-17). A shipment lists its lines and quantities; there is no "ship everything".
+6. A posted shipment lives in Sales and keeps its own copy of the customer and the items; Inventory
+   takes item and warehouse from the reservation (`IStockShipments`).
 
 Answered on 2026-12-23: cross-module calls (ADR-0011); another tenant's or an unknown id
 in a request body answers 400 naming the field, like an unknown one (stock
@@ -216,8 +221,8 @@ token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL
 filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
 Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
-(ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel` (built),
-`/close-remainder`, `/shipments` under `/api/sales/orders/{id}` (specification §7); the
+(ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`, `/shipments` (built),
+`/close-remainder` under `/api/sales/orders/{id}` (specification §7); the
 series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts, `ADJ` for adjustments).
 
 ## 7. Known weak points (2026-11-15)
@@ -231,10 +236,10 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
    204 with no ETag and need no `If-Match`. Only `PUT`,
    adding or removing an order line, and releasing,
-   reopening or cancelling an order are protected against lost updates.
+   reopening, cancelling or shipping an order are protected against lost updates.
    A block also does not stop an order or a stock receipt that is being created, or a line being
    added, at the same moment: the blocked flag is read before the save, without a lock. The result
-   is the same as if it had been created just before the block. A release does lock (ADR-0014).
+   is the same as if it had been created just before the block. A release does lock (ADR-0014), and a shipment locks the customer.
 3. **`CreateAsync` for items treats any unique violation as a duplicate SKU.** Correct
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn
@@ -274,7 +279,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "/shipments\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
+git grep -n "/close-remainder\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```

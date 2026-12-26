@@ -52,4 +52,11 @@ internal sealed class InventoryBalance : ITenantOwned
 
     /// <summary>Makes a positive quantity that was set aside available again.</summary>
     public void Unreserve(decimal quantity) => Reserved -= quantity;
+
+    /// <summary>Takes a positive quantity that was set aside out of the warehouse; what is available stays the same.</summary>
+    public void ShipReserved(decimal quantity)
+    {
+        OnHand -= quantity;
+        Reserved -= quantity;
+    }
 }

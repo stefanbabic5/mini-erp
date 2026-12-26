@@ -283,9 +283,9 @@ public class SalesOrderReleaseTests(ApiFactory api)
         var (table, id, _) = MasterData(blocked, company, bolt);
 
         // The block has changed the row but has not committed yet.
-        await using var block = await OpenTransactionAsync($"UPDATE {table} SET is_blocked = true WHERE id = @id AND tenant_id = @tenant", id, company.Tenant);
+        await using var block = await _orders.OpenTransactionAsync($"UPDATE {table} SET is_blocked = true WHERE id = @id AND tenant_id = @tenant", id, company.Tenant);
         var release = ReleaseAsync(admin, orderId, etag);
-        await WaitUntilBlockedByAsync(block.Connection.ProcessID, release);
+        await _orders.WaitUntilBlockedByAsync(block.Connection.ProcessID, release);
         await block.CommitAsync(Ct);
 
         await ShouldBeConflictAsync(await release, code);
@@ -306,14 +306,14 @@ public class SalesOrderReleaseTests(ApiFactory api)
         var (_, _, url) = MasterData(blocked, company, bolt);
 
         // Holding the balance stops the release at its last step, after it has checked what is blocked.
-        await using var balance = await OpenTransactionAsync(
+        await using var balance = await _orders.OpenTransactionAsync(
             "SELECT 1 FROM inventory.inventory_balances WHERE item_id = @id AND tenant_id = @tenant FOR UPDATE", bolt, company.Tenant);
         var release = ReleaseAsync(admin, orderId, etag);
-        var releasePid = await WaitUntilBlockedByAsync(balance.Connection.ProcessID, release);
+        var releasePid = await _orders.WaitUntilBlockedByAsync(balance.Connection.ProcessID, release);
         releasePid.ShouldNotBeNull("the release should be waiting for the balance");
 
         var block = admin.PostAsync($"{url}/block", null, Ct);
-        (await WaitUntilBlockedByAsync(releasePid.Value, block)).ShouldNotBeNull("the block should be waiting for the release");
+        (await _orders.WaitUntilBlockedByAsync(releasePid.Value, block)).ShouldNotBeNull("the block should be waiting for the release");
         await balance.RollbackAsync(Ct);
 
         (await release).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -330,12 +330,12 @@ public class SalesOrderReleaseTests(ApiFactory api)
         using var sales = api.CreateClientFor(company.Tenant, "Sales");
 
         // The locks another release in progress would hold.
-        await using var other = await OpenTransactionAsync("SELECT 1 FROM catalog.items WHERE id = @id AND tenant_id = @tenant FOR SHARE", bolt, company.Tenant);
+        await using var other = await _orders.OpenTransactionAsync("SELECT 1 FROM catalog.items WHERE id = @id AND tenant_id = @tenant FOR SHARE", bolt, company.Tenant);
         await ExecuteAsync(other, "SELECT 1 FROM sales.customers WHERE id = @id AND tenant_id = @tenant FOR SHARE", company.CustomerId, company.Tenant);
         await ExecuteAsync(other, "SELECT 1 FROM inventory.warehouses WHERE id = @id AND tenant_id = @tenant FOR SHARE", company.WarehouseId, company.Tenant);
 
         var release = ReleaseAsync(sales, orderId, etag);
-        (await WaitUntilBlockedByAsync(other.Connection.ProcessID, release)).ShouldBeNull("the release should not wait");
+        (await _orders.WaitUntilBlockedByAsync(other.Connection.ProcessID, release)).ShouldBeNull("the release should not wait");
         (await release).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
@@ -393,59 +393,4 @@ public class SalesOrderReleaseTests(ApiFactory api)
         "item" => ("catalog.items", itemId, $"/api/catalog/items/{itemId}"),
         _ => ("inventory.warehouses", company.WarehouseId, $"/api/inventory/warehouses/{company.WarehouseId}"),
     };
-
-    /// <summary>Another user's transaction, left open after its first statement. Disposing it rolls it back.</summary>
-    private async Task<OpenTransaction> OpenTransactionAsync(string sql, Guid id, Guid tenant)
-    {
-        var connection = await DataSource.OpenConnectionAsync(Ct);
-        var open = new OpenTransaction(connection, await connection.BeginTransactionAsync(Ct));
-        await ExecuteAsync(open, sql, id, tenant);
-        return open;
-    }
-
-    private static async Task ExecuteAsync(OpenTransaction open, string sql, Guid id, Guid tenant)
-    {
-        await using var command = new NpgsqlCommand(sql, open.Connection);
-        command.Parameters.AddWithValue("id", id);
-        command.Parameters.AddWithValue("tenant", tenant);
-        await command.ExecuteNonQueryAsync(Ct);
-    }
-
-    private sealed class OpenTransaction(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
-    {
-        public NpgsqlConnection Connection => connection;
-
-        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
-
-        public Task RollbackAsync(CancellationToken cancellationToken) => transaction.RollbackAsync(cancellationToken);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-        }
-    }
-
-    /// <summary>
-    /// Waits until PostgreSQL reports a connection waiting for a lock that <paramref name="pid"/> holds, and
-    /// returns that connection's process id; or null when <paramref name="request"/> finished without waiting.
-    /// </summary>
-    private async Task<int?> WaitUntilBlockedByAsync(int pid, Task request)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        while (!request.IsCompleted)
-        {
-            await using var command = DataSource.CreateCommand("SELECT pid FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid)) LIMIT 1");
-            command.Parameters.AddWithValue("pid", pid);
-            if (await command.ExecuteScalarAsync(timeout.Token) is int waiting)
-            {
-                return waiting;
-            }
-
-            await Task.Delay(20, timeout.Token);
-        }
-
-        return null;
-    }
 }

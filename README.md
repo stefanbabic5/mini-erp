@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses with blocking, stock receipts, stock adjustments, the database-enforced append-only ledger, sales orders with lines, their release with stock reservation, reopen and cancel are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses with blocking, stock receipts, stock adjustments, the database-enforced append-only ledger, sales orders with lines, their release with stock reservation, reopen, cancel and partial shipments are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -15,6 +15,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 - **Module boundaries enforced by tests:** a modular monolith whose architecture tests fail the build when a module reaches into another; modules call each other only through small contracts projects ([ADR-0011](docs/adr/0011-module-contracts-projects.md)).
 - **Stock that adds up:** a stock receipt writes ledger entries and the balance in one transaction; a test posts 20 receipts for the same item in parallel and the balance is exactly 20, and another test checks that every balance equals the sum of its ledger entries. Stock never goes below zero: 20 parallel adjustments each take one unit out of 10, exactly 10 succeed and the rest answer 409; the database refuses a negative balance too.
 - **No overselling:** releasing a sales order reserves its stock, all lines or none. A test releases 20 orders at the same moment against stock for 8: exactly 8 succeed, the rest answer 409, and what is available never goes below zero ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). The order's status and the reservations live in two modules and are saved in one transaction; when the stock falls short, a test finds the order still a draft and nothing reserved ([ADR-0013](docs/adr/0013-cross-module-transactions.md)).
+- **Shipments that move everything at once:** posting a shipment writes the document, the ledger entries, the balances, the reservations and the order's shipped quantities in one transaction across two modules. A test sends the same partial shipment 10 times in parallel: exactly one is posted, the rest answer 412.
 - **History the application cannot rewrite:** the API connects as a database role that may only read and insert ledger entries and posted documents; tests show PostgreSQL refusing an `UPDATE` or `DELETE` on them, and list the role's privileges on every table. Migrations run as the owner in a separate migrator, so the API never holds the owner's password ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)).
 - **Real infrastructure in tests:** integration tests run the real API against PostgreSQL in Docker (Testcontainers), with tokens signed by the tests, so CI needs nothing but Docker.
 
@@ -65,6 +66,7 @@ dotnet test
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
 | **Sales orders** | `/api/sales/orders`: list, get, create, change the date, release, reopen, cancel; `/api/sales/orders/{id}/lines`: add, change, remove | number from the SO series; the order date is today's date in Belgrade unless one is sent, and a draft's date changes with `If-Match`; a copy of the customer's name, PIB and address (BR-08); a blocked customer or warehouse answers 409 (BR-11, BR-17); the list pages by cursor, newest first. A line copies the item's name, price and VAT rate (BR-08), the price can be agreed per order, amounts are rounded per line and the order stores their sums (BR-10); one ETag covers the order with its lines; a blocked item (BR-11) or one already on the order (BR-18) answers 409. Release needs `If-Match` and reserves every line or none; a shortage answers 409 with the items that fall short (BR-02), a blocked customer, item or warehouse answers 409, and a released order cannot be changed (BR-07). Reopen makes it a draft again, cancel ends a draft or a released order for good; both need `If-Match` and give the reserved stock back |
+| **Shipments** | `POST /api/sales/orders/{id}/shipments`, `GET /api/sales/shipments/{id}` | posted by the warehouse; needs `If-Match` and lists each line with its quantity; number from the SHIP series; what is not shipped stays reserved as a back order (BR-16); more than is outstanding refuses the whole shipment with 409 `sales.quantity_exceeds_outstanding` (BR-04); a blocked customer stops it (BR-11), a blocked item or warehouse does not (BR-17); the document keeps its own copy of the customer and the items (BR-08) and cannot be changed (BR-06); an order with something shipped can no longer be reopened or cancelled |
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
@@ -82,14 +84,14 @@ flowchart LR
   subgraph host["MiniErp.Api (one deployable)"]
     api["API host<br/>auth · Problem Details · OpenAPI · telemetry"]
     api --> catalog["Catalog<br/>items"]
-    api --> sales["Sales<br/>customers · orders"]
+    api --> sales["Sales<br/>customers · orders · shipments"]
     api --> inventory["Inventory<br/>warehouses · receipts · ledger · reservations"]
     api --> invoicing["Invoicing<br/>(phase 3)"]
     catalog --> platform["Platform<br/>tenancy · security · number series"]
     sales --> platform
     inventory --> platform
     inventory -.->|"ICatalogItems"| catalog
-    sales -.->|"IInventoryWarehouses, IStockReservations"| inventory
+    sales -.->|"IInventoryWarehouses, IStockReservations, IStockShipments"| inventory
     sales -.->|"ICatalogItems"| catalog
   end
 
@@ -131,7 +133,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines, release with stock reservation under concurrency, reopen, cancel; done), shipments, idempotency keys | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines, release with stock reservation under concurrency, reopen, cancel; done), shipments (partial, with back order; done), closing the remainder, idempotency keys | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

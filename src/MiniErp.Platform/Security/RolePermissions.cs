@@ -29,6 +29,7 @@ public static class RolePermissions
                 Permissions.StockRead,
                 Permissions.StockWrite,
                 Permissions.OrdersRead,
+                Permissions.ShipmentsWrite,
             },
             [Roles.Finance] = new HashSet<string>
             {
