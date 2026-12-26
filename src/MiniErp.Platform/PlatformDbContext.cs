@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 
@@ -16,6 +17,8 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
 
     public DbSet<NumberSeries> NumberSeries => Set<NumberSeries>();
 
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<NumberSeries>(series =>
@@ -25,6 +28,16 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             series.Property(s => s.Code).HasMaxLength(10);
             series.Property(s => s.Prefix).HasMaxLength(Numbering.NumberSeries.MaxPrefixLength);
             series.Ignore(s => s.NextNumberPreview);
+        });
+
+        modelBuilder.Entity<IdempotencyRecord>(record =>
+        {
+            record.ToTable("idempotency_records");
+            record.HasKey(r => new { r.TenantId, r.Key }).HasName(IdempotencyRecord.PrimaryKey);
+            record.Property(r => r.Key).HasMaxLength(IdempotencyRecord.MaxKeyLength);
+            record.Property(r => r.RequestHash).HasMaxLength(64);
+            record.Property(r => r.ResponseBody).HasColumnType("jsonb");
+            record.Property(r => r.ResponseETag).HasColumnName("response_etag");
         });
     }
 }

@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Catalog.Contracts;
 using MiniErp.Inventory.Ledger;
+using MiniErp.Platform.Database;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 using Npgsql;
@@ -30,7 +32,8 @@ internal static class AdjustmentEndpoints
         adjustments.MapPost("/", PostAsync)
             .RequireAuthorization(Permissions.StockWrite)
             .WithName("PostAdjustment")
-            .WithSummary("Posts a stock adjustment: each line moves the stock of an item up or down, all or nothing.");
+            .WithSummary("Posts a stock adjustment: each line moves the stock of an item up or down, all or nothing.")
+            .AcceptsIdempotencyKey();
 
         return inventory;
     }
@@ -52,6 +55,8 @@ internal static class AdjustmentEndpoints
         InventoryDbContext db,
         ICatalogItems catalogItems,
         INumberSeriesService numberSeries,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
@@ -81,16 +86,17 @@ internal static class AdjustmentEndpoints
         var postedBy = user.Identity?.Name ?? string.Empty;
 
         PostedAdjustment adjustment = null!;
+        Created<AdjustmentResponse> created = null!;
         IReadOnlyList<StockShortage> shortages = [];
 
         // The whole unit of work (balances, adjustment, ledger entries) is built again on every attempt,
         // because a retry starts from a fresh read of the balances (ADR-0008). Whether there is enough
         // stock is decided on that fresh read, so two adjustments racing for the last units cannot
         // both pass (BR-03).
-        StockWriteOutcome outcome;
+        CrossModuleOutcome outcome;
         try
         {
-            outcome = await StockWriteRetry.SaveAsync(db, async () =>
+            outcome = await StockWriteRetry.SaveAsync(transaction, db, async () =>
             {
                 shortages = await StockBalances.ApplyAsync(
                     db,
@@ -113,6 +119,11 @@ internal static class AdjustmentEndpoints
 
                 db.Adjustments.Add(adjustment);
                 return true;
+            },
+            async () =>
+            {
+                created = TypedResults.Created($"/api/inventory/adjustments/{adjustment.Id}", AdjustmentResponse.From(adjustment));
+                await idempotentResponse.StoreAsync(created, cancellationToken);
             }, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
@@ -131,16 +142,16 @@ internal static class AdjustmentEndpoints
             return StockProblems.QuantityOutOfRange();
         }
 
-        if (outcome == StockWriteOutcome.Refused)
+        if (outcome == CrossModuleOutcome.Refused)
         {
             return StockProblems.InsufficientStock(shortages);
         }
 
-        if (outcome == StockWriteOutcome.Conflict)
+        if (outcome == CrossModuleOutcome.Conflict)
         {
             return StockProblems.ConcurrentUpdate();
         }
 
-        return TypedResults.Created($"/api/inventory/adjustments/{adjustment.Id}", AdjustmentResponse.From(adjustment));
+        return created;
     }
 }

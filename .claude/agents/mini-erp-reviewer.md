@@ -41,7 +41,8 @@ to skip something, check that part anyway and say so in the report.
    - **Permissions**: the right permission on each endpoint, not only some permission; a new
      exception in `EndpointPermissionTests` has a reason.
    - **Concurrency**: `If-Match` on `PUT`; balances written only through `StockWriteRetry`,
-     or `CrossModuleTransaction` when the operation changes two modules (ADR-0013).
+     or `CrossModuleTransaction` when the operation changes two modules (ADR-0013). A `POST` that accepts an idempotency key
+     stores its response as the last step of that transaction (ADR-0015).
    - **Time and numbers**: calendar days through `BusinessCalendar`, not UTC; quantities and
      amounts that do not fit the column.
    - **Tests**: each new behaviour has a test that would fail without it; a test named `BRxx_`

@@ -326,14 +326,14 @@ From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 | BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final`, `BR07_an_order_with_something_shipped_cannot_be_changed_reopened_or_cancelled` | invoiced orders are not built |
 | BR-04 | `BR04_more_than_is_outstanding_answers_409_and_ships_nothing`, `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR04_the_database_refuses_to_ship_and_close_more_than_was_ordered_or_less_than_nothing` | complete |
 | BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` | complete |
-| BR-05, BR-14 | nothing | not built |
+| BR-14 | `IdempotencyKeyTests` (`BR14_...`) | stock receipts and adjustments; the other `POST`s are not built |
+| BR-05 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
 ADR-0008):
 
 | Rule | Proof it needs |
 |---|---|
-| BR-14 idempotency | the same key and body returns the original response without repeating the effect; the same key with another body answers 422 |
 | ledger and balance reconcile | exists: `Ledger_and_balances_reconcile` (and inside the parallel receipt test); keep calling `ShouldReconcileAsync` from every new posting test |
 
 Which test protects which architectural invariant (tenancy, security, boundaries): the

@@ -193,7 +193,8 @@ Phase N, step M: <one line>.
   4. `git push origin --delete <branch>` only if the remote branch still exists (GitHub
      normally deleted it already); `git fetch --prune`.
 
-**CI.** One job, `build-and-test`, runs on every push to `main` and every PR to `main`
+**CI.** One job, `build-and-test`, runs on every push to `main` and every pull
+request, also one stacked on another branch
 (its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>` and read the
 result, `pass` or `fail`: piped into another command, its exit code is lost. A red
 run blocks the merge: reproduce it locally, fix it on the same branch, and tell the

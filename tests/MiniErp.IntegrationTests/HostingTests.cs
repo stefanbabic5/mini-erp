@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Platform.Database;
@@ -58,6 +59,20 @@ public class HostingTests(ApiFactory api)
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"openapi\"");
+    }
+
+    [Fact]
+    public async Task BR14_the_openapi_document_lists_the_idempotency_key_header()
+    {
+        var document = JsonNode.Parse(await _client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!;
+
+        var receipts = document["paths"]!["/api/inventory/receipts"]!["post"]!;
+
+        var header = receipts["parameters"]!.AsArray().ShouldHaveSingleItem()!;
+        header["name"]!.GetValue<string>().ShouldBe("Idempotency-Key");
+        header["in"]!.GetValue<string>().ShouldBe("header");
+        receipts["responses"]!["422"].ShouldNotBeNull();
+        document["paths"]!["/api/inventory/receipts/{id}"]!["get"]!["parameters"]!.AsArray().Count.ShouldBe(1);
     }
 
     [Fact]
