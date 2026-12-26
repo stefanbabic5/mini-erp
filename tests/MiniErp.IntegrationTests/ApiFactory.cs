@@ -52,6 +52,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         Username = ApplicationRole,
         Password = ApplicationRolePassword,
+
+        // Below what PostgreSQL accepts (100, a few of them reserved for superusers), so parallel tests wait
+        // for a free connection. Npgsql's default of 100 would let them ask for more than there are.
+        MaxPoolSize = 80,
     }.ConnectionString;
 
     // The same code as `dotnet run --project src/MiniErp.Migrator`, on the owner's connection.

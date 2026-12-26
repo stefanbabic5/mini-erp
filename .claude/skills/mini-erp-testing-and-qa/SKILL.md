@@ -76,6 +76,10 @@ How they work, so failures make sense:
   update or delete the ledger or posted documents.
 - All tests share that one database. Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
+- The tests run in parallel and share one connection pool. `ApiFactory` keeps it below what PostgreSQL
+  accepts (`MaxPoolSize`), so they wait for a connection instead of failing with `53300`
+  (`More_parallel_work_than_the_database_has_connections_waits_for_a_free_one`). Running the suite in
+  separate groups gives each its own database and hides such a problem: before a PR run it whole, as CI does.
 - Keycloak is never contacted. The API validates tokens exactly as in production, only
   against the test issuer and key.
 - `TenantScope` creates a DI scope and puts a fake `HttpContext` with the tenant's

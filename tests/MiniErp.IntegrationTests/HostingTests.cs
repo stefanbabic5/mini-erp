@@ -1,6 +1,8 @@
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Platform.Database;
+using Npgsql;
 using Shouldly;
 
 namespace MiniErp.IntegrationTests;
@@ -67,5 +69,21 @@ public class HostingTests(ApiFactory api)
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+    }
+
+    /// <summary>
+    /// The tests run in parallel against one PostgreSQL. When they need more connections than it accepts, they
+    /// must wait for a free one in the pool, not fail with 53300 (too many connections).
+    /// </summary>
+    [Fact]
+    public async Task More_parallel_work_than_the_database_has_connections_waits_for_a_free_one()
+    {
+        var dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
+
+        await Task.WhenAll(Enumerable.Range(0, 150).Select(async _ =>
+        {
+            await using var command = dataSource.CreateCommand("SELECT pg_sleep(0.1)");
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }));
     }
 }

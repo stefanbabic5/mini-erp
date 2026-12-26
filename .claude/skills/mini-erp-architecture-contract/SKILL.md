@@ -255,6 +255,10 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    last write wins.
 7. *(Resolved 2026-12-24 by the ruleset `Protect main`; what it does not check:
    mini-erp-change-control.)* **`main` was not protected on GitHub.**
+8. **The API's connection pool can ask for more connections than PostgreSQL accepts.** Both use their
+   default of 100, and PostgreSQL reserves a few for superusers, so under enough load a request fails
+   with `53300` (a 500) instead of waiting. The test host is limited (`ApiFactory`, `MaxPoolSize`);
+   the API's own limit is planned for phase 4, with the load test (specification §8).
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 

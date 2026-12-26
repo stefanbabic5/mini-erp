@@ -234,6 +234,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 - Traces across HTTP → database → outbox → simulator; metrics such as orders released and invoice submission latency.
 - Rate limiting, audit trail (who changed what), PostgreSQL row-level security as a second tenant guard (stretch).
 - Load test with k6: published numbers in the README.
+- A limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. The load test sets the value.
 - A small React + TypeScript admin UI with an API client generated from OpenAPI.
 - Optional hosted demo on a free tier.
 
