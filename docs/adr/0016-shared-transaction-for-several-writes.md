@@ -1,6 +1,6 @@
 # ADR-0016: Every operation with more than one write uses the shared transaction
 
-**Status:** Proposed · **Date:** 2026-12-26
+**Status:** Accepted · **Date:** 2026-12-26
 
 ## Context
 [ADR-0013](0013-cross-module-transactions.md) introduced `CrossModuleTransaction` for operations that change several modules, and says that operations inside one module do not use it, because one `SaveChanges` is already one transaction. Two later changes do not fit that rule:
