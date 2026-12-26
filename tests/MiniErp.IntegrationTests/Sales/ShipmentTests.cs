@@ -78,7 +78,9 @@ public class ShipmentTests(ApiFactory api)
     [Theory]
     [InlineData("quantity_shipped = quantity + 0.001")]
     [InlineData("quantity_shipped = -0.001")]
-    public async Task BR04_the_database_refuses_to_ship_more_than_was_ordered_or_less_than_nothing(string change)
+    [InlineData("quantity_closed = -0.001")]
+    [InlineData("quantity_shipped = 1, quantity_closed = quantity")]
+    public async Task BR04_the_database_refuses_to_ship_and_close_more_than_was_ordered_or_less_than_nothing(string change)
     {
         var company = await _orders.CreateCompanyAsync();
         var bolt = await _orders.CreateItemWithStockAsync(company, "BOLT", 10m);
@@ -163,7 +165,7 @@ public class ShipmentTests(ApiFactory api)
         line.GetProperty("itemId").GetGuid().ShouldBe(bolt);
         line.GetProperty("outstanding").GetDecimal().ShouldBe(1m);
         line.GetProperty("requested").GetDecimal().ShouldBe(1.001m);
-        await ShouldBeUnchangedAsync(company, partly);
+        await _orders.ShouldBeUnchangedAsync(company, partly);
         await ShouldHaveStockAsync(warehouse, company, nut, onHand: 100m, reserved: 5m);
     }
 
@@ -183,7 +185,7 @@ public class ShipmentTests(ApiFactory api)
         {
             var order = await _orders.ReadOrderAsync(company, orderId);
             await ShouldBeConflictAsync(await ShipAsync(admin, order, (order.Lines[0].Id, 1m)), "sales.order_cannot_be_shipped");
-            await ShouldBeUnchangedAsync(company, order);
+            await _orders.ShouldBeUnchangedAsync(company, order);
         }
 
         await ShouldHaveStockAsync(admin, company, bolt, onHand: 9m, reserved: 0m);
@@ -208,7 +210,7 @@ public class ShipmentTests(ApiFactory api)
         await ShouldBeConflictAsync(
             await SendAsync(admin, HttpMethod.Delete, $"{OrdersUrl}/{order.Id}/lines/{order.Lines[0].Id}", order.ETag, null), "sales.order_not_draft");
 
-        await ShouldBeUnchangedAsync(company, order);
+        await _orders.ShouldBeUnchangedAsync(company, order);
         await ShouldHaveStockAsync(admin, company, bolt, onHand: 10m - quantity, reserved: 4m - quantity);
     }
 
@@ -224,7 +226,7 @@ public class ShipmentTests(ApiFactory api)
 
         await ShouldBeConflictAsync(await ShipAsync(admin, order, (order.Lines[0].Id, 4m)), "sales.customer_blocked");
 
-        await ShouldBeUnchangedAsync(company, order);
+        await _orders.ShouldBeUnchangedAsync(company, order);
         await ShouldHaveStockAsync(admin, company, bolt, onHand: 10m, reserved: 4m);
         (await admin.PostAsync($"{customerUrl}/unblock", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await ShipAsync(admin, order, (order.Lines[0].Id, 4m))).StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -246,7 +248,7 @@ public class ShipmentTests(ApiFactory api)
         await block.CommitAsync(Ct);
 
         await ShouldBeConflictAsync(await shipment, "sales.customer_blocked");
-        await ShouldBeUnchangedAsync(company, order);
+        await _orders.ShouldBeUnchangedAsync(company, order);
     }
 
     [Fact]
@@ -354,7 +356,7 @@ public class ShipmentTests(ApiFactory api)
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         problem.GetProperty("errors").TryGetProperty(field, out _).ShouldBeTrue(problem.ToString());
-        await ShouldBeUnchangedAsync(company, order);
+        await _orders.ShouldBeUnchangedAsync(company, order);
     }
 
     [Fact]
@@ -460,7 +462,7 @@ public class ShipmentTests(ApiFactory api)
         (await ShipAsync(client, partly, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         (await client.GetAsync(posted.Headers.Location, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        await ShouldBeUnchangedAsync(company, partly);
+        await _orders.ShouldBeUnchangedAsync(company, partly);
     }
 
     [Fact]
@@ -480,7 +482,7 @@ public class ShipmentTests(ApiFactory api)
         refused.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await intruder.GetAsync(posted.Headers.Location, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await owner.GetAsync(posted.Headers.Location, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        await ShouldBeUnchangedAsync(company, partly);
+        await _orders.ShouldBeUnchangedAsync(company, partly);
     }
 
     [Fact]
@@ -500,7 +502,7 @@ public class ShipmentTests(ApiFactory api)
         foreign.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var errors = (await foreign.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors").ToString();
         errors.ShouldBe((await unknown.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors").ToString());
-        await ShouldBeUnchangedAsync(other, theirs);
+        await _orders.ShouldBeUnchangedAsync(other, theirs);
     }
 
     [Fact]
@@ -525,17 +527,6 @@ public class ShipmentTests(ApiFactory api)
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         await ShouldHaveStockAsync(admin, company, bolt, onHand: 10m, reserved: 4m);
         (await _orders.ShipmentEntriesAsync(company.Tenant)).ShouldBeEmpty();
-    }
-
-    private static Task<HttpResponseMessage> ActAsync(HttpClient client, ReadOrder order, string action) =>
-        SendAsync(client, HttpMethod.Post, $"{OrdersUrl}/{order.Id}/{action}", order.ETag, null);
-
-    /// <summary>The ETag covers the order with its lines, so the same one means that nothing on it changed.</summary>
-    private async Task ShouldBeUnchangedAsync(Company company, ReadOrder order)
-    {
-        var now = await _orders.ReadOrderAsync(company, order.Id);
-        now.ETag.ShouldBe(order.ETag);
-        now.Status.ShouldBe(order.Status);
     }
 
     private static async Task ChangeAsync(HttpClient client, string url, object body)

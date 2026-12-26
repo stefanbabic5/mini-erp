@@ -23,7 +23,7 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen and cancel, and posted shipments;
+State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
 Invoicing is an empty module shell. The outbox, idempotency keys and gapless invoice
 numbers are **decided but not built** (§6).
@@ -207,7 +207,7 @@ Decided:
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
    next page exists.
 3. The cross-module transaction: ADR-0013 (2026-12-25).
-4. Release, reopen, cancel and posting a shipment need `If-Match`, unlike block and unblock: the user
+4. Release, reopen, cancel, closing the remainder and posting a shipment need `If-Match`, unlike block and unblock: the user
    releases or ships the content they have seen.
 5. A blocked customer stops the shipment of an order released before the block; a blocked item or
    warehouse does not (BR-11, BR-17). A shipment lists its lines and quantities; there is no "ship everything".
@@ -221,8 +221,8 @@ token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL
 filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
 Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
-(ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`, `/shipments` (built),
-`/close-remainder` under `/api/sales/orders/{id}` (specification §7); the
+(ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`, `/shipments`,
+`/close-remainder` (all built) under `/api/sales/orders/{id}` (specification §7); the
 series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts, `ADJ` for adjustments).
 
 ## 7. Known weak points (2026-11-15)
@@ -236,7 +236,7 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
    204 with no ETag and need no `If-Match`. Only `PUT`,
    adding or removing an order line, and releasing,
-   reopening, cancelling or shipping an order are protected against lost updates.
+   reopening, cancelling, closing or shipping an order are protected against lost updates.
    A block also does not stop an order or a stock receipt that is being created, or a line being
    added, at the same moment: the blocked flag is read before the save, without a lock. The result
    is the same as if it had been created just before the block. A release does lock (ADR-0014), and a shipment locks the customer.
@@ -283,7 +283,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "/close-remainder\|class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
+git grep -n "class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```

@@ -10,8 +10,8 @@ using Shouldly;
 namespace MiniErp.IntegrationTests.Sales;
 
 /// <summary>
-/// Orders, stock and reservations for the tests of the order's actions (release, reopen, cancel), with
-/// the assertions they share.
+/// Orders, stock and reservations for the tests of the order's actions (release, reopen, cancel, ship, close the
+/// remainder), with the assertions they share.
 /// </summary>
 internal sealed class SalesOrderTestData(ApiFactory api)
 {
@@ -19,9 +19,9 @@ internal sealed class SalesOrderTestData(ApiFactory api)
 
     private readonly StockTestData _stock = new(api);
 
-    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity, decimal QuantityShipped);
+    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity, decimal QuantityShipped, decimal QuantityClosed, decimal GrossAmount);
 
-    internal sealed record Order(Guid Id, string Status, Line[] Lines);
+    internal sealed record Order(Guid Id, string Status, decimal NetAmount, decimal VatAmount, decimal GrossAmount, Line[] Lines);
 
     /// <summary>An order as a client has read it, with the ETag it needs to change it.</summary>
     internal sealed record ReadOrder(Guid Id, string ETag, string Status, Line[] Lines);
@@ -97,6 +97,27 @@ internal sealed class SalesOrderTestData(ApiFactory api)
 
     public static Task<HttpResponseMessage> ShipAsync(HttpClient client, Guid orderId, string? etag, object body) =>
         SendAsync(client, HttpMethod.Post, $"{OrdersUrl}/{orderId}/shipments", etag, body);
+
+    /// <summary>An order with 1 of the first line shipped and the rest waiting as a back order.</summary>
+    public async Task<ReadOrder> CreatePartiallyShippedOrderAsync(Company company, params (Guid ItemId, decimal Quantity)[] lines)
+    {
+        var order = await CreateReleasedOrderAsync(company, lines);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await ShipAsync(admin, order, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        return await ReadOrderAsync(company, order.Id);
+    }
+
+    /// <summary>Calls an action of the order (release, reopen, cancel, close-remainder) under the ETag the client has read.</summary>
+    public static Task<HttpResponseMessage> ActAsync(HttpClient client, ReadOrder order, string action) =>
+        SendAsync(client, HttpMethod.Post, $"{OrdersUrl}/{order.Id}/{action}", order.ETag, null);
+
+    /// <summary>The ETag covers the order with its lines, so the same one means that nothing on it changed.</summary>
+    public async Task ShouldBeUnchangedAsync(Company company, ReadOrder order)
+    {
+        var now = await ReadOrderAsync(company, order.Id);
+        now.ETag.ShouldBe(order.ETag);
+        now.Status.ShouldBe(order.Status);
+    }
 
     public static object ShipmentBody(params (Guid LineId, decimal Quantity)[] lines) =>
         new { lines = lines.Select(line => new { salesOrderLineId = line.LineId, quantity = line.Quantity }).ToArray() };
