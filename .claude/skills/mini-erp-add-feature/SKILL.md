@@ -257,9 +257,13 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       cursor paging, `?after=...&limit=...` (specification §7)**; copy
       `Sales/Orders/SalesOrderEndpoints.ListAsync` (newest first, cursor = id of the last
       row seen, `Next` null on the last page).
-- [ ] A new state-changing `POST`: BR-14 will require an `Idempotency-Key` header on
-      all of them. That mechanism is not built and has no ADR
-      (mini-erp-architecture-contract §6); do not invent a local version of it.
+- [ ] A new state-changing `POST` accepts an `Idempotency-Key` (BR-14, ADR-0015): add
+      `.AcceptsIdempotencyKey()`, do the writes in `CrossModuleTransaction.RunAsync`, and end the
+      unit of work with `await idempotentResponse.StoreAsync(result, cancellationToken)`, after the
+      ETag is set. Validation, the document number and calls to contracts that do not join stay
+      before the transaction. Reference: `Inventory/Receipts/ReceiptEndpoints.PostAsync`. Test it
+      by repeating a request (`IdempotencyKeyTests`): a handler that forgets to store still works,
+      but does the work twice.
 - [ ] A new conflict code follows `<module>.<snake_case>`. Reuse one that already means the
       same: `inventory.insufficient_stock` is also the code for a release that lacks stock
       (ADR-0008).
@@ -332,7 +336,8 @@ lines next to its ledger entries.
    `postedBy` (the user name from the token) are taken once, outside `StockWriteRetry`.
 7. **Everything else inside `StockWriteRetry.SaveAsync`**, built again on every attempt:
    `StockBalances.ApplyAsync` with signed quantities (return `false` on a shortage), the
-   document, one `InventoryLedgerEntry` per line. One `SaveChanges`, one transaction.
+   document, one `InventoryLedgerEntry` per line. One `SaveChanges`, one transaction; its
+   `afterSave` callback builds the 201 and stores it for the idempotency key.
 8. **Map the outcomes**: `Refused` → `InsufficientStock`, `Conflict` → `ConcurrentUpdate`, a
    violated `OnHandNotNegativeConstraint` → `InsufficientStock([])`, `NumericValueOutOfRange`
    → `QuantityOutOfRange`.

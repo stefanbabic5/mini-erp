@@ -52,6 +52,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["inventory.reservations"] = "SELECT, INSERT, UPDATE, DELETE",
         ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
         ["platform.__ef_migrations_history"] = "",
+        ["platform.idempotency_records"] = "SELECT, INSERT",
         ["platform.number_series"] = "SELECT, INSERT, UPDATE",
         ["sales.__ef_migrations_history"] = "",
         ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",

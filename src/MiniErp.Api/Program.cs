@@ -5,6 +5,7 @@ using MiniErp.Inventory;
 using MiniErp.Invoicing;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
 using MiniErp.Sales;
 using Scalar.AspNetCore;
@@ -20,7 +21,8 @@ builder.Services.AddProblemDetails();
 // member can't silently shift meanings.
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>()
+    .AddOperationTransformer<IdempotencyKeyHeaderTransformer>());
 builder.Services.AddMiniErpDatabase(builder.Configuration);
 
 // The server's clock, behind TimeProvider so tests can set it (for example to half past midnight).
@@ -45,6 +47,7 @@ app.UseStatusCodePages();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseIdempotencyKeys();
 
 if (app.Environment.IsDevelopment())
 {

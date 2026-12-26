@@ -25,7 +25,7 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing is an empty module shell. The outbox, idempotency keys and gapless invoice
+Invoicing is an empty module shell. The outbox and gapless invoice
 numbers are **decided but not built** (§6).
 
 Terms, defined once:
@@ -60,6 +60,7 @@ Terms, defined once:
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
 | One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by `Sales/Orders/SalesOrderActionEndpoints.cs` with `Inventory/Reservations/` | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
+| Idempotency keys saved in the transaction of the work (Proposed) | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by the receipts and adjustments of Inventory | no equivalent in BC |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -91,6 +92,7 @@ check (mini-erp-change-control §6).
 | I19 | An operation across modules is committed whole or not at all (ADR-0013). | `CrossModuleTransaction`: one connection and one transaction for every DbContext that joined | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` |
 | I20 | No release is committed after a block of its customer, item or warehouse was committed (ADR-0014). | `SELECT ... FOR SHARE` on the three inside the release's transaction | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `A_release_does_not_wait_for_another_release_of_the_same_customer_item_and_warehouse` |
 | I21 | No shipment is committed after a block of its customer was committed (ADR-0014). | The same lock on the customer (`CustomerLock`) inside the shipment's transaction | `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress` |
+| I22 | A stored idempotency key exists exactly when its work was committed (BR-14, ADR-0015). | `IdempotentResponse.StoreAsync` joins the transaction of the work and is its last step; the application role cannot change a record | `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -188,12 +190,12 @@ missing. The first row is partly built.
 | Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. The database enforces it since 2026-12-23 (ADR-0012: the API's role has only SELECT and INSERT on the ledger and posted documents). Nothing missing for receipts |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
-| Idempotency keys (BR-14) | none yet; specification §6 and §4.5 (`IdempotencyRecord`) | Everything, including the ADR. It is Platform-wide and will change every state-changing `POST` |
+| Idempotency keys (BR-14) | [0015](../../../docs/adr/0015-idempotency-keys.md) (Proposed) | **Partly built (2026-12-26):** the mechanism, stock receipts and adjustments. The other `POST`s follow |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions for phase 2
 
-Open; the maintainer's decision, and it needs an ADR: idempotency keys (BR-14).
+None open. ADR-0015 (idempotency keys) is `Proposed` until the maintainer accepts it.
 
 Decided:
 
@@ -283,7 +285,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "class Outbox\|class Idempotency" -- src     # expect no result while these are not built (§6)
+git grep -n "class Outbox" -- src                         # expect no result while it is not built (§6)
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```
