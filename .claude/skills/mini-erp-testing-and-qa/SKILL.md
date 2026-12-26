@@ -140,8 +140,9 @@ that test project.
 The table above is shaped by master data. These rows come from specification §5 and §6
 and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the header's part
 (the customer copy, a blocked customer, another tenant's ids) and `Sales/SalesOrderLineTests.cs`
-the lines of a draft; `Sales/SalesOrderReleaseTests.cs` proves the release. Reopen, cancel and
-shipments are not built:
+the lines of a draft; `Sales/SalesOrderReleaseTests.cs` proves the release and
+`Sales/SalesOrderReopenCancelTests.cs` reopen and cancel; both use `SalesOrderTestData`.
+Shipments are not built:
 
 | Proves | Rule |
 |---|---|
@@ -301,14 +302,14 @@ locking the balances in line order could deadlock. Its two techniques, for the n
 
 ## 6. Which rules have a proof today
 
-From the test names on 2026-12-25 (`dotnet test --no-build --list-tests`):
+From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
-| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed` | complete, with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` |
+| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | complete, with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
-| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` | shipments are not built |
+| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | shipments are not built |
 | BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes` | sales orders; invoices are not built |
 | BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
@@ -317,8 +318,8 @@ From the test names on 2026-12-25 (`dotnet test --no-build --list-tests`):
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
 | BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments; reserved stock counts as gone (`BR03_reserved_stock_cannot_be_adjusted_away`); shipments are not built |
 | BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments` | receipts and adjustments; shipments, invoices and credit memos are not built |
-| BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` | release only; reopen, cancel and shipments are not built |
-| BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again` | complete for a released order; reopen is not built |
+| BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` | shipments are not built |
+| BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final` | shipped and invoiced orders are not built |
 | BR-04, BR-05, BR-14, BR-16 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,

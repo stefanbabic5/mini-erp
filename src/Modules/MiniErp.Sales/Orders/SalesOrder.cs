@@ -12,6 +12,9 @@ internal enum SalesOrderStatus
 
     /// <summary>The whole quantity of every line is reserved; lines cannot be changed (BR-07).</summary>
     Released,
+
+    /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
+    Cancelled,
 }
 
 /// <summary>
@@ -150,6 +153,20 @@ internal sealed class SalesOrder : ITenantOwned
     public void Release()
     {
         Status = SalesOrderStatus.Released;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Back to draft. The caller removes the reservations in the same transaction (ADR-0013).</summary>
+    public void Reopen()
+    {
+        Status = SalesOrderStatus.Draft;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Ends the order. The caller removes the reservations in the same transaction (ADR-0013).</summary>
+    public void Cancel()
+    {
+        Status = SalesOrderStatus.Cancelled;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

@@ -12,6 +12,12 @@ public interface IStockReservations
     /// </summary>
     Task<IReadOnlyList<StockReservationShortage>> ReserveAsync(
         Guid warehouseId, IReadOnlyCollection<StockReservationLine> lines, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes what is still reserved for the given order lines, so it is available again. Lines without a
+    /// reservation are skipped.
+    /// </summary>
+    Task RemoveAsync(IReadOnlyCollection<Guid> salesOrderLineIds, CancellationToken cancellationToken);
 }
 
 /// <summary>What one sales order line needs.</summary>

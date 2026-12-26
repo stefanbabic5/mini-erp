@@ -26,7 +26,7 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-25: Catalog has items; Sales has customers and orders with lines and release;
+State on 2026-12-26: Catalog has items; Sales has customers and orders with lines, release, reopen and cancel;
 Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing is an
 empty module. For a document that posts stock, start from §7, "A posted document".
 

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Inventory.Ledger;
 using MiniErp.Platform.Database;
@@ -28,5 +29,25 @@ internal sealed class StockReservations(InventoryDbContext db, CrossModuleTransa
         // transaction then repeats the whole unit of work (ADR-0008).
         await db.SaveChangesAsync(cancellationToken);
         return [];
+    }
+
+    public async Task RemoveAsync(IReadOnlyCollection<Guid> salesOrderLineIds, CancellationToken cancellationToken)
+    {
+        await transaction.JoinAsync(db, cancellationToken);
+
+        var reservations = await db.Reservations
+            .Where(reservation => salesOrderLineIds.Contains(reservation.SalesOrderLineId))
+            .ToListAsync(cancellationToken);
+
+        foreach (var warehouse in reservations.GroupBy(reservation => reservation.WarehouseId))
+        {
+            await StockBalances.UnreserveAsync(
+                db, warehouse.Key, warehouse.Select(reservation => (reservation.ItemId, reservation.Quantity)), cancellationToken);
+        }
+
+        db.Reservations.RemoveRange(reservations);
+
+        // A concurrent change of a balance repeats the whole unit of work, as in ReserveAsync.
+        await db.SaveChangesAsync(cancellationToken);
     }
 }
