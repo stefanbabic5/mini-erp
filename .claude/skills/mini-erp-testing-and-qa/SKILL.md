@@ -74,7 +74,9 @@ How they work, so failures make sense:
   connected as `mini_erp_app` (ADR-0012). The API's `NpgsqlDataSource` in `api.Services`
   therefore has the application role's privileges: a test's raw SQL can read, but cannot
   update or delete the ledger or posted documents.
-- All tests share that one database. Isolation between tests comes from **tenants**:
+- All tests share that one database, except a test of a migration that changes existing rows: it creates
+  its own database in the same container and migrates it step by step as the owner
+  (`SalesMigrationTests`, with `ApiFactory.CreateMigratorServices`). Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
 - The tests run in parallel and share one connection pool. `ApiFactory` keeps it below what PostgreSQL
   accepts (`MaxPoolSize`), so they wait for a connection instead of failing with `53300`
@@ -325,7 +327,7 @@ From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 | BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | complete |
 | BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final`, `BR07_an_order_with_something_shipped_cannot_be_changed_reopened_or_cancelled` | invoiced orders are not built |
 | BR-04 | `BR04_more_than_is_outstanding_answers_409_and_ships_nothing`, `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR04_the_database_refuses_to_ship_and_close_more_than_was_ordered_or_less_than_nothing` | complete |
-| BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` | complete |
+| BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`, `BR16_a_cancelled_order_has_nothing_outstanding_and_a_reopened_one_has_everything` | complete |
 | BR-14 | `IdempotencyKeyTests` (how the key works), `IdempotentEndpointsTests` (every `POST`) | complete |
 | BR-05 | nothing | not built |
 

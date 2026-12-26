@@ -36,7 +36,8 @@ public class SalesOrderCloseRemainderTests(ApiFactory api)
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var closed = (await response.Content.ReadFromJsonAsync<Order>(Ct))!;
         closed.Status.ShouldBe("Shipped");
-        closed.Lines.Select(line => (line.Quantity, line.QuantityShipped, line.QuantityClosed)).ShouldBe([(4m, 1m, 3m), (5m, 0m, 5m)]);
+        closed.Lines.Select(line => (line.Quantity, line.QuantityShipped, line.QuantityClosed, line.QuantityOutstanding))
+            .ShouldBe([(4m, 1m, 3m, 0m), (5m, 0m, 5m, 0m)]);
 
         // The amounts stay as ordered: 9 pieces at 1.00 with 20% VAT.
         (closed.NetAmount, closed.VatAmount, closed.GrossAmount).ShouldBe((9m, 1.8m, 10.8m));

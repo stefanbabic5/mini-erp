@@ -195,7 +195,7 @@ internal static class SalesOrderActionEndpoints
     /// <summary>
     /// What reopen, cancel and closing the remainder share: change the status and remove the order's reservations, in one
     /// transaction (ADR-0013). Nothing blocked stops them, because they take back business, not add it
-    /// (BR-11, BR-17). A draft has no reservations, so cancelling one changes only the order.
+    /// (BR-11, BR-17). A draft has no reservations, so cancelling one changes the order and its lines, not the stock.
     /// </summary>
     private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> GiveStockBackAsync(
         Guid id,

@@ -267,7 +267,9 @@ If nothing fails, the tests do not prove the rule. Fix the tests before the PR.
   **before** writing it. The one exception is the `GRANT`/`REVOKE` that ADR-0012 requires in a
   migration that creates a table (mini-erp-add-feature §4). This is the one gate for bypassing tenant isolation or
   authorization; the other skills point here. Raw SQL that touches tenant data always
-  carries a tenant condition (ADR-0003); that part is not negotiable.
+  carries a tenant condition (ADR-0003); that part is not negotiable. A migration that corrects
+  existing rows is meant for every tenant: it needs the same agreement, and wherever it matches
+  rows of two tables it matches their `tenant_id` too.
 - Remove or weaken a test to make a change pass.
 - Raise a number in the README without a run that shows it. See
   mini-erp-claims-and-evidence §1.

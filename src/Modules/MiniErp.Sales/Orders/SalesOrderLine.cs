@@ -60,10 +60,11 @@ internal sealed class SalesOrderLine : ITenantOwned
     /// <summary>How much of <see cref="Quantity"/> has left the warehouse, over all shipments.</summary>
     public decimal QuantityShipped { get; private set; }
 
-    /// <summary>How much was given up: it was ordered and will not be shipped (BR-16).</summary>
+    /// <summary>How much was given up: it was ordered and will not be shipped, because the remainder was closed
+    /// or the order cancelled (BR-16).</summary>
     public decimal QuantityClosed { get; private set; }
 
-    /// <summary>What is still to be shipped. It stays reserved (BR-16).</summary>
+    /// <summary>What is still to be shipped. It is reserved from the release on (BR-16).</summary>
     public decimal QuantityOutstanding => Quantity - QuantityShipped - QuantityClosed;
 
     /// <summary>Price per unit in RSD, without VAT, 2 decimals (BR-10).</summary>
@@ -92,5 +93,5 @@ internal sealed class SalesOrderLine : ITenantOwned
     public void Ship(decimal quantity) => QuantityShipped += quantity;
 
     /// <summary>Gives up what is still to be shipped.</summary>
-    public void CloseRemainder() => QuantityClosed += QuantityOutstanding;
+    public void Close() => QuantityClosed += QuantityOutstanding;
 }

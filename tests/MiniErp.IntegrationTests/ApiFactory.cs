@@ -61,18 +61,25 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     // The same code as `dotnet run --project src/MiniErp.Migrator`, on the owner's connection.
     private async Task MigrateAsOwnerAsync()
     {
+        await using var services = CreateMigratorServices(OwnerConnectionString);
+        await services.MigrateModuleDatabasesAsync();
+    }
+
+    /// <summary>The test database, logged in as its owner. Only for tests of the migrations themselves.</summary>
+    internal string OwnerConnectionString => _postgres.GetConnectionString();
+
+    internal static ServiceProvider CreateMigratorServices(string ownerConnectionString)
+    {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [$"ConnectionStrings:{MigratorRegistration.ConnectionStringName}"] = _postgres.GetConnectionString(),
+                [$"ConnectionStrings:{MigratorRegistration.ConnectionStringName}"] = ownerConnectionString,
             })
             .Build();
 
-        await using var services = new ServiceCollection()
+        return new ServiceCollection()
             .AddMiniErpMigrator(configuration)
             .BuildServiceProvider();
-
-        await services.MigrateModuleDatabasesAsync();
     }
 
     /// <summary>A client that sends a token for the given tenant and roles.</summary>

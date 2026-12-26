@@ -123,7 +123,7 @@ public class ShipmentTests(ApiFactory api)
         (await first.Content.ReadFromJsonAsync<Shipment>(Ct))!.Lines.ShouldHaveSingleItem().Quantity.ShouldBe(1.5m);
         var partly = await _orders.ReadOrderAsync(company, order.Id);
         partly.Status.ShouldBe("PartiallyShipped");
-        partly.Lines.Select(line => line.QuantityShipped).ShouldBe([1.5m, 0m]);
+        partly.Lines.Select(line => (line.QuantityShipped, line.QuantityOutstanding)).ShouldBe([(1.5m, 2.5m), (0m, 5m)]);
         await ShouldHaveStockAsync(warehouse, company, bolt, onHand: 8.5m, reserved: 2.5m);
         await ShouldHaveStockAsync(warehouse, company, nut, onHand: 5m, reserved: 5m);
         (await _orders.ReservationsAsync(company.Tenant)).Select(r => (r.LineId, r.Quantity)).ShouldBe(

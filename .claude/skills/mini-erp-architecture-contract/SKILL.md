@@ -125,6 +125,8 @@ Consequences you must respect:
 - **Raw SQL bypasses the filter and the interceptor.** The raw
   statements that touch tenant data today are `NumberSeriesService` and the three `FOR SHARE`
   reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter.
+  One migration changes tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders`
+  in Sales (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
   The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
   so in a comment.
 - `IgnoreQueryFilters()` appears only in tests today
