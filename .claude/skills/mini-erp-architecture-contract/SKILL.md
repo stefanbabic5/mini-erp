@@ -60,7 +60,7 @@ Terms, defined once:
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
 | One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST` (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
-| Idempotency keys saved in the transaction of the work (Proposed) | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
+| Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -193,7 +193,7 @@ missing.
 
 ### Open design questions
 
-None open. ADR-0015 (idempotency keys) is `Proposed` until the maintainer accepts it.
+None open.
 
 Decided:
 

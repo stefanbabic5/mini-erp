@@ -1,6 +1,6 @@
 # ADR-0015: Idempotency keys are saved in the transaction of the work
 
-**Status:** Proposed · **Date:** 2026-12-26
+**Status:** Accepted · **Date:** 2026-12-26
 
 ## Context
 A client that loses the connection after sending a `POST` does not know whether the work was done. Sending it again can post the same stock receipt twice; not sending it can lose the receipt. BR-14 answers this with an `Idempotency-Key` header: a repeat with the same key and body returns the original response without doing the work again.

@@ -20,7 +20,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0012](0012-database-roles-and-privileges.md) | Database roles, a separate migrator and privileges granted per table | Accepted |
 | [0013](0013-cross-module-transactions.md) | One database transaction across modules through a Platform component | Accepted |
 | [0014](0014-shared-row-locks-for-blocked-checks.md) | A release locks the master data it checks | Accepted |
-| [0015](0015-idempotency-keys.md) | Idempotency keys are saved in the transaction of the work | Proposed |
+| [0015](0015-idempotency-keys.md) | Idempotency keys are saved in the transaction of the work | Accepted |
 
 ## Template
 
