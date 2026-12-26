@@ -76,6 +76,10 @@ How they work, so failures make sense:
   update or delete the ledger or posted documents.
 - All tests share that one database. Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
+- The tests run in parallel and share one connection pool. `ApiFactory` keeps it below what PostgreSQL
+  accepts (`MaxPoolSize`), so they wait for a connection instead of failing with `53300`
+  (`More_parallel_work_than_the_database_has_connections_waits_for_a_free_one`). Running the suite in
+  separate groups gives each its own database and hides such a problem: before a PR run it whole, as CI does.
 - Keycloak is never contacted. The API validates tokens exactly as in production, only
   against the test issuer and key.
 - `TenantScope` creates a DI scope and puts a fake `HttpContext` with the tenant's
@@ -141,16 +145,15 @@ The table above is shaped by master data. These rows come from specification §5
 and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the header's part
 (the customer copy, a blocked customer, another tenant's ids) and `Sales/SalesOrderLineTests.cs`
 the lines of a draft; `Sales/SalesOrderReleaseTests.cs` proves the release and
-`Sales/SalesOrderReopenCancelTests.cs` reopen and cancel; both use `SalesOrderTestData`.
-Shipments are not built:
+`Sales/SalesOrderReopenCancelTests.cs` reopen and cancel; `Sales/ShipmentTests.cs` proves shipments. All three use `SalesOrderTestData`:
 
 | Proves | Rule |
 |---|---|
-| each allowed transition changes the status and has its side effect (release reserves, reopen and cancel remove reservations) | specification §5 |
+| each allowed transition changes the status and has its side effect (release reserves, reopen and cancel remove reservations, a shipment lowers the stock and the reservation) | specification §5 |
 | each refused transition answers 409 with a `code` and changes nothing (reopen after a shipment, cancel after a shipment) | specification §5 |
 | a released order's lines cannot be edited | BR-07 |
 | price, VAT rate, item name and customer data on the document do not change when the catalog or customer changes later | BR-08 |
-| a blocked item cannot be added; a draft with a blocked customer, item or warehouse is not released | BR-11, BR-17 |
+| a blocked item cannot be added; a draft with a blocked customer, item or warehouse is not released; a blocked customer stops a shipment, a blocked item or warehouse does not | BR-11, BR-17 |
 | a release that lacks stock on any line reserves nothing and names the short lines | specification §5 |
 | the parallel release test and the ledger reconciliation | BR-02, §5 below |
 | another tenant's ids in the route, **and in the request body** (`customerId`, `itemId`, `warehouseId`) | BR-13; an id in the body answers 400 on its field, the same as an unknown one (`BR13_another_tenants_customer_or_warehouse_answers_400_like_an_unknown_one`) |
@@ -307,29 +310,30 @@ From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
-| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | complete, with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` |
+| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | orders and shipments (`BR11_an_order_of_a_blocked_customer_is_shipped_only_after_unblocking`, `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment`), with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
-| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | shipments are not built |
-| BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes` | sales orders; invoices are not built |
-| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, number series | per feature; a new entity is unproven until its own test exists |
+| BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment` | complete |
+| BR-08 | `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes`, `BR08_a_shipment_keeps_its_copies_when_the_customer_and_the_item_change`, `BR08_a_shipment_copies_the_customer_and_the_items_from_the_order_not_from_the_master_data` | sales orders and shipments; invoices are not built |
+| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, number series | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits` | complete |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_order_amounts_are_the_sums_of_lines_rounded_one_by_one`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders; invoices are not built |
 | BR-18 | `BR18_an_item_already_on_the_order_answers_409_and_changes_nothing`, `BR18_the_database_refuses_a_second_line_for_the_same_item` | complete |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
-| BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments; reserved stock counts as gone (`BR03_reserved_stock_cannot_be_adjusted_away`); shipments are not built |
-| BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments` | receipts and adjustments; shipments, invoices and credit memos are not built |
-| BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing` | shipments are not built |
-| BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final` | shipped and invoiced orders are not built |
-| BR-04, BR-05, BR-14, BR-16 | nothing | not built |
+| BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments; reserved stock counts as gone (`BR03_reserved_stock_cannot_be_adjusted_away`); shipments: `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` |
+| BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments` | receipts, adjustments and shipments; invoices and credit memos are not built |
+| BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | closing the remainder is not built |
+| BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final`, `BR07_an_order_with_something_shipped_cannot_be_changed_reopened_or_cancelled` | invoiced orders are not built |
+| BR-04 | `BR04_more_than_is_outstanding_answers_409_and_ships_nothing`, `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR04_the_database_refuses_to_ship_more_than_was_ordered_or_less_than_nothing` | complete |
+| BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped` | the back order only; closing the remainder is not built |
+| BR-05, BR-14 | nothing | not built |
 
 What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
 ADR-0008):
 
 | Rule | Proof it needs |
 |---|---|
-| BR-04 shipped ≤ reserved | a refused over-shipment |
 | BR-14 idempotency | the same key and body returns the original response without repeating the effect; the same key with another body answers 422 |
-| BR-16 back order and close remainder | a partial shipment keeps the rest reserved; closing releases it and cannot be undone |
+| BR-16 close remainder | closing releases what is still reserved and cannot be undone |
 | ledger and balance reconcile | exists: `Ledger_and_balances_reconcile` (and inside the parallel receipt test); keep calling `ShouldReconcileAsync` from every new posting test |
 
 Which test protects which architectural invariant (tenancy, security, boundaries): the

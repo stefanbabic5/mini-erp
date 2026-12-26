@@ -238,6 +238,11 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<decimal>("QuantityShipped")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity_shipped");
+
                     b.Property<string>("Sku")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -280,7 +285,147 @@ namespace MiniErp.Sales.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_sales_order_lines_order_id_line_no");
 
-                    b.ToTable("sales_order_lines", "sales");
+                    b.ToTable("sales_order_lines", "sales", t =>
+                        {
+                            t.HasCheckConstraint("ck_sales_order_lines_shipped_within_quantity", "quantity_shipped >= 0 AND quantity_shipped <= quantity");
+                        });
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CustomerAddress")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_address");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerTaxId")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character(9)")
+                        .HasColumnName("customer_tax_id")
+                        .IsFixedLength();
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("no");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<string>("PostedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("posted_by");
+
+                    b.Property<Guid>("SalesOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_id");
+
+                    b.Property<string>("SalesOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sales_order_no");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_shipments");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_posted_shipments_customer_id");
+
+                    b.HasIndex("SalesOrderId")
+                        .HasDatabaseName("ix_posted_shipments_sales_order_id");
+
+                    b.HasIndex("TenantId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_shipments_tenant_id_no");
+
+                    b.ToTable("posted_shipments", "sales");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("item_name");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("SalesOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_line_id");
+
+                    b.Property<Guid>("ShipmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shipment_id");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_shipment_lines");
+
+                    b.HasIndex("SalesOrderLineId")
+                        .HasDatabaseName("ix_posted_shipment_lines_sales_order_line_id");
+
+                    b.HasIndex("ShipmentId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_shipment_lines_shipment_id_line_no");
+
+                    b.ToTable("posted_shipment_lines", "sales");
                 });
 
             modelBuilder.Entity("MiniErp.Sales.Orders.SalesOrder", b =>
@@ -303,7 +448,46 @@ namespace MiniErp.Sales.Migrations
                         .HasConstraintName("fk_sales_order_lines_sales_orders_order_id");
                 });
 
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipment", b =>
+                {
+                    b.HasOne("MiniErp.Sales.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipments_customers_customer_id");
+
+                    b.HasOne("MiniErp.Sales.Orders.SalesOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SalesOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipments_sales_orders_sales_order_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentLine", b =>
+                {
+                    b.HasOne("MiniErp.Sales.Orders.SalesOrderLine", null)
+                        .WithMany()
+                        .HasForeignKey("SalesOrderLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_lines_sales_order_lines_sales_order_line_id");
+
+                    b.HasOne("MiniErp.Sales.Shipments.PostedShipment", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_lines_posted_shipments_shipment_id");
+                });
+
             modelBuilder.Entity("MiniErp.Sales.Orders.SalesOrder", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipment", b =>
                 {
                     b.Navigation("Lines");
                 });

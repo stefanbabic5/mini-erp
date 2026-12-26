@@ -4,6 +4,7 @@ using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Orders;
+using MiniErp.Sales.Shipments;
 
 namespace MiniErp.Sales;
 
@@ -28,7 +29,8 @@ public static class SalesModule
             .MapCustomerEndpoints()
             .MapSalesOrderEndpoints()
             .MapSalesOrderLineEndpoints()
-            .MapSalesOrderActionEndpoints();
+            .MapSalesOrderActionEndpoints()
+            .MapShipmentEndpoints();
 
         return endpoints;
     }

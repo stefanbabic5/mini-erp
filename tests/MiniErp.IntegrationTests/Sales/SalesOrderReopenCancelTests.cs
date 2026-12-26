@@ -273,10 +273,7 @@ public class SalesOrderReopenCancelTests(ApiFactory api)
 
     private async Task<(Guid Id, string ETag)> CreateReleasedOrderAsync(Company company, params (Guid ItemId, decimal Quantity)[] lines)
     {
-        var (orderId, etag) = await _orders.CreateOrderAsync(company, lines);
-        using var sales = api.CreateClientFor(company.Tenant, "Sales");
-        var response = await ReleaseAsync(sales, orderId, etag);
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        return (orderId, response.Headers.ETag!.Tag);
+        var order = await _orders.CreateReleasedOrderAsync(company, lines);
+        return (order.Id, order.ETag);
     }
 }

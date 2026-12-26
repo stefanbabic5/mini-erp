@@ -104,12 +104,31 @@ internal static class StockBalances
 
     /// <summary>
     /// Makes reserved quantities in one warehouse available again: the opposite of <see cref="ReserveAsync"/>.
-    /// The quantities come from reservations, so every item has a balance row.
     /// </summary>
-    public static async Task UnreserveAsync(
+    public static Task UnreserveAsync(
         InventoryDbContext db,
         Guid warehouseId,
         IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        CancellationToken cancellationToken) =>
+        ChangeReservedAsync(db, warehouseId, quantities, (balance, quantity) => balance.Unreserve(quantity), cancellationToken);
+
+    /// <summary>Takes reserved quantities out of one warehouse: both what is on hand and what is reserved go down.</summary>
+    public static Task ShipReservedAsync(
+        InventoryDbContext db,
+        Guid warehouseId,
+        IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        CancellationToken cancellationToken) =>
+        ChangeReservedAsync(db, warehouseId, quantities, (balance, quantity) => balance.ShipReserved(quantity), cancellationToken);
+
+    /// <summary>
+    /// Lines of the same item are summed first. The quantities come from reservations, so every item has a
+    /// balance row with at least that much reserved.
+    /// </summary>
+    private static async Task ChangeReservedAsync(
+        InventoryDbContext db,
+        Guid warehouseId,
+        IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        Action<InventoryBalance, decimal> change,
         CancellationToken cancellationToken)
     {
         var totals = quantities
@@ -125,7 +144,7 @@ internal static class StockBalances
 
         foreach (var (itemId, quantity) in totals)
         {
-            balances[itemId].Unreserve(quantity);
+            change(balances[itemId], quantity);
         }
     }
 }

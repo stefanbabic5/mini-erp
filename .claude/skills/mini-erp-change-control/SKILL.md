@@ -194,7 +194,8 @@ Phase N, step M: <one line>.
      normally deleted it already); `git fetch --prune`.
 
 **CI.** One job, `build-and-test`, runs on every push to `main` and every PR to `main`
-(its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>`. A red
+(its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>` and read the
+result, `pass` or `fail`: piped into another command, its exit code is lost. A red
 run blocks the merge: reproduce it locally, fix it on the same branch, and tell the
 maintainer. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
 PR waiting for a check that never arrives: the maintainer changes the ruleset with it.

@@ -35,7 +35,11 @@ internal sealed class Reservation : ITenantOwned
     /// <summary>The line lives in Sales; it has at most one reservation.</summary>
     public Guid SalesOrderLineId { get; private set; }
 
+    /// <summary>What is still reserved: a partial shipment lowers it, and the rest is the back order (BR-16).</summary>
     public decimal Quantity { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
+
+    /// <summary>Takes out a part that has been shipped. A reservation shipped in full is deleted instead.</summary>
+    public void Ship(decimal quantity) => Quantity -= quantity;
 }

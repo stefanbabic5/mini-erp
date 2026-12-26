@@ -18,6 +18,7 @@ public static class Permissions
     public const string StockWrite = "inventory.stock.write";
     public const string OrdersRead = "sales.orders.read";
     public const string OrdersWrite = "sales.orders.write";
+    public const string ShipmentsWrite = "sales.shipments.write";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -32,5 +33,6 @@ public static class Permissions
         StockWrite,
         OrdersRead,
         OrdersWrite,
+        ShipmentsWrite,
     ];
 }

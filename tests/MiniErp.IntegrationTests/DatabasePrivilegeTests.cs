@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.IntegrationTests.Inventory;
+using MiniErp.IntegrationTests.Sales;
 using Npgsql;
 using Shouldly;
 
@@ -48,12 +49,14 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["inventory.posted_adjustments"] = "SELECT, INSERT",
         ["inventory.posted_receipt_lines"] = "SELECT, INSERT",
         ["inventory.posted_receipts"] = "SELECT, INSERT",
-        ["inventory.reservations"] = "SELECT, INSERT, DELETE",
+        ["inventory.reservations"] = "SELECT, INSERT, UPDATE, DELETE",
         ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
         ["platform.__ef_migrations_history"] = "",
         ["platform.number_series"] = "SELECT, INSERT, UPDATE",
         ["sales.__ef_migrations_history"] = "",
         ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["sales.posted_shipment_lines"] = "SELECT, INSERT",
+        ["sales.posted_shipments"] = "SELECT, INSERT",
         ["sales.sales_order_lines"] = "SELECT, INSERT, UPDATE, DELETE",
         ["sales.sales_orders"] = "SELECT, INSERT, UPDATE",
     };
@@ -168,6 +171,25 @@ public class DatabasePrivilegeTests(ApiFactory api)
 
         (await CountAsync("inventory.posted_adjustments", tenant)).ShouldBe(1);
         (await CountAsync("inventory.posted_adjustment_lines", tenant)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR06_the_database_refuses_to_update_or_delete_posted_shipments()
+    {
+        var orders = new SalesOrderTestData(api);
+        var company = await orders.CreateCompanyAsync();
+        var bolt = await orders.CreateItemWithStockAsync(company, "BOLT", 5m);
+        var order = await orders.CreateReleasedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await SalesOrderTestData.ShipAsync(admin, order, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        await ShouldBeRefusedAsync("UPDATE sales.posted_shipments SET customer_name = 'someone else' WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("DELETE FROM sales.posted_shipments WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("UPDATE sales.posted_shipment_lines SET quantity = quantity + 1 WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("DELETE FROM sales.posted_shipment_lines WHERE tenant_id = @tenant", company.Tenant);
+
+        (await CountAsync("sales.posted_shipments", company.Tenant)).ShouldBe(1);
+        (await CountAsync("sales.posted_shipment_lines", company.Tenant)).ShouldBe(1);
     }
 
     private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();

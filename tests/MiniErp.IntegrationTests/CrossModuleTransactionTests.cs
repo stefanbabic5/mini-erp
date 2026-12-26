@@ -162,6 +162,8 @@ public class CrossModuleTransactionTests(ApiFactory api)
         [
             () => scope.Get<IStockReservations>().ReserveAsync(id, [new StockReservationLine(id, id, 1m)], Ct),
             () => scope.Get<IStockReservations>().RemoveAsync([id], Ct),
+            // No lines: a line without a reservation would throw the same exception for another reason.
+            () => scope.Get<IStockShipments>().PostAsync(new StockShipment("SHIP-X", DateTimeOffset.UtcNow, "test", []), Ct),
             () => scope.Get<IInventoryWarehouses>().FindAndLockAsync(id, Ct),
             () => scope.Get<ICatalogItems>().FindAndLockAsync([id], Ct),
         ];

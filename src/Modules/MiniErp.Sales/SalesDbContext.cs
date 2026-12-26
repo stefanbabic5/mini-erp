@@ -4,6 +4,7 @@ using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Orders;
+using MiniErp.Sales.Shipments;
 
 namespace MiniErp.Sales;
 
@@ -18,6 +19,8 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
     public DbSet<Customer> Customers => Set<Customer>();
 
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
+
+    public DbSet<PostedShipment> Shipments => Set<PostedShipment>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -58,7 +61,8 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
 
         modelBuilder.Entity<SalesOrderLine>(line =>
         {
-            line.ToTable("sales_order_lines");
+            line.ToTable("sales_order_lines", table =>
+                table.HasCheckConstraint(SalesOrderLine.ShippedWithinQuantityConstraint, "quantity_shipped >= 0 AND quantity_shipped <= quantity"));
             line.HasKey(l => l.Id);
             // The entity sets its own id. Without this EF Core takes a new line that already has an id
             // for an existing row and sends an UPDATE instead of an INSERT.
@@ -68,12 +72,43 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             line.Property(l => l.Sku).HasMaxLength(SalesOrderLine.MaxSkuLength);
             line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
             line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.QuantityShipped).HasPrecision(18, 3);
+            line.Ignore(l => l.QuantityOutstanding);
             line.Property(l => l.UnitPrice).HasPrecision(18, 2);
             line.Property(l => l.VatRate).HasMaxLength(SalesOrderLine.MaxVatRateLength);
             line.Property(l => l.VatPercent).HasPrecision(5, 2);
             line.Property(l => l.NetAmount).HasPrecision(18, 2);
             line.Property(l => l.VatAmount).HasPrecision(18, 2);
             line.Property(l => l.GrossAmount).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<PostedShipment>(shipment =>
+        {
+            shipment.ToTable("posted_shipments");
+            shipment.HasKey(s => s.Id);
+            shipment.HasIndex(s => new { s.TenantId, s.No }).IsUnique();
+            shipment.HasOne<SalesOrder>().WithMany().HasForeignKey(s => s.SalesOrderId).OnDelete(DeleteBehavior.Restrict);
+            shipment.HasOne<Customer>().WithMany().HasForeignKey(s => s.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            shipment.Property(s => s.No).HasMaxLength(PostedShipment.MaxNoLength);
+            shipment.Property(s => s.SalesOrderNo).HasMaxLength(SalesOrder.MaxNoLength);
+            shipment.Property(s => s.CustomerName).HasMaxLength(Customer.MaxNameLength);
+            shipment.Property(s => s.CustomerTaxId).HasMaxLength(9).IsFixedLength();
+            shipment.Property(s => s.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
+            shipment.Property(s => s.PostedBy).HasMaxLength(PostedShipment.MaxPostedByLength);
+            shipment.HasMany(s => s.Lines).WithOne().HasForeignKey(l => l.ShipmentId).OnDelete(DeleteBehavior.Restrict);
+            shipment.Navigation(s => s.Lines).HasField("_lines");
+        });
+
+        modelBuilder.Entity<PostedShipmentLine>(line =>
+        {
+            line.ToTable("posted_shipment_lines");
+            line.HasKey(l => l.Id);
+            line.HasIndex(l => new { l.ShipmentId, l.LineNo }).IsUnique();
+            // An order line that has been shipped cannot be deleted.
+            line.HasOne<SalesOrderLine>().WithMany().HasForeignKey(l => l.SalesOrderLineId).OnDelete(DeleteBehavior.Restrict);
+            line.Property(l => l.Sku).HasMaxLength(SalesOrderLine.MaxSkuLength);
+            line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
         });
     }
 }
