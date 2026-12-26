@@ -38,6 +38,7 @@ public class SalesOrderReopenCancelTests(ApiFactory api)
         response.Headers.ETag!.Tag.ShouldNotBe(etag);
         var order = (await response.Content.ReadFromJsonAsync<Order>(Ct))!;
         order.Status.ShouldBe(status);
+
         order.Lines.Length.ShouldBe(2);
 
         // Reading it back gives the same status under the same ETag.
@@ -70,6 +71,29 @@ public class SalesOrderReopenCancelTests(ApiFactory api)
         (await ReleaseAsync(sales, orderId, changed.Headers.ETag!.Tag)).StatusCode.ShouldBe(HttpStatusCode.OK);
         await ShouldHaveStockAsync(sales, company, bolt, onHand: 10m, reserved: 10m);
         await _orders.ReservationsShouldReconcileAsync(company.Tenant);
+    }
+
+    [Fact]
+    public async Task BR16_a_cancelled_order_has_nothing_outstanding_and_a_reopened_one_has_everything()
+    {
+        var company = await _orders.CreateCompanyAsync();
+        var bolt = await _orders.CreateItemWithStockAsync(company, "BOLT", 20m);
+        var nut = await _orders.CreateItemWithStockAsync(company, "NUT", 20m);
+        var draft = await _orders.CreateOrderAsync(company, (bolt, 4m), (nut, 5m));
+        var released = await CreateReleasedOrderAsync(company, (bolt, 4m), (nut, 5m));
+        var reopened = await CreateReleasedOrderAsync(company, (bolt, 4m), (nut, 5m));
+        using var sales = api.CreateClientFor(company.Tenant, "Sales");
+
+        async Task<IEnumerable<(decimal, decimal, decimal)>> LinesAfterAsync((Guid Id, string ETag) order, string action)
+        {
+            (await ActAsync(sales, order.Id, action, order.ETag)).StatusCode.ShouldBe(HttpStatusCode.OK);
+            return (await _orders.ReadOrderAsync(company, order.Id)).Lines
+                .Select(line => (line.Quantity, line.QuantityClosed, line.QuantityOutstanding));
+        }
+
+        (await LinesAfterAsync(draft, "cancel")).ShouldBe([(4m, 4m, 0m), (5m, 5m, 0m)]);
+        (await LinesAfterAsync(released, "cancel")).ShouldBe([(4m, 4m, 0m), (5m, 5m, 0m)]);
+        (await LinesAfterAsync(reopened, "reopen")).ShouldBe([(4m, 0m, 4m), (5m, 0m, 5m)]);
     }
 
     [Fact]

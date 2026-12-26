@@ -147,6 +147,11 @@ Then:
    first migration also grants `USAGE ON SCHEMA <schema>`. Then add the table to
    `ExpectedTablePrivileges` in `tests/MiniErp.IntegrationTests/DatabasePrivilegeTests.cs`;
    without both, that test fails and the API gets `permission denied`.
+   **A migration that changes existing rows** needs its own test: the shared test database is
+   migrated while empty, so such a statement never meets a row there. Migrate a separate
+   database to the step before, fill it, migrate on (`Sales/SalesMigrationTests.cs`). It runs as
+   the owner and past the tenant filter, for the rows of every tenant, so the test fills two
+   tenants. The gate for such SQL: mini-erp-change-control §7.
 4. Run `dotnet test`: every integration test applies all migrations to a fresh database,
    through the migrator's code, and runs the API as the application role.
 
@@ -399,7 +404,7 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |
 | An unused `using`, parameter or variable | the build fails: warnings are errors | fix it, do not suppress |
-| Raw SQL (other than the `GRANT` of §4) | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter |
+| Raw SQL (other than the `GRANT` of §4) | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter; a migration that corrects existing rows covers every tenant (§4) |
 
 ## When NOT to use this skill
 

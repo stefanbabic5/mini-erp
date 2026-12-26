@@ -177,9 +177,13 @@ internal sealed class SalesOrder : ITenantOwned
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
-    /// <summary>Ends the order. The caller removes the reservations in the same transaction (ADR-0013).</summary>
+    /// <summary>
+    /// Ends the order: every line is given up, so nothing is left to ship (BR-16). The caller removes the
+    /// reservations in the same transaction (ADR-0013).
+    /// </summary>
     public void Cancel()
     {
+        CloseLines();
         Status = SalesOrderStatus.Cancelled;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
@@ -191,11 +195,7 @@ internal sealed class SalesOrder : ITenantOwned
     /// </summary>
     public void CloseRemainder()
     {
-        foreach (var line in _lines)
-        {
-            line.CloseRemainder();
-        }
-
+        CloseLines();
         Status = SalesOrderStatus.Shipped;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
@@ -217,6 +217,14 @@ internal sealed class SalesOrder : ITenantOwned
         Status = _lines.All(line => line.QuantityOutstanding == 0) ? SalesOrderStatus.Shipped : SalesOrderStatus.PartiallyShipped;
         UpdatedAt = DateTimeOffset.UtcNow;
         return shipment;
+    }
+
+    private void CloseLines()
+    {
+        foreach (var line in _lines)
+        {
+            line.Close();
+        }
     }
 
     private void LinesChanged()

@@ -19,7 +19,7 @@ internal sealed class SalesOrderTestData(ApiFactory api)
 
     private readonly StockTestData _stock = new(api);
 
-    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity, decimal QuantityShipped, decimal QuantityClosed, decimal GrossAmount);
+    internal sealed record Line(Guid Id, Guid ItemId, decimal Quantity, decimal QuantityShipped, decimal QuantityClosed, decimal QuantityOutstanding, decimal GrossAmount);
 
     internal sealed record Order(Guid Id, string Status, decimal NetAmount, decimal VatAmount, decimal GrossAmount, Line[] Lines);
 
