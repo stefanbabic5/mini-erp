@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
 using Npgsql;
 
@@ -35,7 +37,8 @@ internal static class WarehouseEndpoints
 
         warehouses.MapPost("/", CreateAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
-            .WithName("CreateWarehouse");
+            .WithName("CreateWarehouse")
+            .AcceptsIdempotencyKey();
 
         warehouses.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
@@ -46,11 +49,13 @@ internal static class WarehouseEndpoints
         warehouses.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
             .WithName("BlockWarehouse")
-            .WithSummary("Blocks the warehouse for new business: stock receipts, new sales orders and releases of drafts (BR-17).");
+            .WithSummary("Blocks the warehouse for new business: stock receipts, new sales orders and releases of drafts (BR-17).")
+            .AcceptsIdempotencyKey();
 
         warehouses.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.WarehousesWrite)
-            .WithName("UnblockWarehouse");
+            .WithName("UnblockWarehouse")
+            .AcceptsIdempotencyKey();
 
         return inventory;
     }
@@ -101,6 +106,8 @@ internal static class WarehouseEndpoints
     private static async Task<Results<Created<WarehouseResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         CreateWarehouseRequest request,
         InventoryDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
@@ -116,11 +123,23 @@ internal static class WarehouseEndpoints
         // only in case are the same code (and the unique index sees them as duplicates).
         var code = request.Code!.ToUpperInvariant();
         var warehouse = new Warehouse(code, request.Name!.Trim());
-        db.Warehouses.Add(warehouse);
+        Created<WarehouseResponse> created = null!;
 
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            // One transaction for the warehouse and the idempotency key (ADR-0015). It only inserts, so it
+            // never meets a concurrent change and never runs twice.
+            await transaction.RunAsync(async () =>
+            {
+                await transaction.JoinAsync(db, cancellationToken);
+                db.Warehouses.Add(warehouse);
+                await db.SaveChangesAsync(cancellationToken);
+
+                ConcurrencyHeaders.SetETag(response, warehouse.Version);
+                created = TypedResults.Created($"/api/inventory/warehouses/{warehouse.Id}", WarehouseResponse.From(warehouse));
+                await idempotentResponse.StoreAsync(created, cancellationToken);
+                return true;
+            }, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
         {
@@ -135,8 +154,7 @@ internal static class WarehouseEndpoints
                 extensions: new Dictionary<string, object?> { ["code"] = "inventory.duplicate_warehouse_code" });
         }
 
-        ConcurrencyHeaders.SetETag(response, warehouse.Version);
-        return TypedResults.Created($"/api/inventory/warehouses/{warehouse.Id}", WarehouseResponse.From(warehouse));
+        return created;
     }
 
     private static async Task<Results<Ok<WarehouseResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(
@@ -186,34 +204,59 @@ internal static class WarehouseEndpoints
         return TypedResults.Ok(WarehouseResponse.From(warehouse));
     }
 
-    private static Task<Results<NoContent, NotFound>> BlockAsync(Guid id, InventoryDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: true, cancellationToken);
-
-    private static Task<Results<NoContent, NotFound>> UnblockAsync(Guid id, InventoryDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: false, cancellationToken);
-
-    private static async Task<Results<NoContent, NotFound>> ChangeBlockingAsync(
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> BlockAsync(
         Guid id,
         InventoryDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: true, cancellationToken);
+
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> UnblockAsync(
+        Guid id,
+        InventoryDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: false, cancellationToken);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> ChangeBlockingAsync(
+        Guid id,
+        InventoryDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         bool block,
         CancellationToken cancellationToken)
     {
-        var warehouse = await db.Warehouses.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
-        if (warehouse is null)
+        // Read inside, because the unit runs again from a fresh read after a concurrent change (ADR-0013).
+        var outcome = await transaction.RunAsync(async () =>
         {
-            return TypedResults.NotFound();
-        }
+            await transaction.JoinAsync(db, cancellationToken);
+            var warehouse = await db.Warehouses.SingleOrDefaultAsync(w => w.Id == id, cancellationToken);
+            if (warehouse is null)
+            {
+                return false;
+            }
 
-        if (block)
-        {
-            warehouse.Block();
-        }
-        else
-        {
-            warehouse.Unblock();
-        }
+            if (block)
+            {
+                warehouse.Block();
+            }
+            else
+            {
+                warehouse.Unblock();
+            }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.NoContent();
+            await db.SaveChangesAsync(cancellationToken);
+            await idempotentResponse.StoreAsync(TypedResults.NoContent(), cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return outcome switch
+        {
+            CrossModuleOutcome.Committed => TypedResults.NoContent(),
+            CrossModuleOutcome.Refused => TypedResults.NotFound(),
+            _ => ConcurrencyHeaders.ConcurrentUpdate(),
+        };
     }
 }

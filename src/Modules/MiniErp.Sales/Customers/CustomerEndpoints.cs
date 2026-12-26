@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 using Npgsql;
@@ -37,7 +39,8 @@ internal static class CustomerEndpoints
         customers.MapPost("/", CreateAsync)
             .RequireAuthorization(Permissions.CustomersWrite)
             .WithName("CreateCustomer")
-            .WithSummary("Creates a customer; the number comes from the tenant's CUST series.");
+            .WithSummary("Creates a customer; the number comes from the tenant's CUST series.")
+            .AcceptsIdempotencyKey();
 
         customers.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.CustomersWrite)
@@ -47,11 +50,13 @@ internal static class CustomerEndpoints
         customers.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.CustomersWrite)
             .WithName("BlockCustomer")
-            .WithSummary("Blocks the customer for new orders and releases of drafts (BR-11). Customers are blocked rather than deleted.");
+            .WithSummary("Blocks the customer for new orders and releases of drafts (BR-11). Customers are blocked rather than deleted.")
+            .AcceptsIdempotencyKey();
 
         customers.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.CustomersWrite)
-            .WithName("UnblockCustomer");
+            .WithName("UnblockCustomer")
+            .AcceptsIdempotencyKey();
 
         return sales;
     }
@@ -104,6 +109,8 @@ internal static class CustomerEndpoints
         CustomerRequest request,
         SalesDbContext db,
         INumberSeriesService numberSeries,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
@@ -117,19 +124,30 @@ internal static class CustomerEndpoints
         // which customer numbers allow (ADR-0009).
         var no = await numberSeries.NextAsync(NumberSeriesCodes.Customer, cancellationToken);
         var customer = new Customer(no, details);
-        db.Customers.Add(customer);
+        Created<CustomerResponse> created = null!;
 
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            // One transaction for the customer and the idempotency key (ADR-0015). It only inserts, so it
+            // never meets a concurrent change and never runs twice.
+            await transaction.RunAsync(async () =>
+            {
+                await transaction.JoinAsync(db, cancellationToken);
+                db.Customers.Add(customer);
+                await db.SaveChangesAsync(cancellationToken);
+
+                ConcurrencyHeaders.SetETag(response, customer.Version);
+                created = TypedResults.Created($"/api/sales/customers/{customer.Id}", CustomerResponse.From(customer));
+                await idempotentResponse.StoreAsync(created, cancellationToken);
+                return true;
+            }, cancellationToken);
         }
         catch (DbUpdateException exception) when (IsDuplicateTaxId(exception))
         {
             return DuplicateTaxId(details.TaxId);
         }
 
-        ConcurrencyHeaders.SetETag(response, customer.Version);
-        return TypedResults.Created($"/api/sales/customers/{customer.Id}", CustomerResponse.From(customer));
+        return created;
     }
 
     private static async Task<Results<Ok<CustomerResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(
@@ -181,35 +199,60 @@ internal static class CustomerEndpoints
         return TypedResults.Ok(CustomerResponse.From(customer));
     }
 
-    private static Task<Results<NoContent, NotFound>> BlockAsync(Guid id, SalesDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: true, cancellationToken);
-
-    private static Task<Results<NoContent, NotFound>> UnblockAsync(Guid id, SalesDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: false, cancellationToken);
-
-    private static async Task<Results<NoContent, NotFound>> ChangeBlockingAsync(
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> BlockAsync(
         Guid id,
         SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: true, cancellationToken);
+
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> UnblockAsync(
+        Guid id,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: false, cancellationToken);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> ChangeBlockingAsync(
+        Guid id,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         bool block,
         CancellationToken cancellationToken)
     {
-        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (customer is null)
+        // Read inside, because the unit runs again from a fresh read after a concurrent change (ADR-0013).
+        var outcome = await transaction.RunAsync(async () =>
         {
-            return TypedResults.NotFound();
-        }
+            await transaction.JoinAsync(db, cancellationToken);
+            var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+            if (customer is null)
+            {
+                return false;
+            }
 
-        if (block)
-        {
-            customer.Block();
-        }
-        else
-        {
-            customer.Unblock();
-        }
+            if (block)
+            {
+                customer.Block();
+            }
+            else
+            {
+                customer.Unblock();
+            }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.NoContent();
+            await db.SaveChangesAsync(cancellationToken);
+            await idempotentResponse.StoreAsync(TypedResults.NoContent(), cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return outcome switch
+        {
+            CrossModuleOutcome.Committed => TypedResults.NoContent(),
+            CrossModuleOutcome.Refused => TypedResults.NotFound(),
+            _ => ConcurrencyHeaders.ConcurrentUpdate(),
+        };
     }
 
     private static bool IsDuplicateTaxId(DbUpdateException exception) =>

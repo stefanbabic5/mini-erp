@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 
 namespace MiniErp.Platform.Idempotency;
 
@@ -81,6 +82,8 @@ public static class IdempotencyKeys
         }
         catch (IdempotencyKeyTakenException)
         {
+            // The handler may have set the ETag of a row that was rolled back.
+            context.HttpContext.Response.Headers.Remove(HeaderNames.ETag);
             keyTaken = true;
         }
 

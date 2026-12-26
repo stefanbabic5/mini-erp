@@ -55,4 +55,12 @@ public static class ConcurrencyHeaders
             statusCode: StatusCodes.Status412PreconditionFailed,
             title: "The resource was changed by someone else.",
             detail: "Read it again to get the current version and ETag, then repeat the change.");
+
+    /// <summary>For an action without <c>If-Match</c>: every attempt met a concurrent change of the same row.</summary>
+    public static ProblemHttpResult ConcurrentUpdate() =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The resource was changed by others at the same time.",
+            detail: "Nothing was changed. Repeat the request.",
+            extensions: new Dictionary<string, object?> { ["code"] = "platform.concurrent_update" });
 }

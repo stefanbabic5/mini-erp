@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
 using Npgsql;
 
@@ -34,7 +36,8 @@ internal static class ItemEndpoints
 
         items.MapPost("/", CreateAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
-            .WithName("CreateItem");
+            .WithName("CreateItem")
+            .AcceptsIdempotencyKey();
 
         items.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
@@ -44,11 +47,13 @@ internal static class ItemEndpoints
         items.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
             .WithName("BlockItem")
-            .WithSummary("Blocks the item for new order lines and for releases of drafts (BR-11). Items are blocked rather than deleted (BR-12).");
+            .WithSummary("Blocks the item for new order lines and for releases of drafts (BR-11). Items are blocked rather than deleted (BR-12).")
+            .AcceptsIdempotencyKey();
 
         items.MapPost("/{id:guid}/unblock", UnblockAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
-            .WithName("UnblockItem");
+            .WithName("UnblockItem")
+            .AcceptsIdempotencyKey();
 
         return catalog;
     }
@@ -99,6 +104,8 @@ internal static class ItemEndpoints
     private static async Task<Results<Created<ItemResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         CreateItemRequest request,
         CatalogDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
@@ -114,11 +121,23 @@ internal static class ItemEndpoints
         // differ only in case are the same SKU (and the unique index sees them as duplicates).
         var sku = request.Sku!.ToUpperInvariant();
         var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value);
-        db.Items.Add(item);
+        Created<ItemResponse> created = null!;
 
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            // One transaction for the item and the idempotency key (ADR-0015). It only inserts, so it
+            // never meets a concurrent change and never runs twice.
+            await transaction.RunAsync(async () =>
+            {
+                await transaction.JoinAsync(db, cancellationToken);
+                db.Items.Add(item);
+                await db.SaveChangesAsync(cancellationToken);
+
+                ConcurrencyHeaders.SetETag(response, item.Version);
+                created = TypedResults.Created($"/api/catalog/items/{item.Id}", ItemResponse.From(item));
+                await idempotentResponse.StoreAsync(created, cancellationToken);
+                return true;
+            }, cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -129,8 +148,7 @@ internal static class ItemEndpoints
                 extensions: new Dictionary<string, object?> { ["code"] = "catalog.duplicate_sku" });
         }
 
-        ConcurrencyHeaders.SetETag(response, item.Version);
-        return TypedResults.Created($"/api/catalog/items/{item.Id}", ItemResponse.From(item));
+        return created;
     }
 
     private static async Task<Results<Ok<ItemResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(
@@ -180,34 +198,59 @@ internal static class ItemEndpoints
         return TypedResults.Ok(ItemResponse.From(item));
     }
 
-    private static Task<Results<NoContent, NotFound>> BlockAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: true, cancellationToken);
-
-    private static Task<Results<NoContent, NotFound>> UnblockAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken) =>
-        ChangeBlockingAsync(id, db, block: false, cancellationToken);
-
-    private static async Task<Results<NoContent, NotFound>> ChangeBlockingAsync(
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> BlockAsync(
         Guid id,
         CatalogDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: true, cancellationToken);
+
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> UnblockAsync(
+        Guid id,
+        CatalogDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        CancellationToken cancellationToken) =>
+        ChangeBlockingAsync(id, db, transaction, idempotentResponse, block: false, cancellationToken);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> ChangeBlockingAsync(
+        Guid id,
+        CatalogDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         bool block,
         CancellationToken cancellationToken)
     {
-        var item = await db.Items.SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
-        if (item is null)
+        // Read inside, because the unit runs again from a fresh read after a concurrent change (ADR-0013).
+        var outcome = await transaction.RunAsync(async () =>
         {
-            return TypedResults.NotFound();
-        }
+            await transaction.JoinAsync(db, cancellationToken);
+            var item = await db.Items.SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
+            if (item is null)
+            {
+                return false;
+            }
 
-        if (block)
-        {
-            item.Block();
-        }
-        else
-        {
-            item.Unblock();
-        }
+            if (block)
+            {
+                item.Block();
+            }
+            else
+            {
+                item.Unblock();
+            }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return TypedResults.NoContent();
+            await db.SaveChangesAsync(cancellationToken);
+            await idempotentResponse.StoreAsync(TypedResults.NoContent(), cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return outcome switch
+        {
+            CrossModuleOutcome.Committed => TypedResults.NoContent(),
+            CrossModuleOutcome.Refused => TypedResults.NotFound(),
+            _ => ConcurrencyHeaders.ConcurrentUpdate(),
+        };
     }
 }
