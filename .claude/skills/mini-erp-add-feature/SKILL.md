@@ -244,6 +244,8 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       (428 / 412) → compare `Version` (412) → validate (400) → change → `SaveChangesAsync`
       inside `try`, `catch (DbUpdateConcurrencyException)` → `ConcurrencyHeaders.PreconditionFailed()`
       → set the new ETag.
+      Exception: a change of a document's **line** saves the header before the line, in one
+      transaction (`SalesOrderLineEndpoints.ChangeOrderAsync`; invariant I23).
 - [ ] Business operations are actions: `POST /{id}/<verb>`, returning `NoContent` or the
       changed resource.
 - [ ] Master data is blocked, not deleted (`CLAUDE.md`): no `MapDelete` for it today.
@@ -371,7 +373,8 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 4. **Order of writes**: the document's own row first, then its lines, then the balances. EF Core writes
    changed lines before the header, so an operation that changes both saves the header alone first
    (`SalesOrder.Touch`). Without it the loser of a race broke a check constraint on the line and
-   answered 500 instead of 412 (found 2026-12-26, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`). Two requests for one
+   answered 500 instead of 412 (found 2026-12-26, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`). The same order in every operation also
+   keeps them from deadlocking. Two requests for one
    document then meet at its row, and the second answers 412. The other way round it fails on
    the unique index of the reservations.
 5. Map the outcomes: `Refused` (the reason is in your own variables), `Conflict` → 409
@@ -389,7 +392,7 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | A public type in a module | `Module_exposes_only_its_registration_class_and_migrations` fails | `internal` by default |
 | A new child added through its parent's collection, with an id the entity sets itself | EF Core takes it for an existing row and sends an `UPDATE`, which matches nothing: `DbUpdateConcurrencyException` | `.Property(x => x.Id).ValueGeneratedNever()` on the child, as on `SalesOrderLine` |
 | A line changes but its document's row does not | the ETag stays the same and a concurrent change is lost | change the header in the same method (`SalesOrder.LinesChanged` always sets `UpdatedAt`) |
-| Two requests add a line under the same ETag | the loser can fail on the line's unique index instead of the header's version, which would be a 500 | treat the unique violation as 412 too, after checking duplicates in the handler (`SalesOrderLineEndpoints.TrySaveAsync`) |
+| Two requests add a line under the same ETag | EF Core writes the line before the header, so the loser fails on the line's unique index instead of the header's version, which would be a 500 | save the header first (`SalesOrderLineEndpoints.ChangeOrderAsync`): the second request waits there and finds a new version |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, "A call from one module to another" |
 | Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside. If another module changes too: `CrossModuleTransaction` (§7) |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |

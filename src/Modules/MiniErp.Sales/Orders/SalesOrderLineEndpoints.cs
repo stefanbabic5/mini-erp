@@ -8,7 +8,6 @@ using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
-using Npgsql;
 
 namespace MiniErp.Sales.Orders;
 
@@ -95,25 +94,15 @@ internal static class SalesOrderLineEndpoints
         Created<SalesOrderResponse> created = null!;
         var amountTooLarge = false;
 
-        // One transaction for the line and the idempotency key (ADR-0015), from a fresh read: the checks above
-        // still hold, because any change of the order's lines or status also changes its version.
-        var outcome = await transaction.RunAsync(async () =>
+        var outcome = await ChangeOrderAsync(id, draft.Version, db, transaction, async order =>
         {
-            amountTooLarge = false;
-            await transaction.JoinAsync(db, cancellationToken);
-
-            var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
-            if (order.Version != draft.Version)
-            {
-                return false;
-            }
-
             amountTooLarge = !order.TryAddLine(item, request.Quantity!.Value, request.UnitPrice ?? item.UnitPrice);
-            if (amountTooLarge || !await TrySaveAsync(db, cancellationToken))
+            if (amountTooLarge)
             {
                 return false;
             }
 
+            await db.SaveChangesAsync(cancellationToken);
             ConcurrencyHeaders.SetETag(response, order.Version);
             created = TypedResults.Created($"/api/sales/orders/{order.Id}", SalesOrderResponse.From(order));
             await idempotentResponse.StoreAsync(created, cancellationToken);
@@ -133,18 +122,18 @@ internal static class SalesOrderLineEndpoints
         Guid lineId,
         UpdateSalesOrderLineRequest request,
         SalesDbContext db,
+        CrossModuleTransaction transaction,
         HttpRequest httpRequest,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var order = await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
-        var line = order?.Lines.SingleOrDefault(l => l.Id == lineId);
-        if (order is null || line is null)
+        var draft = await db.SalesOrders.AsNoTracking().Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (draft is null || draft.Lines.All(line => line.Id != lineId))
         {
             return TypedResults.NotFound();
         }
 
-        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, draft) is { } problem)
         {
             return problem;
         }
@@ -155,74 +144,93 @@ internal static class SalesOrderLineEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        if (!order.TryChangeLine(line, request.Quantity!.Value, request.UnitPrice!.Value))
+        Ok<SalesOrderResponse> ok = null!;
+        var amountTooLarge = false;
+
+        var outcome = await ChangeOrderAsync(id, draft.Version, db, transaction, async order =>
+        {
+            var line = order.Lines.Single(l => l.Id == lineId);
+            amountTooLarge = !order.TryChangeLine(line, request.Quantity!.Value, request.UnitPrice!.Value);
+            if (amountTooLarge)
+            {
+                return false;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            ok = TypedResults.Ok(SalesOrderResponse.From(order));
+            return true;
+        }, cancellationToken);
+
+        if (amountTooLarge)
         {
             return AmountTooLarge();
         }
 
-        if (!await TrySaveAsync(db, cancellationToken))
-        {
-            return ConcurrencyHeaders.PreconditionFailed();
-        }
-
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Ok(SalesOrderResponse.From(order));
+        return outcome == CrossModuleOutcome.Committed ? ok : ConcurrencyHeaders.PreconditionFailed();
     }
 
     private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> RemoveAsync(
         Guid id,
         Guid lineId,
         SalesDbContext db,
+        CrossModuleTransaction transaction,
         HttpRequest httpRequest,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var order = await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
-        var line = order?.Lines.SingleOrDefault(l => l.Id == lineId);
-        if (order is null || line is null)
+        var draft = await db.SalesOrders.AsNoTracking().Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (draft is null || draft.Lines.All(line => line.Id != lineId))
         {
             return TypedResults.NotFound();
         }
 
-        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, draft) is { } problem)
         {
             return problem;
         }
 
-        order.RemoveLine(line);
+        Ok<SalesOrderResponse> ok = null!;
 
-        if (!await TrySaveAsync(db, cancellationToken))
+        var outcome = await ChangeOrderAsync(id, draft.Version, db, transaction, async order =>
         {
-            return ConcurrencyHeaders.PreconditionFailed();
-        }
+            order.RemoveLine(order.Lines.Single(l => l.Id == lineId));
+            await db.SaveChangesAsync(cancellationToken);
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            ok = TypedResults.Ok(SalesOrderResponse.From(order));
+            return true;
+        }, cancellationToken);
 
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Ok(SalesOrderResponse.From(order));
+        return outcome == CrossModuleOutcome.Committed ? ok : ConcurrencyHeaders.PreconditionFailed();
     }
 
     /// <summary>
-    /// Saves the line and the order's totals in one transaction. False when another request changed the
-    /// order after our read. That shows in one of two ways: the order's row has a new version, or our new
-    /// line has the number or the item of a line the other request added (a unique index refuses it). The
-    /// handler has already checked both against the lines it read, so only a concurrent change can do that.
+    /// Runs a change of the order's lines in one transaction, on a fresh read of the version the caller has
+    /// checked: the lines and the status are part of that version, so the caller's checks still hold. The
+    /// order's row is saved before the lines, as in every operation on an order: two of them meet there, and
+    /// the second finds a new version. Not committed means that someone changed the order, or that
+    /// <paramref name="change"/> returned false.
     /// </summary>
-    private static async Task<bool> TrySaveAsync(SalesDbContext db, CancellationToken cancellationToken)
-    {
-        try
+    private static Task<CrossModuleOutcome> ChangeOrderAsync(
+        Guid id,
+        uint expectedVersion,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        Func<SalesOrder, Task<bool>> change,
+        CancellationToken cancellationToken) =>
+        transaction.RunAsync(async () =>
         {
+            await transaction.JoinAsync(db, cancellationToken);
+            var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
+            if (order.Version != expectedVersion)
+            {
+                return false;
+            }
+
+            order.Touch();
             await db.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return false;
-        }
-        catch (DbUpdateException exception)
-            when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            return false;
-        }
-    }
+            return await change(order);
+        }, cancellationToken);
 
     private static ValidationProblem AmountTooLarge() =>
         TypedResults.ValidationProblem(new Dictionary<string, string[]>

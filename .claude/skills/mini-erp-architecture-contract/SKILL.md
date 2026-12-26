@@ -58,9 +58,10 @@ Terms, defined once:
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
-| One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST` (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
+| One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST`, and by changing and removing an order line (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
 | Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
+| An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -93,6 +94,7 @@ check (mini-erp-change-control §6).
 | I20 | No release is committed after a block of its customer, item or warehouse was committed (ADR-0014). | `SELECT ... FOR SHARE` on the three inside the release's transaction | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `A_release_does_not_wait_for_another_release_of_the_same_customer_item_and_warehouse` |
 | I21 | No shipment is committed after a block of its customer was committed (ADR-0014). | The same lock on the customer (`CustomerLock`) inside the shipment's transaction | `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress` |
 | I22 | A stored idempotency key exists exactly when its work was committed (BR-14, ADR-0015). | `IdempotentResponse.StoreAsync` joins the transaction of the work and is its last step; the application role cannot change a record | `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer` |
+| I23 | Every operation on a sales order takes the order's row before its lines, so two of them never hold what the other waits for (a deadlock). | `SalesOrder.Touch` is saved first: `ChangeOrderAsync` for lines, `GiveStockBackAsync`, `ShipmentEndpoints.PostAsync`. A release changes no lines | `A_line_change_waits_for_the_order_before_it_touches_the_line`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -193,7 +195,10 @@ missing.
 
 ### Open design questions
 
-None open.
+For phase 3, the maintainer decides:
+- where `EInvoiceStatus` lives: only in `EInvoiceSubmission`, or on the posted invoice with an `UPDATE`
+  grant (specification §4.4, ADR-0012);
+- which library makes the PDF (specification §10).
 
 Decided:
 
@@ -259,11 +264,6 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    default of 100, and PostgreSQL reserves a few for superusers, so under enough load a request fails
    with `53300` (a 500) instead of waiting. The test host is limited (`ApiFactory`, `MaxPoolSize`);
    the API's own limit is planned for phase 4, with the load test (specification §8).
-9. **A line edit and a shipment of the same order could deadlock.** `PUT` and `DELETE` of an order line
-   save the line before the order's row, a shipment the other way round. The database would abort one of
-   them, which answers 500. It needs an edit that started before the release and is still running when the
-   shipment starts. One manual attempt to force it did not reproduce it (2026-12-26; there is no test), so it is
-   noted, not fixed.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 

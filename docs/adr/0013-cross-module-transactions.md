@@ -32,3 +32,4 @@ Releasing a sales order changes two modules: Sales sets the order's status, Inve
 
 ## Notes
 - **2026-12-26:** [ADR-0015](0015-idempotency-keys.md) changes one point: a `POST` that accepts an idempotency key uses the component even when only one module writes, because the key is saved in the same transaction. The rest of the decision is unchanged.
+- **2026-12-26:** [ADR-0016](0016-shared-transaction-for-several-writes.md) replaces the point "Operations that stay inside one module do not use the component": the number of writes decides, not the number of modules. The rest of this record stays in force.

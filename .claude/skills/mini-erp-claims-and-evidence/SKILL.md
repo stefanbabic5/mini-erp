@@ -57,10 +57,10 @@ If a claim fails one of these, either narrow it until it passes, or label it:
 "planned (phase 3)", "decided in ADR-0005, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
-visitor reads, and nothing in the repository checks it. On 2026-11-15 it reads:
+visitor reads, and nothing in the repository checks it. On 2026-12-26 it reads:
 "Multi-tenant ERP backend on .NET 10 and PostgreSQL that rebuilds how Business
-Central posts documents. Phase 1 of 4 done: tenancy, auth, number series, items,
-customers." Update it in the same step that marks a phase done in specification §8
+Central posts documents. Phases 1 and 2 of 4 done: tenancy, auth, inventory ledger,
+sales orders with stock reservation, shipments." Update it in the same step that marks a phase done in specification §8
 and the README (changing it is a repository setting: the maintainer's go-ahead first), and
 never let it name something that is only decided. Read it with
 `gh api repos/stefanbabic5/mini-erp --jq .description`.
@@ -101,7 +101,7 @@ unless another command is given.
 | A `POST` repeated with the same `Idempotency-Key` does its work once and returns the original response (BR-14) | `BR14_every_post_can_be_repeated_and_does_its_work_once` (every `POST`, one after the other), `BR14_repeating_a_posting_returns_the_original_response_and_posts_once`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer`, `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all` | in parallel only for receipts, adjustments, customers, order lines and releases (`BR14_parallel_requests_with_one_key_all_get_the_answer_of_the_one_that_did_the_work`) |
 | An operation across Sales and Inventory is saved whole or not at all (ADR-0013) | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` | |
 | A release and a block of its customer, item or warehouse wait for each other (ADR-0014) | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` | releases; a shipment and a block of its customer too (`BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`); creating an order, adding a line and posting a receipt read the flag without a lock |
-| Fifteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 (no gapless numbers yet) is half built (§3) |
+| Sixteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 (no gapless numbers yet) is half built (§3) |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
@@ -173,7 +173,7 @@ rows from §3 to §2. Re-verify:
 dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
 ls src/Modules/MiniErp.Invoicing                         # more than the module class? then revisit §3
-ls docs/adr/ | wc -l                                     # ADR count (15 records + README on 2026-12-26)
+ls docs/adr/ | wc -l                                     # ADR count (16 records + README on 2026-12-26)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds
 gh api repos/stefanbabic5/mini-erp --jq .description     # the repository description (§1, last paragraph)

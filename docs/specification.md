@@ -294,4 +294,4 @@ Every library is checked against [ADR-0007](adr/0007-free-dependencies-only.md) 
 
 ## 12. Open questions
 
-None at the moment.
+For phase 3: where `EInvoiceStatus` lives (§4.4) and which PDF library to use (§10).
