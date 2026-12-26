@@ -40,6 +40,12 @@ public sealed class IdempotentResponse
     public Task StoreAsync<T>(Created<T> result, CancellationToken cancellationToken) =>
         StoreAsync(result.StatusCode, result.Value, result.Location, cancellationToken);
 
+    public Task StoreAsync<T>(Ok<T> result, CancellationToken cancellationToken) =>
+        StoreAsync(result.StatusCode, result.Value, location: null, cancellationToken);
+
+    public Task StoreAsync(NoContent result, CancellationToken cancellationToken) =>
+        StoreAsync(result.StatusCode, value: null, location: null, cancellationToken);
+
     private async Task StoreAsync(int status, object? value, string? location, CancellationToken cancellationToken)
     {
         if (_key is null)

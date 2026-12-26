@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Catalog.Contracts;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
 using Npgsql;
 
@@ -23,7 +25,8 @@ internal static class SalesOrderLineEndpoints
         lines.MapPost("/", AddAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("AddSalesOrderLine")
-            .WithSummary("Adds a line to a draft order. Without a unit price it gets the item's price. Requires If-Match with the order's ETag.");
+            .WithSummary("Adds a line to a draft order. Without a unit price it gets the item's price. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         lines.MapPut("/{lineId:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
@@ -43,17 +46,19 @@ internal static class SalesOrderLineEndpoints
         AddSalesOrderLineRequest request,
         SalesDbContext db,
         ICatalogItems catalogItems,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         HttpRequest httpRequest,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
-        var order = await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
-        if (order is null)
+        var draft = await db.SalesOrders.AsNoTracking().Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (draft is null)
         {
             return TypedResults.NotFound();
         }
 
-        if (SalesOrderProblems.CheckDraft(httpRequest, order) is { } problem)
+        if (SalesOrderProblems.CheckDraft(httpRequest, draft) is { } problem)
         {
             return problem;
         }
@@ -77,28 +82,50 @@ internal static class SalesOrderLineEndpoints
             return SalesOrderProblems.Conflict("catalog.item_blocked", "The item is blocked.", "A blocked item cannot be added to an order (BR-11).");
         }
 
-        if (order.Lines.Any(line => line.ItemId == item.Id))
+        if (draft.Lines.Any(line => line.ItemId == item.Id))
         {
             return SalesOrderProblems.Conflict("sales.item_already_on_order", "The item is already on the order.", "An item is on an order at most once (BR-18). Change the quantity of its line instead.");
         }
 
-        if (order.Lines.Count >= SalesOrder.MaxLines)
+        if (draft.Lines.Count >= SalesOrder.MaxLines)
         {
             return SalesOrderProblems.Conflict("sales.too_many_lines", "The order is full.", $"An order has at most {SalesOrder.MaxLines} lines.");
         }
 
-        if (!order.TryAddLine(item, request.Quantity!.Value, request.UnitPrice ?? item.UnitPrice))
+        Created<SalesOrderResponse> created = null!;
+        var amountTooLarge = false;
+
+        // One transaction for the line and the idempotency key (ADR-0015), from a fresh read: the checks above
+        // still hold, because any change of the order's lines or status also changes its version.
+        var outcome = await transaction.RunAsync(async () =>
+        {
+            amountTooLarge = false;
+            await transaction.JoinAsync(db, cancellationToken);
+
+            var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
+            if (order.Version != draft.Version)
+            {
+                return false;
+            }
+
+            amountTooLarge = !order.TryAddLine(item, request.Quantity!.Value, request.UnitPrice ?? item.UnitPrice);
+            if (amountTooLarge || !await TrySaveAsync(db, cancellationToken))
+            {
+                return false;
+            }
+
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            created = TypedResults.Created($"/api/sales/orders/{order.Id}", SalesOrderResponse.From(order));
+            await idempotentResponse.StoreAsync(created, cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        if (amountTooLarge)
         {
             return AmountTooLarge();
         }
 
-        if (!await TrySaveAsync(db, cancellationToken))
-        {
-            return ConcurrencyHeaders.PreconditionFailed();
-        }
-
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Created($"/api/sales/orders/{order.Id}", SalesOrderResponse.From(order));
+        return outcome == CrossModuleOutcome.Committed ? created : ConcurrencyHeaders.PreconditionFailed();
     }
 
     private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(

@@ -7,6 +7,7 @@ using MiniErp.Catalog.Contracts;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
 
@@ -25,22 +26,26 @@ internal static class SalesOrderActionEndpoints
         order.MapPost("/release", ReleaseAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("ReleaseSalesOrder")
-            .WithSummary("Releases a draft order and reserves the quantity of every line, all or nothing. Requires If-Match with the order's ETag.");
+            .WithSummary("Releases a draft order and reserves the quantity of every line, all or nothing. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         order.MapPost("/reopen", ReopenAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("ReopenSalesOrder")
-            .WithSummary("Turns a released order back into a draft and removes its reservations. Requires If-Match with the order's ETag.");
+            .WithSummary("Turns a released order back into a draft and removes its reservations. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         order.MapPost("/cancel", CancelAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("CancelSalesOrder")
-            .WithSummary("Cancels a draft or released order for good and removes its reservations. Requires If-Match with the order's ETag.");
+            .WithSummary("Cancels a draft or released order for good and removes its reservations. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         order.MapPost("/close-remainder", CloseRemainderAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("CloseSalesOrderRemainder")
-            .WithSummary("Gives up what a partially shipped order has not shipped yet, for good, and removes its reservations. Requires If-Match with the order's ETag.");
+            .WithSummary("Gives up what a partially shipped order has not shipped yet, for good, and removes its reservations. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         return sales;
     }
@@ -49,6 +54,7 @@ internal static class SalesOrderActionEndpoints
         Guid id,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockReservations reservations,
         IInventoryWarehouses warehouses,
         ICatalogItems catalogItems,
@@ -73,7 +79,7 @@ internal static class SalesOrderActionEndpoints
             return SalesOrderProblems.Conflict("sales.order_has_no_lines", "The order has no lines.", "Only an order with lines can be released.");
         }
 
-        SalesOrder order = null!;
+        Ok<SalesOrderResponse> ok = null!;
         ProblemHttpResult? blocker = null;
         IReadOnlyList<StockReservationShortage> shortages = [];
 
@@ -84,7 +90,7 @@ internal static class SalesOrderActionEndpoints
             blocker = null;
             await transaction.JoinAsync(db, cancellationToken);
 
-            order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
+            var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
             if (order.Version != draft.Version)
             {
                 return false;
@@ -105,7 +111,15 @@ internal static class SalesOrderActionEndpoints
                 order.WarehouseId,
                 order.Lines.Select(line => new StockReservationLine(line.Id, line.ItemId, line.Quantity)).ToList(),
                 cancellationToken);
-            return shortages.Count == 0;
+            if (shortages.Count > 0)
+            {
+                return false;
+            }
+
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            ok = TypedResults.Ok(SalesOrderResponse.From(order));
+            await idempotentResponse.StoreAsync(ok, cancellationToken);
+            return true;
         }, cancellationToken);
 
         if (outcome == CrossModuleOutcome.Conflict)
@@ -124,14 +138,14 @@ internal static class SalesOrderActionEndpoints
             return shortages.Count > 0 ? SalesOrderProblems.InsufficientStock(shortages) : ConcurrencyHeaders.PreconditionFailed();
         }
 
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Ok(SalesOrderResponse.From(order));
+        return ok;
     }
 
     private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> ReopenAsync(
         Guid id,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockReservations reservations,
         HttpRequest httpRequest,
         HttpResponse response,
@@ -142,12 +156,13 @@ internal static class SalesOrderActionEndpoints
                 ? null
                 : SalesOrderProblems.Conflict("sales.order_not_released", "The order is not released.", $"The order is {order.Status}; only a released order can be reopened."),
             order => order.Reopen(),
-            db, transaction, reservations, httpRequest, response, cancellationToken);
+            db, transaction, idempotentResponse, reservations, httpRequest, response, cancellationToken);
 
     private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> CancelAsync(
         Guid id,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockReservations reservations,
         HttpRequest httpRequest,
         HttpResponse response,
@@ -158,12 +173,13 @@ internal static class SalesOrderActionEndpoints
                 ? null
                 : SalesOrderProblems.Conflict("sales.order_cannot_be_cancelled", "The order cannot be cancelled.", $"The order is {order.Status}; only a draft or a released order can be cancelled."),
             order => order.Cancel(),
-            db, transaction, reservations, httpRequest, response, cancellationToken);
+            db, transaction, idempotentResponse, reservations, httpRequest, response, cancellationToken);
 
     private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> CloseRemainderAsync(
         Guid id,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockReservations reservations,
         HttpRequest httpRequest,
         HttpResponse response,
@@ -174,7 +190,7 @@ internal static class SalesOrderActionEndpoints
                 ? null
                 : SalesOrderProblems.Conflict("sales.order_not_partially_shipped", "The order is not partially shipped.", $"The order is {order.Status}; only a partially shipped order has a remainder to close (BR-16)."),
             order => order.CloseRemainder(),
-            db, transaction, reservations, httpRequest, response, cancellationToken);
+            db, transaction, idempotentResponse, reservations, httpRequest, response, cancellationToken);
 
     /// <summary>
     /// What reopen, cancel and closing the remainder share: change the status and remove the order's reservations, in one
@@ -187,6 +203,7 @@ internal static class SalesOrderActionEndpoints
         Action<SalesOrder> changeStatus,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockReservations reservations,
         HttpRequest httpRequest,
         HttpResponse response,
@@ -203,14 +220,14 @@ internal static class SalesOrderActionEndpoints
             return problem;
         }
 
-        SalesOrder order = null!;
+        Ok<SalesOrderResponse> ok = null!;
 
         // The same steps as in a release: the order's row first, then its lines and the stock, all from a fresh read.
         var outcome = await transaction.RunAsync(async () =>
         {
             await transaction.JoinAsync(db, cancellationToken);
 
-            order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
+            var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == id, cancellationToken);
             if (order.Version != current.Version)
             {
                 return false;
@@ -221,6 +238,10 @@ internal static class SalesOrderActionEndpoints
             changeStatus(order);
             await db.SaveChangesAsync(cancellationToken);
             await reservations.RemoveAsync(order.Lines.Select(line => line.Id).ToList(), cancellationToken);
+
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            ok = TypedResults.Ok(SalesOrderResponse.From(order));
+            await idempotentResponse.StoreAsync(ok, cancellationToken);
             return true;
         }, cancellationToken);
 
@@ -235,8 +256,7 @@ internal static class SalesOrderActionEndpoints
             return ConcurrencyHeaders.PreconditionFailed();
         }
 
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Ok(SalesOrderResponse.From(order));
+        return ok;
     }
 
     /// <summary>

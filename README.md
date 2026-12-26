@@ -133,7 +133,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines, release with stock reservation under concurrency, reopen, cancel; done), shipments (partial, with back order; done), closing the remainder (done), idempotency keys (stock receipts and adjustments done, the other `POST`s follow) | in progress |
+| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines, release with stock reservation under concurrency, reopen, cancel; done), shipments (partial, with back order; done), closing the remainder (done), idempotency keys on every `POST` (done) | in progress |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

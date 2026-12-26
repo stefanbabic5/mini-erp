@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
@@ -26,7 +27,8 @@ internal static class ShipmentEndpoints
         sales.MapPost("/orders/{id:guid}/shipments", PostAsync)
             .RequireAuthorization(Permissions.ShipmentsWrite)
             .WithName("PostShipment")
-            .WithSummary("Ships the listed quantities of a released order; what is left stays reserved. Requires If-Match with the order's ETag.");
+            .WithSummary("Ships the listed quantities of a released order; what is left stays reserved. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
 
         sales.MapGet("/shipments/{id:guid}", GetAsync)
             .RequireAuthorization(Permissions.OrdersRead)
@@ -50,6 +52,7 @@ internal static class ShipmentEndpoints
         PostShipmentRequest request,
         SalesDbContext db,
         CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         IStockShipments stock,
         INumberSeriesService numberSeries,
         ITenantContext tenant,
@@ -101,7 +104,7 @@ internal static class ShipmentEndpoints
         var postedAt = DateTimeOffset.UtcNow;
         var postedBy = user.Identity?.Name ?? string.Empty;
 
-        PostedShipment shipment = null!;
+        Created<ShipmentResponse> created = null!;
         var customerBlocked = false;
 
         // Runs again from a fresh read when another transaction changed the same rows (ADR-0008).
@@ -129,7 +132,7 @@ internal static class ShipmentEndpoints
             order.Touch();
             await db.SaveChangesAsync(cancellationToken);
 
-            shipment = order.Ship(quantities, no, postedAt, postedBy);
+            var shipment = order.Ship(quantities, no, postedAt, postedBy);
             db.Shipments.Add(shipment);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -138,6 +141,9 @@ internal static class ShipmentEndpoints
                     no, postedAt, postedBy,
                     shipment.Lines.Select(line => new StockShipmentLine(line.SalesOrderLineId, line.Quantity)).ToList()),
                 cancellationToken);
+
+            created = TypedResults.Created($"/api/sales/shipments/{shipment.Id}", ShipmentResponse.From(shipment));
+            await idempotentResponse.StoreAsync(created, cancellationToken);
             return true;
         }, cancellationToken);
 
@@ -154,7 +160,7 @@ internal static class ShipmentEndpoints
                 : ConcurrencyHeaders.PreconditionFailed();
         }
 
-        return TypedResults.Created($"/api/sales/shipments/{shipment.Id}", ShipmentResponse.From(shipment));
+        return created;
     }
 
     /// <summary>A line ships more than is still reserved for it (BR-04). The whole shipment is refused.</summary>

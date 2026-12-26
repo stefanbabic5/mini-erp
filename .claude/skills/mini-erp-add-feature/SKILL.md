@@ -260,10 +260,14 @@ Copy `ItemEndpoints.cs`. For each endpoint:
 - [ ] A new state-changing `POST` accepts an `Idempotency-Key` (BR-14, ADR-0015): add
       `.AcceptsIdempotencyKey()`, do the writes in `CrossModuleTransaction.RunAsync`, and end the
       unit of work with `await idempotentResponse.StoreAsync(result, cancellationToken)`, after the
-      ETag is set. Validation, the document number and calls to contracts that do not join stay
-      before the transaction. Reference: `Inventory/Receipts/ReceiptEndpoints.PostAsync`. Test it
-      by repeating a request (`IdempotencyKeyTests`): a handler that forgets to store still works,
-      but does the work twice.
+      ETag is set. **Load what you change inside the unit**: after a concurrent change the tracked
+      entities are forgotten and the unit runs again, so a change made to an entity loaded before it
+      would be lost while the request answers success. Validation, the document number and calls to contracts that do not join stay
+      before the transaction. Reference: `Inventory/Receipts/ReceiptEndpoints.PostAsync`. Add it
+      to `IdempotentEndpointsTests.BR14_every_post_can_be_repeated_and_does_its_work_once`, which fails
+      until every `POST` is repeated there: a handler that forgets to store still works, but does the
+      work twice. That test cannot see it for an action that answers an empty 204; prove those by their
+      effect (`BR14_a_late_repeat_of_a_block_or_unblock_does_not_undo_what_came_after_it`).
 - [ ] A new conflict code follows `<module>.<snake_case>`. Reuse one that already means the
       same: `inventory.insufficient_stock` is also the code for a release that lacks stock
       (ADR-0008).
@@ -371,7 +375,8 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
    document then meet at its row, and the second answers 412. The other way round it fails on
    the unique index of the reservations.
 5. Map the outcomes: `Refused` (the reason is in your own variables), `Conflict` → 409
-   `inventory.concurrent_update`.
+   `inventory.concurrent_update` for stock, `ConcurrencyHeaders.ConcurrentUpdate`
+   (`platform.concurrent_update`) for an action on master data.
 6. List the operation in `CLAUDE.md`, "Transactions across modules" (ADR-0001 asks for it).
 
 ## 8. Traps

@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Inventory.Contracts;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 using MiniErp.Platform.Time;
@@ -37,7 +39,8 @@ internal static class SalesOrderEndpoints
         orders.MapPost("/", CreateAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("CreateSalesOrder")
-            .WithSummary("Creates a draft order for a customer and a warehouse; the number comes from the tenant's SO series. Without an order date it gets today's date in Belgrade.");
+            .WithSummary("Creates a draft order for a customer and a warehouse; the number comes from the tenant's SO series. Without an order date it gets today's date in Belgrade.")
+            .AcceptsIdempotencyKey();
 
         orders.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.OrdersWrite)
@@ -99,6 +102,8 @@ internal static class SalesOrderEndpoints
         IInventoryWarehouses warehouses,
         INumberSeriesService numberSeries,
         TimeProvider clock,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
         HttpResponse response,
         CancellationToken cancellationToken)
     {
@@ -154,11 +159,23 @@ internal static class SalesOrderEndpoints
         // Like Order Date from the work date in BC: today unless the user gives another date.
         var orderDate = request.OrderDate ?? BusinessCalendar.Today(clock);
         var order = new SalesOrder(no, customer, warehouse.Id, orderDate);
-        db.SalesOrders.Add(order);
-        await db.SaveChangesAsync(cancellationToken);
+        Created<SalesOrderResponse> created = null!;
 
-        ConcurrencyHeaders.SetETag(response, order.Version);
-        return TypedResults.Created($"/api/sales/orders/{order.Id}", SalesOrderResponse.From(order));
+        // One transaction for the order and the idempotency key (ADR-0015). It only inserts, so it never
+        // meets a concurrent change and never runs twice.
+        await transaction.RunAsync(async () =>
+        {
+            await transaction.JoinAsync(db, cancellationToken);
+            db.SalesOrders.Add(order);
+            await db.SaveChangesAsync(cancellationToken);
+
+            ConcurrencyHeaders.SetETag(response, order.Version);
+            created = TypedResults.Created($"/api/sales/orders/{order.Id}", SalesOrderResponse.From(order));
+            await idempotentResponse.StoreAsync(created, cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return created;
     }
 
     private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ValidationProblem, ProblemHttpResult>> UpdateAsync(

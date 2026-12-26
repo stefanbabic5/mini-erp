@@ -58,9 +58,9 @@ Terms, defined once:
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
-| One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by `Sales/Orders/SalesOrderActionEndpoints.cs` with `Inventory/Reservations/` | everything between two Commits is one transaction, whichever codeunit wrote it |
+| One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST` (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
-| Idempotency keys saved in the transaction of the work (Proposed) | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by the receipts and adjustments of Inventory | no equivalent in BC |
+| Idempotency keys saved in the transaction of the work (Proposed) | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -190,7 +190,6 @@ missing. The first row is partly built.
 | Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. The database enforces it since 2026-12-23 (ADR-0012: the API's role has only SELECT and INSERT on the ledger and posted documents). Nothing missing for receipts |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
-| Idempotency keys (BR-14) | [0015](../../../docs/adr/0015-idempotency-keys.md) (Proposed) | **Partly built (2026-12-26):** the mechanism, stock receipts and adjustments. The other `POST`s follow |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions for phase 2
@@ -261,6 +260,11 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    default of 100, and PostgreSQL reserves a few for superusers, so under enough load a request fails
    with `53300` (a 500) instead of waiting. The test host is limited (`ApiFactory`, `MaxPoolSize`);
    the API's own limit is planned for phase 4, with the load test (specification §8).
+9. **A line edit and a shipment of the same order could deadlock.** `PUT` and `DELETE` of an order line
+   save the line before the order's row, a shipment the other way round. The database would abort one of
+   them, which answers 500. It needs an edit that started before the release and is still running when the
+   shipment starts. One manual attempt to force it did not reproduce it (2026-12-26; there is no test), so it is
+   noted, not fixed.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 
