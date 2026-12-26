@@ -61,6 +61,7 @@ Terms, defined once:
 | One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST`, and by changing and removing an order line (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
 | Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
+| An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) (Proposed) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs

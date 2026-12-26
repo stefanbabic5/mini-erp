@@ -21,6 +21,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0013](0013-cross-module-transactions.md) | One database transaction across modules through a Platform component | Accepted |
 | [0014](0014-shared-row-locks-for-blocked-checks.md) | A release locks the master data it checks | Accepted |
 | [0015](0015-idempotency-keys.md) | Idempotency keys are saved in the transaction of the work | Accepted |
+| [0016](0016-shared-transaction-for-several-writes.md) | Every operation with more than one write uses the shared transaction | Proposed |
 
 ## Template
 
