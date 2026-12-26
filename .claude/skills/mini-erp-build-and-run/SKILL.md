@@ -77,7 +77,7 @@ after pulling new migrations: the API does not migrate.
 `dotnet run` keeps the terminal. Stop it with Ctrl+C.
 
 **The fresh-clone check** (what backs the README's "a fresh clone runs"; done for PR #9
-on 2026-11-14, not repeated on 2026-11-15). Repeat it after any change to
+on 2026-11-14, repeated on 2026-12-26 at the end of phase 2). Repeat it after any change to
 `compose.yaml`, the realm file or the README's quick start:
 
 1. Stop the regular stack so its ports are free: `docker compose stop`.

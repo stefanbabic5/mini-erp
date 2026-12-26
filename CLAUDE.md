@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-26):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 (inventory and sales orders) in progress: warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), sales orders with lines and stored amounts, their release with stock reservation, reopen, cancel, partial shipments and closing the remainder, a cursor-paged order list, the inventory ledger and the database roles that make the ledger and posted documents append-only done. Idempotency keys on every state-changing `POST` done. ADRs 0001–0014 are `Accepted`, 0015 is `Proposed`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-26):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 complete (inventory and sales orders): warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), sales orders with lines and stored amounts, their release with stock reservation, reopen, cancel, partial shipments and closing the remainder, a cursor-paged order list, the inventory ledger and the database roles that make the ledger and posted documents append-only, and idempotency keys on every state-changing `POST`. Next: phase 3 (invoicing and e-invoicing). ADRs 0001–0015 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -63,7 +63,7 @@ Guidance for Claude Code sessions in this repository.
 - **Keycloak** ([ADR-0006](docs/adr/0006-keycloak-for-identity.md)) as OIDC provider; tests sign their own tokens (`tests/MiniErp.IntegrationTests/TestTokens.cs`).
 - **Security** (`src/MiniErp.Platform/Security/`): endpoints require a *permission* (`Permissions`, used as the policy name), never a role; `RolePermissions` is the only role → permission matrix (specification §2). A fallback policy makes every endpoint require an authenticated user with a valid `tenant_id` unless it calls `AllowAnonymous()`. Code gets the tenant from `ITenantContext`, never from the request.
 - **Database roles** ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)): the API connects as `mini_erp_app` (created by `deploy/postgres/init/`), which may not change the schema and may only read and insert the ledger and posted documents (BR-01, BR-06). `src/MiniErp.Migrator` applies the migrations as the owner; the API never migrates. **Every migration that creates a table grants the application role exactly what the code needs on it** (see the `GrantApplicationRole` migrations) and adds the table to `DatabasePrivilegeTests`.
-- Decided, not built yet (phases 2 and 3):
+- Decided, not built yet (phase 3):
   - **Transactional outbox** ([ADR-0005](docs/adr/0005-transactional-outbox.md)) for e-invoice submission; at-least-once delivery, idempotent handlers.
   - **Invoice numbers** are gapless through a row lock on the number series ([ADR-0009](docs/adr/0009-document-numbering.md)).
 
@@ -170,6 +170,6 @@ Planned, not written (each waits for something real to ground it):
 
 | Skill | Waits for |
 |---|---|
-| `mini-erp-debugging-playbook`, `mini-erp-failure-archaeology` | real failure history; phase 1 has no reverts and no incidents to record |
+| `mini-erp-debugging-playbook`, `mini-erp-failure-archaeology` | real failure history; phases 1 and 2 have no reverts and no production incidents to record |
 | `mini-erp-domain-reference` | phases 2 to 4 putting posting, the ledger and e-invoicing into code |
 | `mini-erp-diagnostics-and-tooling` | measurements to interpret (traces, the phase 4 load test) |

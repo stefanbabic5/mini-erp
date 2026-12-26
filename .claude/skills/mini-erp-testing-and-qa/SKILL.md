@@ -329,12 +329,8 @@ From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 | BR-14 | `IdempotencyKeyTests` (how the key works), `IdempotentEndpointsTests` (every `POST`) | complete |
 | BR-05 | nothing | not built |
 
-What each phase 2 rule will need as proof (from specification §6 and §8, ADR-0004,
-ADR-0008):
-
-| Rule | Proof it needs |
-|---|---|
-| ledger and balance reconcile | exists: `Ledger_and_balances_reconcile` (and inside the parallel receipt test); keep calling `ShouldReconcileAsync` from every new posting test |
+The ledger and the balances reconcile (specification §8, ADR-0004): `Ledger_and_balances_reconcile`,
+and `ShouldReconcileAsync` at the end of the posting tests. Call it from every new posting test.
 
 Which test protects which architectural invariant (tenancy, security, boundaries): the
 table in mini-erp-architecture-contract §2.

@@ -10,8 +10,8 @@ description: >
   reference, a public type, a Contracts namespace, a cross-module call or
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
-  allowed here", and when planning phase 2 work (warehouses, inventory ledger, sales
-  orders, stock reservation) to see which decisions are taken, which are not built
+  allowed here", and when planning phase 3 work (invoices, gapless numbers, the
+  outbox, e-invoicing) to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
 ---
@@ -60,7 +60,7 @@ Terms, defined once:
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
 | One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST` (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
-| Idempotency keys saved in the transaction of the work (Proposed) | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
+| Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -136,7 +136,7 @@ Consequences you must respect:
 ## 4. How a request is authorized
 
 `Program.cs` order: `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
-→ `UseAuthorization` → endpoints.
+→ `UseAuthorization` → `UseIdempotencyKeys` → endpoints.
 
 - No token, expired token, wrong audience, untrusted key: **401**.
 - Valid token without a valid tenant, or without the permission: **403**.
@@ -183,18 +183,17 @@ are listed in `CLAUDE.md`; the recipe is mini-erp-add-feature §7.
 ## 6. Decided but not built
 
 Do not describe the missing part of any of these as existing; the last column says what is
-missing. The first row is partly built.
+missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Append-only inventory ledger with a balance projection (BR-01). BC: Item Ledger Entry | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | **Partly built (2026-12-23):** entities, receipts writing entries and balances in one transaction, and the reconciliation test (`Ledger_and_balances_reconcile`) exist; no code path updates or deletes an entry. The database enforces it since 2026-12-23 (ADR-0012: the API's role has only SELECT and INSERT on the ledger and posted documents). Nothing missing for receipts |
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
 | Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
-### Open design questions for phase 2
+### Open design questions
 
-None open. ADR-0015 (idempotency keys) is `Proposed` until the maintainer accepts it.
+None open.
 
 Decided:
 
@@ -281,7 +280,7 @@ Fixing any of these is a normal change through change control, not a silent clea
 ## Provenance and maintenance
 
 Written 2026-11-15 from the ADRs, `src/MiniErp.Platform`, the implemented modules and the
-test suite; updated 2026-12-25. Re-verify what may drift:
+test suite; updated 2026-12-26. Re-verify what may drift:
 
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3

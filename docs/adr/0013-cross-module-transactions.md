@@ -29,3 +29,6 @@ Releasing a sales order changes two modules: Sales sets the order's status, Inve
 - A contract's signature does not show that the call must run inside a shared transaction. The contract's documentation says so, and the implementation refuses to run outside one.
 - The transaction holds row locks from the first write or locking read to the commit, so units of work must stay short.
 - Splitting a module into its own service would still need a saga for these operations, as ADR-0001 says.
+
+## Notes
+- **2026-12-26:** [ADR-0015](0015-idempotency-keys.md) changes one point: a `POST` that accepts an idempotency key uses the component even when only one module writes, because the key is saved in the same transaction. The rest of the decision is unchanged.

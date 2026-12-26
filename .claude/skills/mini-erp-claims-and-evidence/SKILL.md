@@ -54,7 +54,7 @@ A claim may be made when all four hold:
    reproduces them.
 
 If a claim fails one of these, either narrow it until it passes, or label it:
-"planned (phase 2)", "decided in ADR-0005, not built yet".
+"planned (phase 3)", "decided in ADR-0005, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
 visitor reads, and nothing in the repository checks it. On 2026-11-15 it reads:
@@ -83,7 +83,7 @@ unless another command is given.
 | No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428`, `Adding_a_line_with_a_stale_etag_answers_412_and_without_one_428`, `Changing_or_removing_a_line_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses and draft sales orders, every change of an order line, and release, reopen, cancel, closing the remainder and shipments (`A_stale_etag_answers_412_and_a_missing_one_428` in `ShipmentTests` and `SalesOrderCloseRemainderTests`; `Release_with_a_stale_etag_answers_412_and_without_one_428`, `A_stale_etag_answers_412_and_a_missing_one_428`); block and unblock are not version-checked |
 | 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); not invoice numbers |
 | Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests`, ADR-0011 | assembly references and public types; not SQL across schemas |
-| A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile` | receipts only |
+| A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile`; for adjustments `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, for shipments `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | the counts of 20 are for receipts |
 | The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts, adjustments and shipments are the only posted documents today; a database superuser can still change anything |
 | Stock never goes below zero: 20 parallel negative adjustments against 10 units give exactly 10 successes and a balance of 0; the database refuses a negative balance too (BR-03) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_the_database_refuses_a_negative_balance` | adjustments only; releases: the row "No overselling" |
 | Integration tests run the real API against real PostgreSQL in Docker | `tests/MiniErp.IntegrationTests/ApiFactory.cs` (Testcontainers, `WebApplicationFactory`) | |
@@ -93,7 +93,7 @@ unless another command is given.
 | Items, customers and warehouses cannot be deleted through the API (no delete endpoint); they are blocked instead | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted`, `Customers_cannot_be_deleted`, `BR11_block_and_unblock_change_the_flag` | a blocked customer gets no new order (`BR11_a_blocked_customer_gets_no_new_order`), a blocked warehouse no receipt and no new order (the `BR17_` tests); a blocked item cannot be added to an order (`BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`); a draft with any of the three blocked is not released (`BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`) |
 | Errors are RFC 9457 Problem Details with a stable `code` for conflicts | `Unknown_route_answers_404_as_problem_details`; the 409 tests read `code` | list the codes from the code: mini-erp-add-feature §6 |
 | Readiness fails while PostgreSQL is unreachable, liveness stays up | `Readiness_probe_answers_503_when_postgres_is_unreachable_while_liveness_stays_healthy` | |
-| One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14 | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
+| One-command local start; a fresh clone runs | PR #9 describes the fresh-clone check done on 2026-11-14; repeated on 2026-12-26 at the end of phase 2; that pull request lists the steps | a manual check, not automated; repeat it (mini-erp-build-and-run §2) before repeating the claim after changes to compose or the quick start |
 | No overselling: 20 parallel releases with stock for 8 give exactly 8 successes, and `Available` never goes below zero (BR-02, goal G2) | `BR02_parallel_releases_never_make_available_negative` | the test's numbers, not a throughput claim |
 | Reopen and cancel give the reserved stock back exactly once, also in parallel with releases | `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact` | |
 | The same partial shipment sent 10 times in parallel is posted once, the rest answer 412; shipments and releases in parallel keep the balances exact | `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | needs `If-Match` |
@@ -122,7 +122,7 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP", "invoicing", "sales orders" as existing features | Inventory has warehouses, receipts, adjustments, the ledger and reservations; Invoicing is an empty module; Sales has customers and orders with release, reopen, cancel, shipments and closing the remainder | the phase that builds them |
+| "Complete ERP" and "invoicing" as existing features | Invoicing is an empty module; what exists ends with posted shipments | phase 3 |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim
@@ -166,14 +166,14 @@ Rules of thumb:
 ## Provenance and maintenance
 
 Written 2026-11-15 against `main` at the end of phase 1 (PRs #1-#9), after a green
-run; updated 2026-12-24. This skill goes stale faster than any other: every merged feature moves
+run; updated 2026-12-26 (end of phase 2). This skill goes stale faster than any other: every merged feature moves
 rows from §3 to §2. Re-verify:
 
 ```bash
 dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
 ls src/Modules/MiniErp.Invoicing                         # more than the module class? then revisit §3
-ls docs/adr/ | wc -l                                     # ADR count (12 records + README on 2026-12-24)
+ls docs/adr/ | wc -l                                     # ADR count (15 records + README on 2026-12-26)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds
 gh api repos/stefanbabic5/mini-erp --jq .description     # the repository description (§1, last paragraph)
