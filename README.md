@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phase 1 of 4 is complete: the foundation, authentication and tenant isolation, number series, items and customers. Phase 2 (inventory and sales orders) is in progress: warehouses with blocking, stock receipts, stock adjustments, the database-enforced append-only ledger, sales orders with lines, their release with stock reservation, reopen, cancel, partial shipments and closing the remainder are done ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Invoicing (phase 3) is next ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -16,6 +16,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 - **Stock that adds up:** a stock receipt writes ledger entries and the balance in one transaction; a test posts 20 receipts for the same item in parallel and the balance is exactly 20, and another test checks that every balance equals the sum of its ledger entries. Stock never goes below zero: 20 parallel adjustments each take one unit out of 10, exactly 10 succeed and the rest answer 409; the database refuses a negative balance too.
 - **No overselling:** releasing a sales order reserves its stock, all lines or none. A test releases 20 orders at the same moment against stock for 8: exactly 8 succeed, the rest answer 409, and what is available never goes below zero ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). The order's status and the reservations live in two modules and are saved in one transaction; when the stock falls short, a test finds the order still a draft and nothing reserved ([ADR-0013](docs/adr/0013-cross-module-transactions.md)).
 - **Shipments that move everything at once:** posting a shipment writes the document, the ledger entries, the balances, the reservations and the order's shipped quantities in one transaction across two modules. A test sends the same partial shipment 10 times in parallel: exactly one is posted, the rest answer 412.
+- **Requests that are safe to repeat:** a client that got no answer sends the same `POST` again with the same `Idempotency-Key` and gets the original response, while the work is done once. The key is saved in the same transaction as the work. A test sends one receipt 10 times in parallel under one key: it is posted once and all 10 get the same answer; another repeats every `POST` of the API ([ADR-0015](docs/adr/0015-idempotency-keys.md)).
 - **History the application cannot rewrite:** the API connects as a database role that may only read and insert ledger entries and posted documents; tests show PostgreSQL refusing an `UPDATE` or `DELETE` on them, and list the role's privileges on every table. Migrations run as the owner in a separate migrator, so the API never holds the owner's password ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)).
 - **Real infrastructure in tests:** integration tests run the real API against PostgreSQL in Docker (Testcontainers), with tokens signed by the tests, so CI needs nothing but Docker.
 
@@ -72,6 +73,8 @@ dotnet test
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
 | **Warehouses** | `/api/inventory/warehouses`: list, get, create, update, block, unblock | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12); a blocked warehouse refuses stock receipts with 409 `inventory.warehouse_blocked` but still takes adjustments (BR-17) |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
+
+Every `POST` that changes something accepts an optional `Idempotency-Key` header: a repeat with the same key and body returns the original response and does the work once; the same key with another request answers 422 (BR-14).
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details, with field errors for validation and a stable `code` for business conflicts (e.g. `catalog.duplicate_sku`).
 
@@ -133,7 +136,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
-| 2 | Warehouses (done), stock receipts and inventory ledger enforced as append-only by the database (done), stock adjustments (done), warehouse blocking (done), sales orders (drafts with lines, release with stock reservation under concurrency, reopen, cancel; done), shipments (partial, with back order; done), closing the remainder (done), idempotency keys on every `POST` (done) | in progress |
+| 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
 | 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | planned |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 

@@ -6,7 +6,7 @@ description: >
   records, validation, endpoints); when adding, changing or fixing an endpoint, an
   action (POST /{id}/something), a validation rule, an entity or a column; when
   creating an EF Core migration or the first DbContext of a module (Invoicing); when adding a permission, a number series or an error code; when
-  starting phase 2 work such as warehouses, sales orders, order lines or the ledger;
+  starting phase 3 work such as invoices, credit memos or the outbox;
   when copying src/Modules/MiniErp.Catalog/Items as a template; when dotnet ef
   migrations add or remove fails or produces an unexpected migration. The rules
   behind the recipe: mini-erp-architecture-contract. The tests each change needs:
@@ -407,7 +407,7 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | Adding a package the feature needs | mini-erp-change-control §5 |
 | A setting rather than code | mini-erp-config-and-flags |
 | Updating the specification, README or writing an ADR | mini-erp-docs-and-writing |
-| Stock reservation or the inventory ledger (phase 2's hard part) | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built) and mini-erp-testing-and-qa §5 (the proof standard); for an operation across two modules, §7 here |
+| Stock reservation or the inventory ledger | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built) and mini-erp-testing-and-qa §5 (the proof standard); for an operation across two modules, §7 here |
 
 ## Provenance and maintenance
 

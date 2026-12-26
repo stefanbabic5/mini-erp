@@ -215,6 +215,9 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 **Acceptance:** a user of tenant A cannot see or change any item or customer of tenant B (tested on every endpoint). CI is green. A fresh clone runs with `docker compose up` and one documented command.
 
 ### Phase 2: Inventory and sales orders
+
+**Done (2026-12-26).** The acceptance criteria are covered by `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8) and by the reconciliation at the end of the receipt, adjustment and shipment tests (`Ledger_and_balances_reconcile`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact`). An order was taken from release to its closed remainder on a fresh clone.
+
 - Warehouses, receipt and adjustment journal, append-only ledger, balance projection.
 - Sales orders: draft, lines, release with reservation, reopen, cancel, post shipment (partial, with back order), close remainder.
 - Optimistic concurrency on balances ([ADR-0008](adr/0008-stock-reservation-concurrency.md)); ETag/If-Match on orders.
