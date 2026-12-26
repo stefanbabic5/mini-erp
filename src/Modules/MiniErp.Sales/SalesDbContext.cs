@@ -62,7 +62,9 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
         modelBuilder.Entity<SalesOrderLine>(line =>
         {
             line.ToTable("sales_order_lines", table =>
-                table.HasCheckConstraint(SalesOrderLine.ShippedWithinQuantityConstraint, "quantity_shipped >= 0 AND quantity_shipped <= quantity"));
+                table.HasCheckConstraint(
+                    SalesOrderLine.ShippedAndClosedWithinQuantityConstraint,
+                    "quantity_shipped >= 0 AND quantity_closed >= 0 AND quantity_shipped + quantity_closed <= quantity"));
             line.HasKey(l => l.Id);
             // The entity sets its own id. Without this EF Core takes a new line that already has an id
             // for an existing row and sends an UPDATE instead of an INSERT.
@@ -73,6 +75,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
             line.Property(l => l.Quantity).HasPrecision(18, 3);
             line.Property(l => l.QuantityShipped).HasPrecision(18, 3);
+            line.Property(l => l.QuantityClosed).HasPrecision(18, 3);
             line.Ignore(l => l.QuantityOutstanding);
             line.Property(l => l.UnitPrice).HasPrecision(18, 2);
             line.Property(l => l.VatRate).HasMaxLength(SalesOrderLine.MaxVatRateLength);

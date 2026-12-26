@@ -238,6 +238,11 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<decimal>("QuantityClosed")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity_closed");
+
                     b.Property<decimal>("QuantityShipped")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)")
@@ -287,7 +292,7 @@ namespace MiniErp.Sales.Migrations
 
                     b.ToTable("sales_order_lines", "sales", t =>
                         {
-                            t.HasCheckConstraint("ck_sales_order_lines_shipped_within_quantity", "quantity_shipped >= 0 AND quantity_shipped <= quantity");
+                            t.HasCheckConstraint("ck_sales_order_lines_shipped_and_closed_within_quantity", "quantity_shipped >= 0 AND quantity_closed >= 0 AND quantity_shipped + quantity_closed <= quantity");
                         });
                 });
 
