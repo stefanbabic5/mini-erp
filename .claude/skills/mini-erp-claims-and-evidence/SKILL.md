@@ -57,10 +57,10 @@ If a claim fails one of these, either narrow it until it passes, or label it:
 "planned (phase 3)", "decided in ADR-0005, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
-visitor reads, and nothing in the repository checks it. On 2026-11-15 it reads:
+visitor reads, and nothing in the repository checks it. On 2026-12-26 it reads:
 "Multi-tenant ERP backend on .NET 10 and PostgreSQL that rebuilds how Business
-Central posts documents. Phase 1 of 4 done: tenancy, auth, number series, items,
-customers." Update it in the same step that marks a phase done in specification §8
+Central posts documents. Phases 1 and 2 of 4 done: tenancy, auth, inventory ledger,
+sales orders with stock reservation, shipments." Update it in the same step that marks a phase done in specification §8
 and the README (changing it is a repository setting: the maintainer's go-ahead first), and
 never let it name something that is only decided. Read it with
 `gh api repos/stefanbabic5/mini-erp --jq .description`.

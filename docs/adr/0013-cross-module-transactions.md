@@ -32,3 +32,4 @@ Releasing a sales order changes two modules: Sales sets the order's status, Inve
 
 ## Notes
 - **2026-12-26:** [ADR-0015](0015-idempotency-keys.md) changes one point: a `POST` that accepts an idempotency key uses the component even when only one module writes, because the key is saved in the same transaction. The rest of the decision is unchanged.
+- **2026-12-26:** changing and removing a sales order line use the component too, although only Sales writes. They need two saves in one transaction, the order's row before the line, so that they take locks in the same order as a shipment and cannot deadlock with it. One `SaveChanges` writes the line first.

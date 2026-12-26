@@ -415,6 +415,37 @@ public class SalesOrderLineTests(ApiFactory api)
         response.Headers.ETag!.Tag.ShouldNotBe(etag);
     }
 
+    /// <summary>
+    /// Every operation on an order takes the order's row first and its lines after it, like a shipment does. If
+    /// a line were taken first, a line change and a shipment could each hold what the other waits for (a deadlock).
+    /// </summary>
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task A_line_change_waits_for_the_order_before_it_touches_the_line(string method)
+    {
+        var orders = new SalesOrderTestData(api);
+        var company = await orders.CreateCompanyAsync();
+        var bolt = await orders.CreateItemWithStockAsync(company, "BOLT", 10m);
+        var (orderId, _) = await orders.CreateOrderAsync(company, (bolt, 1m));
+        var order = await orders.ReadOrderAsync(company, orderId);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+
+        await using var other = await orders.OpenTransactionAsync(
+            "SELECT 1 FROM sales.sales_orders WHERE id = @id AND tenant_id = @tenant FOR UPDATE", orderId, company.Tenant);
+        var change = SalesOrderTestData.SendAsync(
+            admin, new HttpMethod(method), $"{OrdersUrl}/{orderId}/lines/{order.Lines[0].Id}", order.ETag,
+            method == "PUT" ? new { quantity = 2m, unitPrice = 1m } : null);
+        (await orders.WaitUntilBlockedByAsync(other.Connection.ProcessID, change)).ShouldNotBeNull("the change should be waiting for the order");
+
+        // NOWAIT fails at once when the waiting change already holds the line.
+        await Should.NotThrowAsync(() => SalesOrderTestData.ExecuteAsync(
+            other, "SELECT 1 FROM sales.sales_order_lines WHERE id = @id AND tenant_id = @tenant FOR UPDATE NOWAIT", order.Lines[0].Id, company.Tenant));
+
+        await other.RollbackAsync(TestContext.Current.CancellationToken);
+        (await change).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Parallel_changes_of_different_lines_under_one_etag_let_exactly_one_through()
     {

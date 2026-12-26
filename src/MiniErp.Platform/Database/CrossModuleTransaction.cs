@@ -25,7 +25,8 @@ public enum CrossModuleOutcome
 /// The module that owns the operation calls <see cref="RunAsync"/>. Every module that writes in it calls
 /// <see cref="JoinAsync"/> with its own DbContext first, also behind a contract (ADR-0011), so contracts
 /// carry no connection and no transaction. An endpoint that accepts an idempotency key uses it even for one
-/// module, because the key is saved with the work (ADR-0015). Registered per request, like the DbContexts.
+/// module, because the key is saved with the work (ADR-0015), and so does a change of an order line, which
+/// saves the order's row before the line. Registered per request, like the DbContexts.
 /// </para>
 /// </summary>
 public sealed class CrossModuleTransaction(NpgsqlDataSource dataSource)
