@@ -124,11 +124,13 @@ internal static class ShipmentEndpoints
                 return false;
             }
 
+            // The order's row is saved before its lines and the stock, so two operations on one order meet there:
+            // the second waits, and then finds a new version.
+            order.Touch();
+            await db.SaveChangesAsync(cancellationToken);
+
             shipment = order.Ship(quantities, no, postedAt, postedBy);
             db.Shipments.Add(shipment);
-
-            // The order is saved before the stock, so two shipments of one order meet at the order's row: the
-            // second waits there, and then finds a new version.
             await db.SaveChangesAsync(cancellationToken);
 
             await stock.PostAsync(

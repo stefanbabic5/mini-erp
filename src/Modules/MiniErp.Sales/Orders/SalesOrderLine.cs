@@ -15,8 +15,8 @@ internal sealed class SalesOrderLine : ITenantOwned
     public const int MaxItemNameLength = 100;
     public const int MaxVatRateLength = 20;
 
-    /// <summary>The database's own guard for BR-04, whatever the code does: never more shipped than ordered.</summary>
-    public const string ShippedWithinQuantityConstraint = "ck_sales_order_lines_shipped_within_quantity";
+    /// <summary>The database's own guard for BR-04 and BR-16, whatever the code does: never more shipped and closed than ordered.</summary>
+    public const string ShippedAndClosedWithinQuantityConstraint = "ck_sales_order_lines_shipped_and_closed_within_quantity";
 
     // For EF Core, which materialises rows through this constructor and private setters.
     private SalesOrderLine()
@@ -60,8 +60,11 @@ internal sealed class SalesOrderLine : ITenantOwned
     /// <summary>How much of <see cref="Quantity"/> has left the warehouse, over all shipments.</summary>
     public decimal QuantityShipped { get; private set; }
 
+    /// <summary>How much was given up: it was ordered and will not be shipped (BR-16).</summary>
+    public decimal QuantityClosed { get; private set; }
+
     /// <summary>What is still to be shipped. It stays reserved (BR-16).</summary>
-    public decimal QuantityOutstanding => Quantity - QuantityShipped;
+    public decimal QuantityOutstanding => Quantity - QuantityShipped - QuantityClosed;
 
     /// <summary>Price per unit in RSD, without VAT, 2 decimals (BR-10).</summary>
     public decimal UnitPrice { get; private set; }
@@ -87,4 +90,7 @@ internal sealed class SalesOrderLine : ITenantOwned
     }
 
     public void Ship(decimal quantity) => QuantityShipped += quantity;
+
+    /// <summary>Gives up what is still to be shipped.</summary>
+    public void CloseRemainder() => QuantityClosed += QuantityOutstanding;
 }

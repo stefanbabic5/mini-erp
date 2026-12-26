@@ -26,7 +26,7 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen and cancel, and posted shipments;
+State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing is an
 empty module. For a document that posts stock, start from §7, "A posted document".
 
@@ -359,7 +359,10 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
    checked, check what may be blocked, change, `SaveChanges`. Master data that must not change
    before the commit is read with a `FindAndLockAsync` (`FOR SHARE`, ADR-0014), which joins. Everything is built from this read, because the unit may
    run again. Reset variables that the callback sets for the outside.
-4. **Order of writes**: the document's own row first, then the balances. Two requests for one
+4. **Order of writes**: the document's own row first, then its lines, then the balances. EF Core writes
+   changed lines before the header, so an operation that changes both saves the header alone first
+   (`SalesOrder.Touch`). Without it the loser of a race broke a check constraint on the line and
+   answered 500 instead of 412 (found 2026-12-26, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`). Two requests for one
    document then meet at its row, and the second answers 412. The other way round it fails on
    the unique index of the reservations.
 5. Map the outcomes: `Refused` (the reason is in your own variables), `Conflict` → 409

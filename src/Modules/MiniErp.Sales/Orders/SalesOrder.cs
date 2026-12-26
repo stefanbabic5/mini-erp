@@ -17,7 +17,7 @@ internal enum SalesOrderStatus
     /// <summary>Some of the quantity has been shipped; the rest stays reserved (BR-16).</summary>
     PartiallyShipped,
 
-    /// <summary>Everything on the order has been shipped.</summary>
+    /// <summary>Nothing is left to ship: everything has been shipped, or the rest was closed (BR-16).</summary>
     Shipped,
 
     /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
@@ -156,6 +156,13 @@ internal sealed class SalesOrder : ITenantOwned
         LinesChanged();
     }
 
+    /// <summary>
+    /// Changes the order's own row and nothing else. An operation that also changes lines saves this first:
+    /// EF Core writes the lines before the order, so without it two operations on one order would meet at a
+    /// line, where the second could break a check constraint before its version of the order is compared.
+    /// </summary>
+    public void Touch() => UpdatedAt = DateTimeOffset.UtcNow;
+
     /// <summary>The caller reserves the stock in the same transaction (ADR-0013).</summary>
     public void Release()
     {
@@ -174,6 +181,22 @@ internal sealed class SalesOrder : ITenantOwned
     public void Cancel()
     {
         Status = SalesOrderStatus.Cancelled;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Gives up everything that is still to be shipped; it cannot be undone (BR-16). The amounts stay as ordered.
+    /// The caller removes the reservations in the same transaction (ADR-0013). BC has no such action: there
+    /// the order is reopened and the quantity lowered to what was shipped.
+    /// </summary>
+    public void CloseRemainder()
+    {
+        foreach (var line in _lines)
+        {
+            line.CloseRemainder();
+        }
+
+        Status = SalesOrderStatus.Shipped;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

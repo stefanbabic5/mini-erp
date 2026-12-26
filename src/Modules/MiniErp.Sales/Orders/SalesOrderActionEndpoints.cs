@@ -13,8 +13,8 @@ using MiniErp.Sales.Customers;
 namespace MiniErp.Sales.Orders;
 
 /// <summary>
-/// <c>/api/sales/orders/{id}/release</c>, <c>/reopen</c> and <c>/cancel</c>: the actions that move an order through its life (specification
-/// §5). They change stock too, so they run in one transaction across Sales and Inventory (ADR-0013).
+/// <c>/api/sales/orders/{id}/release</c>, <c>/reopen</c>, <c>/cancel</c> and <c>/close-remainder</c>: the actions that move an order
+/// through its life (specification §5); shipments are in <c>Shipments/</c>. They change stock too, so they run in one transaction across Sales and Inventory (ADR-0013).
 /// </summary>
 internal static class SalesOrderActionEndpoints
 {
@@ -36,6 +36,11 @@ internal static class SalesOrderActionEndpoints
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("CancelSalesOrder")
             .WithSummary("Cancels a draft or released order for good and removes its reservations. Requires If-Match with the order's ETag.");
+
+        order.MapPost("/close-remainder", CloseRemainderAsync)
+            .RequireAuthorization(Permissions.OrdersWrite)
+            .WithName("CloseSalesOrderRemainder")
+            .WithSummary("Gives up what a partially shipped order has not shipped yet, for good, and removes its reservations. Requires If-Match with the order's ETag.");
 
         return sales;
     }
@@ -155,8 +160,24 @@ internal static class SalesOrderActionEndpoints
             order => order.Cancel(),
             db, transaction, reservations, httpRequest, response, cancellationToken);
 
+    private static Task<Results<Ok<SalesOrderResponse>, NotFound, ProblemHttpResult>> CloseRemainderAsync(
+        Guid id,
+        SalesDbContext db,
+        CrossModuleTransaction transaction,
+        IStockReservations reservations,
+        HttpRequest httpRequest,
+        HttpResponse response,
+        CancellationToken cancellationToken) =>
+        GiveStockBackAsync(
+            id,
+            order => order.Status == SalesOrderStatus.PartiallyShipped
+                ? null
+                : SalesOrderProblems.Conflict("sales.order_not_partially_shipped", "The order is not partially shipped.", $"The order is {order.Status}; only a partially shipped order has a remainder to close (BR-16)."),
+            order => order.CloseRemainder(),
+            db, transaction, reservations, httpRequest, response, cancellationToken);
+
     /// <summary>
-    /// What reopen and cancel share: change the status and remove the order's reservations, in one
+    /// What reopen, cancel and closing the remainder share: change the status and remove the order's reservations, in one
     /// transaction (ADR-0013). Nothing blocked stops them, because they take back business, not add it
     /// (BR-11, BR-17). A draft has no reservations, so cancelling one changes only the order.
     /// </summary>
@@ -184,7 +205,7 @@ internal static class SalesOrderActionEndpoints
 
         SalesOrder order = null!;
 
-        // The same steps as in a release: the order's row first, then the stock, all from a fresh read.
+        // The same steps as in a release: the order's row first, then its lines and the stock, all from a fresh read.
         var outcome = await transaction.RunAsync(async () =>
         {
             await transaction.JoinAsync(db, cancellationToken);
@@ -195,6 +216,8 @@ internal static class SalesOrderActionEndpoints
                 return false;
             }
 
+            order.Touch();
+            await db.SaveChangesAsync(cancellationToken);
             changeStatus(order);
             await db.SaveChangesAsync(cancellationToken);
             await reservations.RemoveAsync(order.Lines.Select(line => line.Id).ToList(), cancellationToken);
