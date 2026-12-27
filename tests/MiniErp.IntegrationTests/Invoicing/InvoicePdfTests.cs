@@ -236,6 +236,46 @@ public class InvoicePdfTests(ApiFactory api)
         response.Content.Headers.ContentDisposition!.FileName.ShouldBe("F-26-001.pdf");
     }
 
+    /// <summary>
+    /// The account is where the customer pays now, not a copy on the invoice: an older invoice printed again must not
+    /// send the money to an account the company has left.
+    /// </summary>
+    [Fact]
+    public async Task BR21_the_pdf_has_the_current_main_bank_account_also_on_an_older_invoice()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var url = $"{(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m))).Headers.Location}/pdf";
+        (await PageAsync()).ShouldNotContain("Tekući račun");
+
+        await CreateAccountAsync("Prva banka", "840-714112843-10");
+        var secondId = await CreateAccountAsync("Druga <banka>", "840-711111843-52");
+        var withFirst = await PageAsync();
+        withFirst.ShouldContain("Tekući račun: 840-0000714112843-10, Prva banka");
+        withFirst.ShouldNotContain("840-0000711111843-52");
+
+        (await admin.PostAsync($"{BankAccountTests.Url}/{secondId}/make-main", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var withSecond = await PageAsync();
+        withSecond.ShouldContain("Tekući račun: 840-0000711111843-52, Druga <banka>");
+        withSecond.ShouldNotContain("840-0000714112843-10");
+
+        await SetLanguageAsync(company, "en");
+        var english = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        var englishUrl = $"{(await InvoiceAsync(admin, english, null, (english.Lines[0].Id, 1m))).Headers.Location}/pdf";
+        (await ReadPagesAsync(await admin.GetAsync(englishUrl, Ct)))[0].ShouldContain("Bank account: 840-0000711111843-52, Druga <banka>");
+
+        async Task<string> PageAsync() => (await ReadPagesAsync(await admin.GetAsync(url, Ct)))[0];
+
+        async Task<Guid> CreateAccountAsync(string bankName, string accountNo)
+        {
+            var response = await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName, accountNo }, Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.Created);
+            return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+    }
+
     [Fact]
     public async Task BR13_the_pdf_of_another_tenants_invoice_is_not_found()
     {

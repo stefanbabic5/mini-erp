@@ -22,6 +22,8 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
 
     public DbSet<CompanyInformation> CompanyInformation => Set<CompanyInformation>();
 
+    public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<NumberSeries>(series =>
@@ -53,6 +55,18 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             company.Property(c => c.RegistrationNo).HasMaxLength(8);
             company.Property(c => c.Address).HasMaxLength(Companies.CompanyInformation.MaxAddressLength);
             company.Property(c => c.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<BankAccount>(account =>
+        {
+            account.ToTable("bank_accounts");
+            account.HasKey(a => a.Id);
+            account.HasIndex(a => new { a.TenantId, a.AccountNo }).IsUnique().HasDatabaseName(BankAccountEndpoints.AccountNoIndex);
+            // Only the main accounts are in this index, so a tenant can have one (BR-21).
+            account.HasIndex(a => a.TenantId).IsUnique().HasFilter("is_main").HasDatabaseName(BankAccountEndpoints.MainIndex);
+            account.Property(a => a.BankName).HasMaxLength(BankAccount.MaxBankNameLength);
+            account.Property(a => a.AccountNo).HasMaxLength(SerbianBankAccountNo.Length);
+            account.Property(a => a.Version).IsRowVersion();
         });
     }
 }

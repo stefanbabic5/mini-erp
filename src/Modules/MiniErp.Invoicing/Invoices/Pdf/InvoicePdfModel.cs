@@ -1,4 +1,5 @@
 using System.Globalization;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Time;
 
 namespace MiniErp.Invoicing.Invoices.Pdf;
@@ -15,6 +16,7 @@ internal sealed record InvoicePdfModel(
     string DueDate,
     string OrderNo,
     InvoicePdfSeller Seller,
+    string BankAccount, // number and bank; empty when the seller has none
     InvoicePdfCustomer Customer,
     IReadOnlyList<InvoicePdfLine> Lines,
     IReadOnlyList<InvoicePdfVatAmount> VatAmounts,
@@ -24,7 +26,7 @@ internal sealed record InvoicePdfModel(
     IReadOnlyList<InvoicePdfShipment> Shipments)
 {
     /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
-    public static InvoicePdfModel From(PostedInvoice invoice, byte[]? logo, InvoicePdfLabels labels) => new(
+    public static InvoicePdfModel From(PostedInvoice invoice, byte[]? logo, OwnBankAccount? bankAccount, InvoicePdfLabels labels) => new(
         labels,
         logo is null ? string.Empty : $"data:image/png;base64,{Convert.ToBase64String(logo)}",
         invoice.No,
@@ -32,6 +34,7 @@ internal sealed record InvoicePdfModel(
         Date(invoice.DueDate, labels),
         invoice.SalesOrderNo,
         new InvoicePdfSeller(invoice.SellerName, invoice.SellerAddress, invoice.SellerTaxId, invoice.SellerRegistrationNo),
+        bankAccount is null ? string.Empty : $"{bankAccount.AccountNo}, {bankAccount.BankName}",
         new InvoicePdfCustomer(invoice.CustomerName, invoice.CustomerAddress, invoice.CustomerTaxId),
         invoice.Lines
             .OrderBy(line => line.LineNo)

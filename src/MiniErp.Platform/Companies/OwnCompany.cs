@@ -17,10 +17,19 @@ public interface IOwnCompany
     /// document does not copy it.
     /// </summary>
     Task<byte[]?> FindLogoAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The account the company is paid to now, or null when none is entered (BR-21). For printing, like the logo: a
+    /// document does not copy it.
+    /// </summary>
+    Task<OwnBankAccount?> FindMainBankAccountAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>What a document says about the company that issues it.</summary>
 public sealed record OwnCompany(string Name, string TaxId, string RegistrationNo, string Address);
+
+/// <summary>The number as it is printed, e.g. 840-0000714112843-10.</summary>
+public sealed record OwnBankAccount(string BankName, string AccountNo);
 
 internal sealed class OwnCompanyReader(PlatformDbContext db, CrossModuleTransaction transaction) : IOwnCompany
 {
@@ -36,4 +45,10 @@ internal sealed class OwnCompanyReader(PlatformDbContext db, CrossModuleTransact
 
     public Task<byte[]?> FindLogoAsync(CancellationToken cancellationToken) =>
         db.CompanyInformation.Select(company => company.Logo).SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<OwnBankAccount?> FindMainBankAccountAsync(CancellationToken cancellationToken)
+    {
+        var account = await db.BankAccounts.AsNoTracking().SingleOrDefaultAsync(a => a.IsMain, cancellationToken);
+        return account is null ? null : new OwnBankAccount(account.BankName, SerbianBankAccountNo.Format(account.AccountNo));
+    }
 }
