@@ -1,12 +1,13 @@
 using System.Net.Mail;
 using MiniErp.Platform.Companies;
+using MiniErp.Platform.Printing;
 
 namespace MiniErp.Sales.Customers;
 
 // Request and response shapes of /api/sales/customers. Create and update take the same fields;
 // the number is assigned by the server from the tenant's CUST series.
 
-internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? Email);
+internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? Email, string? Language);
 
 internal sealed record CustomerResponse(
     Guid Id,
@@ -16,6 +17,7 @@ internal sealed record CustomerResponse(
     string RegistrationNo,
     string Address,
     string? Email,
+    string? Language,
     bool IsBlocked,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -28,6 +30,7 @@ internal sealed record CustomerResponse(
         customer.RegistrationNo,
         customer.Address,
         customer.Email,
+        customer.Language,
         customer.IsBlocked,
         customer.CreatedAt,
         customer.UpdatedAt);
@@ -38,7 +41,7 @@ internal sealed record CustomerPage(IReadOnlyList<CustomerResponse> Customers, i
 /// <summary>Field rules for customers. Errors are keyed by field name for a 400 validation problem.</summary>
 internal static class CustomerValidation
 {
-    /// <summary>Validates and normalises the request (trimmed text, empty email treated as none).</summary>
+    /// <summary>Validates and normalises the request (trimmed text, empty email or language treated as none).</summary>
     public static (CustomerDetails? Details, Dictionary<string, string[]> Errors) Validate(CustomerRequest request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -81,8 +84,14 @@ internal static class CustomerValidation
             errors["email"] = ["Email is not a valid address."];
         }
 
+        var language = string.IsNullOrWhiteSpace(request.Language) ? null : request.Language.Trim().ToLowerInvariant();
+        if (language is not null && !DocumentLanguages.All.Contains(language))
+        {
+            errors["language"] = [$"Language must be one of: {string.Join(", ", DocumentLanguages.All)}. Without one, documents are printed in Serbian."];
+        }
+
         return errors.Count > 0
             ? (null, errors)
-            : (new CustomerDetails(name!, taxId!, registrationNo!, address!, email), errors);
+            : (new CustomerDetails(name!, taxId!, registrationNo!, address!, email, language), errors);
     }
 }

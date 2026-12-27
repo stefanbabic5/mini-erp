@@ -22,7 +22,7 @@ internal sealed class InvoicePdf(HtmlToPdf htmlToPdf)
     /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
     public async Task<byte[]> CreateAsync(PostedInvoice invoice)
     {
-        var model = InvoicePdfModel.From(invoice, InvoicePdfLabels.Serbian);
+        var model = InvoicePdfModel.From(invoice, InvoicePdfLabels.In(invoice.CustomerLanguage));
         return await htmlToPdf.ConvertAsync(await _layout.RenderAsync(new TemplateContext(model, Options), Encoder));
     }
 

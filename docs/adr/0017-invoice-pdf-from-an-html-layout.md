@@ -15,7 +15,7 @@ Companies differ in what they want their invoice to look like. A company may lat
 - **Fluid** (MIT) fills the layout. Every value is encoded as HTML, and a placeholder the model does not have is an error instead of an empty place.
 - **PeachPDF** (BSD-3-Clause), pinned to an exact version, turns the HTML into a PDF inside the API's process, behind one class in Platform (`Printing/HtmlToPdf`). The library reads local files by default; that is switched off, and nothing is requested from the network. Tests cover both (`HtmlToPdfTests`), because a layout that comes from outside could otherwise print the server's files.
 - **Noto Sans** (SIL Open Font License 1.1) is part of the assembly, so Latin and Cyrillic text looks the same on every machine, also in a container without fonts.
-- **One standard layout** for now, with its fixed texts in one place (`InvoicePdfLabels`), ready for a second language.
+- **One standard layout** for now, with its fixed texts in one place (`InvoicePdfLabels`), so another language needs no other layout.
 
 ## Alternatives considered
 - **Storing the PDF when the invoice is posted**: always the same file, but the database grows, a failure to print would stop a posting, and old invoices would keep an old layout.

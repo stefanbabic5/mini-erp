@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Printing;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Orders;
@@ -36,6 +37,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             customer.Property(c => c.RegistrationNo).HasMaxLength(8).IsFixedLength();
             customer.Property(c => c.Address).HasMaxLength(Customer.MaxAddressLength);
             customer.Property(c => c.Email).HasMaxLength(Customer.MaxEmailLength);
+            customer.Property(c => c.Language).HasMaxLength(DocumentLanguages.MaxLength);
             customer.Property(c => c.Version).IsRowVersion();
         });
 
@@ -49,6 +51,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             order.Property(o => o.CustomerName).HasMaxLength(Customer.MaxNameLength);
             order.Property(o => o.CustomerTaxId).HasMaxLength(9).IsFixedLength();
             order.Property(o => o.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
+            order.Property(o => o.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
             order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
             order.Property(o => o.NetAmount).HasPrecision(18, 2);
             order.Property(o => o.VatAmount).HasPrecision(18, 2);

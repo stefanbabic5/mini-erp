@@ -20,7 +20,7 @@ public class CustomerEndpointTests(ApiFactory api)
     private const string PibB = "104052135";
 
     internal sealed record Customer(
-        Guid Id, string No, string Name, string TaxId, string RegistrationNo, string Address, string? Email, bool IsBlocked);
+        Guid Id, string No, string Name, string TaxId, string RegistrationNo, string Address, string? Email, bool IsBlocked, string? Language = null);
 
     internal sealed record CustomerPage(Customer[] Customers, int Skip, int Take, int Total);
 
@@ -93,6 +93,8 @@ public class CustomerEndpointTests(ApiFactory api)
         { "name", new { name = " ", taxId = PibA, registrationNo = "07023014", address = "A" } },
         { "address", new { name = "X", taxId = PibA, registrationNo = "07023014" } },
         { "email", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", email = "not-an-email" } },
+        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", language = "de" } },
+        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", language = "en\n1" } },
     };
 
     [Theory]
@@ -104,6 +106,40 @@ public class CustomerEndpointTests(ApiFactory api)
         var response = await admin.PostAsJsonAsync(Url, body, Ct);
 
         await ShouldBeValidationErrorAsync(response, field);
+    }
+
+    [Fact]
+    public async Task A_customer_can_be_created_with_a_language()
+    {
+        using var sales = api.CreateClientFor(Guid.NewGuid(), "Sales");
+
+        var response = await sales.PostAsJsonAsync(
+            Url, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", language = "en" }, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await response.Content.ReadFromJsonAsync<Customer>(Ct))!.Language.ShouldBe("en");
+        (await sales.GetFromJsonAsync<Customer>(response.Headers.Location, Ct))!.Language.ShouldBe("en");
+    }
+
+    /// <summary>No language is allowed: documents are then printed in Serbian.</summary>
+    [Theory]
+    [InlineData("en", "en")]
+    [InlineData(" EN ", "en")]
+    [InlineData("sr", "sr")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public async Task The_language_of_a_customer_is_optional(string? sent, string? stored)
+    {
+        var tenant = Guid.NewGuid();
+        var (customer, etag) = await CreateWithETagAsync(tenant, PibA);
+        customer.Language.ShouldBeNull();
+        using var sales = api.CreateClientFor(tenant, "Sales");
+
+        var response = await PutAsync(
+            sales, customer.Id, etag, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", language = sent });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await sales.GetFromJsonAsync<Customer>($"{Url}/{customer.Id}", Ct))!.Language.ShouldBe(stored);
     }
 
     [Fact]

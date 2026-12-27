@@ -30,7 +30,7 @@ internal enum SalesOrderStatus
 
 /// <summary>
 /// A sales order: what a customer orders from one warehouse. BC: Sales Header (document type Order).
-/// The customer's name, tax id and address are copied when the order is created, so later changes to
+/// The customer's name, tax id, address and language are copied when the order is created, so later changes to
 /// the customer do not change the order (BR-08).
 /// </summary>
 internal sealed class SalesOrder : ITenantOwned
@@ -57,6 +57,7 @@ internal sealed class SalesOrder : ITenantOwned
         CustomerName = customer.Name;
         CustomerTaxId = customer.TaxId;
         CustomerAddress = customer.Address;
+        CustomerLanguage = customer.Language;
         WarehouseId = warehouseId;
         Status = SalesOrderStatus.Draft;
         OrderDate = orderDate;
@@ -79,6 +80,9 @@ internal sealed class SalesOrder : ITenantOwned
     public string CustomerTaxId { get; private set; }
 
     public string CustomerAddress { get; private set; }
+
+    /// <summary>The language the invoice will be printed in; none means the default one.</summary>
+    public string? CustomerLanguage { get; private set; }
 
     /// <summary>Each order has exactly one warehouse, set on the header (BR-16). It lives in Inventory.</summary>
     public Guid WarehouseId { get; private set; }

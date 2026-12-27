@@ -21,44 +21,41 @@ internal sealed record InvoicePdfModel(
     string GrossAmount,
     IReadOnlyList<InvoicePdfShipment> Shipments)
 {
-    // Written out instead of taken from a culture: the server may run without culture data (invariant globalization).
-    private static readonly NumberFormatInfo Numbers = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = "." };
-
     /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
     public static InvoicePdfModel From(PostedInvoice invoice, InvoicePdfLabels labels) => new(
         labels,
         invoice.No,
-        Date(invoice.PostingDate),
+        Date(invoice.PostingDate, labels),
         invoice.SalesOrderNo,
         new InvoicePdfSeller(invoice.SellerName, invoice.SellerAddress, invoice.SellerTaxId, invoice.SellerRegistrationNo),
         new InvoicePdfCustomer(invoice.CustomerName, invoice.CustomerAddress, invoice.CustomerTaxId),
         invoice.Lines
             .OrderBy(line => line.LineNo)
             .Select(line => new InvoicePdfLine(
-                line.LineNo, line.Sku, line.ItemName, Quantity(line.Quantity), Amount(line.UnitPrice), Percent(line.VatPercent), Amount(line.NetAmount)))
+                line.LineNo, line.Sku, line.ItemName, Quantity(line.Quantity, labels), Amount(line.UnitPrice, labels), Percent(line.VatPercent, labels), Amount(line.NetAmount, labels)))
             .ToList(),
         invoice.VatAmounts
             .OrderByDescending(rate => rate.VatPercent)
-            .Select(rate => new InvoicePdfVatAmount(Percent(rate.VatPercent), Amount(rate.NetAmount), Amount(rate.VatAmount)))
+            .Select(rate => new InvoicePdfVatAmount(Percent(rate.VatPercent, labels), Amount(rate.NetAmount, labels), Amount(rate.VatAmount, labels)))
             .ToList(),
-        Amount(invoice.NetAmount),
-        Amount(invoice.VatAmount),
-        Amount(invoice.GrossAmount),
+        Amount(invoice.NetAmount, labels),
+        Amount(invoice.VatAmount, labels),
+        Amount(invoice.GrossAmount, labels),
         // One shipment can deliver several lines; it is listed once.
         invoice.Lines
             .SelectMany(line => line.Shipments)
             .DistinctBy(shipment => shipment.ShipmentId)
             .OrderBy(shipment => shipment.ShippedAt).ThenBy(shipment => shipment.ShipmentId)
-            .Select(shipment => new InvoicePdfShipment(shipment.ShipmentNo, Date(BusinessCalendar.DateOf(shipment.ShippedAt))))
+            .Select(shipment => new InvoicePdfShipment(shipment.ShipmentNo, Date(BusinessCalendar.DateOf(shipment.ShippedAt), labels)))
             .ToList());
 
-    private static string Amount(decimal amount) => amount.ToString("#,##0.00", Numbers);
+    private static string Amount(decimal amount, InvoicePdfLabels labels) => amount.ToString("#,##0.00", labels.Numbers);
 
-    private static string Quantity(decimal quantity) => quantity.ToString("#,##0.###", Numbers);
+    private static string Quantity(decimal quantity, InvoicePdfLabels labels) => quantity.ToString("#,##0.###", labels.Numbers);
 
-    private static string Percent(decimal percent) => percent.ToString("0.##", Numbers) + "%";
+    private static string Percent(decimal percent, InvoicePdfLabels labels) => percent.ToString("0.##", labels.Numbers) + "%";
 
-    private static string Date(DateOnly date) => date.ToString("dd.MM.yyyy.", CultureInfo.InvariantCulture);
+    private static string Date(DateOnly date, InvoicePdfLabels labels) => date.ToString(labels.DateFormat, CultureInfo.InvariantCulture);
 }
 
 internal sealed record InvoicePdfSeller(string Name, string Address, string TaxId, string RegistrationNo);

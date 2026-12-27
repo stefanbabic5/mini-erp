@@ -1,10 +1,18 @@
+using System.Globalization;
+using MiniErp.Platform.Printing;
+
 namespace MiniErp.Invoicing.Invoices.Pdf;
 
-/// <summary>The fixed texts of a printed invoice in one language. BC: the captions of a report.</summary>
+/// <summary>The fixed texts of a printed invoice in one language, and how that language writes numbers and dates. BC: the captions of a report.</summary>
 internal sealed record InvoicePdfLabels
 {
     /// <summary>The language of the document, as in the lang attribute of HTML.</summary>
     public required string Language { get; init; }
+
+    // Written out instead of taken from a culture: the server may run without culture data (invariant globalization).
+    public required NumberFormatInfo Numbers { get; init; }
+
+    public required string DateFormat { get; init; }
 
     public required string Invoice { get; init; }
 
@@ -50,9 +58,19 @@ internal sealed record InvoicePdfLabels
 
     public required string PageOf { get; init; }
 
-    public static readonly InvoicePdfLabels Serbian = new()
+    /// <summary>The texts in the given language, or in the default one when the document has none.</summary>
+    public static InvoicePdfLabels In(string? language) => (language ?? DocumentLanguages.Default) switch
+    {
+        DocumentLanguages.Serbian => Serbian,
+        DocumentLanguages.English => English,
+        _ => throw new InvalidOperationException($"The invoice has no texts in the language {language}."),
+    };
+
+    private static readonly InvoicePdfLabels Serbian = new()
     {
         Language = "sr-Latn",
+        Numbers = new NumberFormatInfo { NumberDecimalSeparator = ",", NumberGroupSeparator = "." },
+        DateFormat = "dd.MM.yyyy.",
         Invoice = "Faktura",
         IssueDate = "Datum izdavanja",
         Order = "Nalog",
@@ -75,5 +93,34 @@ internal sealed record InvoicePdfLabels
         SupplyDate = "Datum prometa",
         Page = "Strana",
         PageOf = "od",
+    };
+
+    private static readonly InvoicePdfLabels English = new()
+    {
+        Language = "en",
+        Numbers = new NumberFormatInfo { NumberDecimalSeparator = ".", NumberGroupSeparator = "," },
+        DateFormat = "d MMM yyyy", // the month as a word: 5/6/2026 is read differently in different countries
+        Invoice = "Invoice",
+        IssueDate = "Issue date",
+        Order = "Order",
+        Seller = "Seller",
+        Customer = "Customer",
+        TaxId = "Tax ID (PIB)",
+        RegistrationNo = "Registration no.",
+        LineNo = "No.",
+        Sku = "Item",
+        ItemName = "Description",
+        Quantity = "Quantity",
+        UnitPrice = "Unit price",
+        Vat = "VAT",
+        NetAmount = "Net amount",
+        VatRate = "VAT rate",
+        VatAmount = "VAT amount",
+        Total = "Total",
+        AmountDue = "Amount due (RSD)",
+        Shipment = "Shipment",
+        SupplyDate = "Date of supply",
+        Page = "Page",
+        PageOf = "of",
     };
 }
