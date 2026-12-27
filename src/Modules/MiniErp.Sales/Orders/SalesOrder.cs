@@ -84,8 +84,9 @@ internal sealed class SalesOrder : ITenantOwned
     public DateOnly OrderDate { get; private set; }
 
     /// <summary>
-    /// The order's amounts are stored, so the list can show them without reading lines. They are sums of
-    /// the rounded line amounts (BR-10) and change together with the lines, in one transaction.
+    /// The order's amounts are stored, so the list can show them without reading lines. They are
+    /// calculated from the lines (<see cref="SalesOrderAmounts"/>, BR-10) and change together with them, in one
+    /// transaction.
     /// </summary>
     public decimal NetAmount { get; private set; }
 
@@ -122,14 +123,20 @@ internal sealed class SalesOrder : ITenantOwned
     public bool TryAddLine(CatalogItem item, decimal quantity, decimal unitPrice)
     {
         var amounts = SalesLineAmounts.Calculate(quantity, unitPrice, item.VatPercent);
-        if (amounts is null || GrossAmount + amounts.Gross > SalesLineAmounts.Max)
+        if (amounts is null)
+        {
+            return false;
+        }
+
+        var orderAmounts = SalesOrderAmounts.Calculate([.. _lines.Select(NetAndRate), (amounts.Net, item.VatPercent)]);
+        if (orderAmounts is null)
         {
             return false;
         }
 
         var lineNo = _lines.Count == 0 ? 1 : _lines.Max(line => line.LineNo) + 1;
         _lines.Add(new SalesOrderLine(Id, lineNo, item, quantity, unitPrice, amounts));
-        LinesChanged();
+        LinesChanged(orderAmounts);
         return true;
     }
 
@@ -140,20 +147,29 @@ internal sealed class SalesOrder : ITenantOwned
     public bool TryChangeLine(SalesOrderLine line, decimal quantity, decimal unitPrice)
     {
         var amounts = SalesLineAmounts.Calculate(quantity, unitPrice, line.VatPercent);
-        if (amounts is null || GrossAmount - line.GrossAmount + amounts.Gross > SalesLineAmounts.Max)
+        if (amounts is null)
+        {
+            return false;
+        }
+
+        var otherLines = _lines.Where(other => other != line).Select(NetAndRate);
+        var orderAmounts = SalesOrderAmounts.Calculate([.. otherLines, (amounts.Net, line.VatPercent)]);
+        if (orderAmounts is null)
         {
             return false;
         }
 
         line.Change(quantity, unitPrice, amounts);
-        LinesChanged();
+        LinesChanged(orderAmounts);
         return true;
     }
 
     public void RemoveLine(SalesOrderLine line)
     {
         _lines.Remove(line);
-        LinesChanged();
+
+        // Never null: without the line the amounts are not larger than before.
+        LinesChanged(SalesOrderAmounts.Calculate(_lines.Select(NetAndRate))!);
     }
 
     /// <summary>
@@ -227,11 +243,13 @@ internal sealed class SalesOrder : ITenantOwned
         }
     }
 
-    private void LinesChanged()
+    private static (decimal Net, decimal VatPercent) NetAndRate(SalesOrderLine line) => (line.NetAmount, line.VatPercent);
+
+    private void LinesChanged(SalesOrderAmounts amounts)
     {
-        NetAmount = _lines.Sum(line => line.NetAmount);
-        VatAmount = _lines.Sum(line => line.VatAmount);
-        GrossAmount = _lines.Sum(line => line.GrossAmount);
+        NetAmount = amounts.Net;
+        VatAmount = amounts.Vat;
+        GrossAmount = amounts.Gross;
 
         // Always a new value, so the order's row (and with it the ETag) changes even when the totals do not.
         UpdatedAt = DateTimeOffset.UtcNow;

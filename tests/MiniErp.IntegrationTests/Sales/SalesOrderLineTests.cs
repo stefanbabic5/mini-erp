@@ -11,8 +11,8 @@ namespace MiniErp.IntegrationTests.Sales;
 
 /// <summary>
 /// <c>/api/sales/orders/{id}/lines</c>: lines of a draft order. A line copies the item's data when it
-/// is added (BR-08), the price can be agreed per order, and the order's stored amounts are the sums of
-/// its rounded line amounts (BR-10). One ETag covers the whole order. Every test uses fresh tenants.
+/// is added (BR-08), the price can be agreed per order, and the order's stored amounts are
+/// calculated from its lines, with VAT per rate (BR-10). One ETag covers the whole order. Every test uses fresh tenants.
 /// </summary>
 public class SalesOrderLineTests(ApiFactory api)
 {
@@ -87,13 +87,13 @@ public class SalesOrderLineTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task BR10_order_amounts_are_the_sums_of_lines_rounded_one_by_one()
+    public async Task BR10_vat_of_an_order_is_calculated_from_the_sum_of_its_lines_not_line_by_line()
     {
         var tenant = Guid.NewGuid();
         var (orderId, etag) = await CreateOrderAsync(tenant);
         using var sales = api.CreateClientFor(tenant, "Sales");
 
-        // Net 0.03 and VAT 0.006 -> 0.01 per line. VAT on the total (0.09) would be 0.018 -> 0.02, not 0.03.
+        // VAT of one line: 20% of 0.03 = 0.006 -> 0.01. VAT of the order: 20% of 0.09 = 0.018 -> 0.02, not 0.03.
         for (var i = 1; i <= 3; i++)
         {
             var itemId = await CreateItemAsync(tenant, $"SMALL-{i}", "Small", 0.03m, "Standard");
@@ -102,12 +102,64 @@ public class SalesOrderLineTests(ApiFactory api)
 
         var order = await GetAsync(sales, orderId);
         order.Lines.Select(line => line.LineNo).ShouldBe([1, 2, 3]);
-        (order.NetAmount, order.VatAmount, order.GrossAmount).ShouldBe((0.09m, 0.03m, 0.12m));
+        (order.NetAmount, order.VatAmount, order.GrossAmount).ShouldBe((0.09m, 0.02m, 0.11m));
+        order.Lines.ShouldAllBe(line => line.VatAmount == 0.01m);
         ShouldAddUp(order);
 
         // The list shows the stored amounts.
         var page = await sales.GetFromJsonAsync<OrderPage>(OrdersUrl, Ct);
-        page!.Orders.ShouldHaveSingleItem().ShouldBe(new OrderSummary(orderId, 0.09m, 0.03m, 0.12m));
+        page!.Orders.ShouldHaveSingleItem().ShouldBe(new OrderSummary(orderId, 0.09m, 0.02m, 0.11m));
+    }
+
+    [Fact]
+    public async Task BR10_every_vat_rate_is_rounded_on_its_own_also_after_a_change_and_a_removal()
+    {
+        var tenant = Guid.NewGuid();
+        var (orderId, etag) = await CreateOrderAsync(tenant);
+        using var sales = api.CreateClientFor(tenant, "Sales");
+        foreach (var (sku, price, rate) in new[]
+        {
+            ("S-1", 0.13m, "Standard"), ("R-1", 0.02m, "Reduced"), ("S-2", 0.13m, "Standard"), ("R-2", 0.02m, "Reduced"), ("E-1", 5m, "Exempt"),
+        })
+        {
+            var itemId = await CreateItemAsync(tenant, sku, sku, price, rate);
+            etag = (await AddLineAsync(sales, orderId, etag, new { itemId, quantity = 1m })).Headers.ETag!.Tag;
+        }
+
+        // 20% of 0.26 = 0.052 -> 0.05; 10% of 0.04 = 0.004 -> 0.00. Line by line, or both rates together, it would be 0.06.
+        var order = await GetAsync(sales, orderId);
+        (order.NetAmount, order.VatAmount, order.GrossAmount).ShouldBe((5.30m, 0.05m, 5.35m));
+
+        // 20% of 0.16 = 0.032 -> 0.03; line by line, or both rates together, 0.04.
+        var changed = await ChangeLineAsync(sales, orderId, order.Lines[0].Id, etag, new { quantity = 1m, unitPrice = 0.03m });
+        order = await ReadAsync(changed);
+        (order.NetAmount, order.VatAmount, order.GrossAmount).ShouldBe((5.20m, 0.03m, 5.23m));
+
+        // Without the exempt line the VAT stays 0.03; line by line it would be 0.04.
+        order = await ReadAsync(await RemoveLineAsync(sales, orderId, order.Lines[4].Id, changed.Headers.ETag!.Tag));
+        (order.NetAmount, order.VatAmount, order.GrossAmount).ShouldBe((0.20m, 0.03m, 0.23m));
+        ShouldAddUp(order);
+    }
+
+    [Fact]
+    public async Task An_order_that_is_too_large_only_because_of_its_vat_answers_400()
+    {
+        var tenant = Guid.NewGuid();
+        var (orderId, etag) = await CreateOrderAsync(tenant);
+        using var sales = api.CreateClientFor(tenant, "Sales");
+        var large = await CreateItemAsync(tenant, "LARGE", "Large", 1m, "Exempt");
+        var first = await CreateItemAsync(tenant, "FIRST", "First", 0.02m, "Standard");
+        var second = await CreateItemAsync(tenant, "SECOND", "Second", 0.02m, "Standard");
+        var added = await AddLineAsync(sales, orderId, etag, new { itemId = large, quantity = 1m, unitPrice = 9_999_999_999_999_999.95m });
+        added.StatusCode.ShouldBe(HttpStatusCode.Created);
+        added = await AddLineAsync(sales, orderId, added.Headers.ETag!.Tag, new { itemId = first, quantity = 1m });
+        added.StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        // Each small line alone has VAT 0.004 -> 0.00, which would just fit; together 0.008 -> 0.01 does not.
+        await ShouldBeValidationErrorAsync(
+            await AddLineAsync(sales, orderId, added.Headers.ETag!.Tag, new { itemId = second, quantity = 1m }), "quantity");
+
+        (await GetAsync(sales, orderId)).Lines.Length.ShouldBe(2);
     }
 
     [Fact]
@@ -581,8 +633,9 @@ public class SalesOrderLineTests(ApiFactory api)
     private static void ShouldAddUp(Order order)
     {
         order.NetAmount.ShouldBe(order.Lines.Sum(line => line.NetAmount));
-        order.VatAmount.ShouldBe(order.Lines.Sum(line => line.VatAmount));
-        order.GrossAmount.ShouldBe(order.Lines.Sum(line => line.GrossAmount));
+        order.VatAmount.ShouldBe(order.Lines
+            .GroupBy(line => line.VatPercent)
+            .Sum(rate => decimal.Round(rate.Sum(line => line.NetAmount) * rate.Key / 100m, 2, MidpointRounding.AwayFromZero)));
         order.GrossAmount.ShouldBe(order.NetAmount + order.VatAmount);
     }
 
