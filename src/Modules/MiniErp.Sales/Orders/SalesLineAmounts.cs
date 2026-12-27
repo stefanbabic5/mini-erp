@@ -20,10 +20,12 @@ internal sealed record SalesLineAmounts(decimal Net, decimal Vat, decimal Gross)
         }
 
         var net = RoundMoney(quantity * unitPrice);
-        var vat = RoundMoney(net * vatPercent / 100m);
+        var vat = VatOf(net, vatPercent);
         var gross = net + vat;
         return gross > Max ? null : new SalesLineAmounts(net, vat, gross);
     }
+
+    public static decimal VatOf(decimal net, decimal vatPercent) => RoundMoney(net * vatPercent / 100m);
 
     private static decimal RoundMoney(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
 }
