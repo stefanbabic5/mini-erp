@@ -185,9 +185,9 @@ change (tests, specification), not as configuration.
 
 | Constant | Where | Value |
 |---|---|---|
-| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5 |
+| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5, `INV` → `INV-` + year (2 digits) + `-` + 5, counted per year |
 | Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order without a date gets today's date there; the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
-| Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters |
+| Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
@@ -198,7 +198,8 @@ change (tests, specification), not as configuration.
 | Telemetry service name | `ObservabilityRegistration.ServiceName` | `mini-erp-api` |
 
 A tenant's number format (prefix, digits) is **data**, not configuration: an Admin
-changes it with `PUT /api/platform/number-series/{code}`.
+changes it with `PUT /api/platform/number-series/{code}`, and for a yearly series with
+`PUT /api/platform/number-series/{code}/{year}` while that year has no numbers.
 
 ## 6. Test-time configuration
 

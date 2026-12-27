@@ -4,14 +4,14 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: the company that will issue the invoices can be entered; invoices are not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: the company that will issue the invoices can be entered, and the number series without gaps is ready; invoices are not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
 - **Tenant isolation you can't forget:** several companies share one database. The tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
 - **Secure by default:** every endpoint requires an authenticated user with a tenant unless it explicitly opts out; endpoints require *permissions*, and roles map to permissions in one place.
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
-- **Correct under concurrency:** numbers from a number series (customers, orders, receipts, adjustments) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers.
+- **Correct under concurrency:** numbers from a number series (customers, orders, receipts, adjustments) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers. The series meant for invoices takes its number in the posting's transaction: of 30 parallel transactions 10 are rolled back, and the other 20 get exactly the numbers 1 to 20 ([ADR-0009](docs/adr/0009-document-numbering.md)).
 - **Module boundaries enforced by tests:** a modular monolith whose architecture tests fail the build when a module reaches into another; modules call each other only through small contracts projects ([ADR-0011](docs/adr/0011-module-contracts-projects.md)).
 - **Stock that adds up:** a stock receipt writes ledger entries and the balance in one transaction; a test posts 20 receipts for the same item in parallel and the balance is exactly 20, and another test checks that every balance equals the sum of its ledger entries. Stock never goes below zero: 20 parallel adjustments each take one unit out of 10, exactly 10 succeed and the rest answer 409; the database refuses a negative balance too.
 - **No overselling:** releasing a sales order reserves its stock, all lines or none. A test releases 20 orders at the same moment against stock for 8: exactly 8 succeed, the rest answer 409, and what is available never goes below zero ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). The order's status and the reservations live in two modules and are saved in one transaction; when the stock falls short, a test finds the order still a draft and nothing reserved ([ADR-0013](docs/adr/0013-cross-module-transactions.md)).
@@ -63,7 +63,7 @@ dotnet test
 | Area | Endpoints | Rules |
 |---|---|---|
 | **Identity** | `GET /api/platform/me` | JWT from Keycloak; user, tenant, roles and resulting permissions |
-| **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09) |
+| **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09); the series for invoices counts every year from 1 without gaps, and its format is set per year with `PUT .../INV/{year}` until the year has a number |
 | **Company** | `GET`, `PUT /api/platform/company` (changed by Admin, read by everyone in the tenant) | the tenant's own name, PIB, registration number (BR-15) and address; one per tenant, entered by the first `PUT`; a later change needs `If-Match` |
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant |
@@ -138,7 +138,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
-| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information done |
+| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information and the gapless number series done |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 
 ## License

@@ -11,8 +11,13 @@ public static class NumberSeriesCodes
     public const string Shipment = "SHIP";
     public const string StockReceipt = "RCPT";
     public const string StockAdjustment = "ADJ";
+    public const string Invoice = "INV";
 
-    public sealed record Format(string Prefix, int Digits);
+    /// <summary>
+    /// A yearly series starts at 1 every year and has no gaps (<see cref="IGaplessNumberSeries"/>); the others
+    /// count on and may have gaps (<see cref="INumberSeriesService"/>).
+    /// </summary>
+    public sealed record Format(string Prefix, int Digits, bool Yearly = false);
 
     public static readonly IReadOnlyDictionary<string, Format> Defaults = new Dictionary<string, Format>(StringComparer.Ordinal)
     {
@@ -21,7 +26,6 @@ public static class NumberSeriesCodes
         [Shipment] = new("SHIP-", 5),
         [StockReceipt] = new("RCPT-", 5),
         [StockAdjustment] = new("ADJ-", 5),
+        [Invoice] = new("INV-", 5, Yearly: true),
     };
-
-    public static bool IsKnown(string code) => Defaults.ContainsKey(code);
 }

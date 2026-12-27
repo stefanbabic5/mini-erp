@@ -20,3 +20,6 @@ Invoices need sequential numbers without gaps per tenant per year (BR-09). A mis
 - Invoice posting within one tenant is serialised. That is acceptable for small businesses, and the load test shows its limit.
 - Different tenants never block each other (one series row per tenant).
 - Number formatting (`INV-2026-00001`) and yearly reset are part of the series definition.
+
+## Notes
+- **2026-12-27:** built as `IGaplessNumberSeries`. The row is locked by the statement that increments it (`INSERT ... ON CONFLICT DO UPDATE ... RETURNING`) instead of a separate `SELECT ... FOR UPDATE`; the lock is the same and also lasts until the posting transaction ends, and the same statement creates the row of a new year. The year is the one of the document's date and has two digits in the number (`INV-26-00001`). The decision above is unchanged.

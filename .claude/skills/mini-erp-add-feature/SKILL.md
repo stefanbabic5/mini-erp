@@ -289,7 +289,8 @@ A number from a series: inject `INumberSeriesService` into the handler and call
 `NextAsync(NumberSeriesCodes.X, cancellationToken)` **after** validation and before
 `SaveChanges` (as `CustomerEndpoints.CreateAsync` does). It commits on its own, so a
 failed save leaves a gap; that is allowed for these series (ADR-0009). Do not use it
-for invoice numbers, which must be gapless and are not built yet.
+for invoice numbers: they come from `IGaplessNumberSeries.NextAsync(code, documentDate, ...)`, called
+**inside** `CrossModuleTransaction` and as late as possible, because it holds the counter until the end.
 
 ## 7. Smaller recipes
 
@@ -307,9 +308,9 @@ for invoice numbers, which must be gapless and are not built yet.
 Naming: lower-case, dot-separated, module first, like the existing ones
 (`catalog.read`, `sales.customers.write`, `platform.number-series.manage`).
 
-**A new number series** (gaps allowed): add the code constant and its default format to
+**A new number series** (gaps allowed; `Yearly: true` for one without gaps): add the code constant and its default format to
 `NumberSeriesCodes` (`Defaults`). It then appears in `GET /api/platform/number-series`
-and works with `NextAsync`. Update specification §4.5 and the expectations in
+and works with `INumberSeriesService.NextAsync`; a yearly one with `IGaplessNumberSeries.NextAsync`. Update specification §4.5 and the expectations in
 `NumberSeriesEndpointTests`.
 
 **A new action on an existing entity:** a method on the entity, a `MapPost("/{id:guid}/<verb>")`
@@ -347,7 +348,8 @@ lines next to its ledger entries.
 5. **State that refuses** answers 409, not 400: `StockProblems`. Specification BR-17 says
    which documents a blocked warehouse refuses; adjustments are not among them.
 6. **Number and time before the retry**: `INumberSeriesService.NextAsync`, `postedAt` and
-   `postedBy` (the user name from the token) are taken once, outside `StockWriteRetry`.
+   `postedBy` (the user name from the token) are taken once, outside `StockWriteRetry`. A number
+   without gaps is the exception: it is taken inside the transaction, as late as possible (§6).
 7. **Everything else inside `StockWriteRetry.SaveAsync`**, built again on every attempt:
    `StockBalances.ApplyAsync` with signed quantities (return `false` on a shortage), the
    document, one `InventoryLedgerEntry` per line. One `SaveChanges`, one transaction; its
