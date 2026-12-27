@@ -38,7 +38,7 @@ public class AuthenticationTests(ApiFactory api)
         me.TenantId.ShouldBe(TestTokens.TenantAlfa);
         me.Roles.ShouldBe(["Sales"]);
         me.Permissions.ShouldBe([
-            "catalog.read", "inventory.stock.read", "inventory.warehouses.read",
+            "catalog.read", "inventory.stock.read", "inventory.warehouses.read", "platform.company.read",
             "sales.customers.read", "sales.customers.write", "sales.orders.read", "sales.orders.write",
         ]);
     }

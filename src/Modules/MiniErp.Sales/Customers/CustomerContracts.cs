@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using MiniErp.Platform.Companies;
 
 namespace MiniErp.Sales.Customers;
 

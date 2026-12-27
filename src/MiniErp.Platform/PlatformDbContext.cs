@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
@@ -18,6 +19,8 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
     public DbSet<NumberSeries> NumberSeries => Set<NumberSeries>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    public DbSet<CompanyInformation> CompanyInformation => Set<CompanyInformation>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -38,6 +41,18 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             record.Property(r => r.RequestHash).HasMaxLength(64);
             record.Property(r => r.ResponseBody).HasColumnType("jsonb");
             record.Property(r => r.ResponseETag).HasColumnName("response_etag");
+        });
+
+        modelBuilder.Entity<CompanyInformation>(company =>
+        {
+            company.ToTable("company_information");
+            company.HasKey(c => c.TenantId); // one company per tenant
+            company.Property(c => c.TenantId).ValueGeneratedNever(); // the tenant interceptor sets it
+            company.Property(c => c.Name).HasMaxLength(Companies.CompanyInformation.MaxNameLength);
+            company.Property(c => c.TaxId).HasMaxLength(9);
+            company.Property(c => c.RegistrationNo).HasMaxLength(8);
+            company.Property(c => c.Address).HasMaxLength(Companies.CompanyInformation.MaxAddressLength);
+            company.Property(c => c.Version).IsRowVersion();
         });
     }
 }

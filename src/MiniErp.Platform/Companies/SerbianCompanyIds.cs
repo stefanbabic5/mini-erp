@@ -1,9 +1,9 @@
-namespace MiniErp.Sales.Customers;
+namespace MiniErp.Platform.Companies;
 
 /// <summary>
-/// Serbian company identifiers (BR-15).
+/// Serbian company identifiers (BR-15), checked for customers and for the tenant's own company.
 /// </summary>
-internal static class SerbianCompanyIds
+public static class SerbianCompanyIds
 {
     /// <summary>
     /// PIB (tax id): 9 digits, the last one a check digit computed with ISO 7064 MOD 11,10

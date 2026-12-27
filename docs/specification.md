@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-26
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-27
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -61,6 +61,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `sales.orders.write` (create and change orders) | ✓ | ✓ | | |
 | `sales.shipments.write` (post shipments; `sales.orders.read` reads them) | ✓ | | ✓ | |
 | `platform.number-series.manage` | ✓ | | | |
+| `platform.company.read` (the tenant's own company) | ✓ | ✓ | ✓ | ✓ |
+| `platform.company.manage` | ✓ | | | |
 | `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
 | `inventory.warehouses.write` | ✓ | | ✓ | |
 | `inventory.stock.read` (stock receipts, adjustments, balances) | ✓ | ✓ | ✓ | ✓ |
@@ -95,7 +97,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 | **Inventory** | Warehouses, inventory ledger entries, balances, reservations | Location, Item Ledger Entry, Reservation Entry |
 | **Sales** | Customers, sales orders and lines, posted shipments | Customer, Sales Header/Line, Posted Sales Shipment |
 | **Invoicing** | Posted invoices, credit memos, e-invoice submissions | Posted Sales Invoice, Posted Sales Cr. Memo |
-| **Platform** | Tenants, number series, outbox, idempotency keys, audit fields | Company, No. Series |
+| **Platform** | Company information, number series, outbox, idempotency keys, audit fields | Company Information, No. Series |
 
 ---
 
@@ -124,7 +126,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 - **EInvoiceSubmission**: `InvoiceId`, `ExternalId`, `Status` (`Pending`, `Sent`, `Accepted`, `Rejected`, `Failed`), `Attempts`, `LastError`, timestamps.
 
 ### 4.5 Platform
-- **Tenant**: `Id`, `Name`, `TaxId`.
+- **CompanyInformation**: `TenantId`, `Name`, `TaxId` (PIB), `RegistrationNo` (matični broj), `Address`, `CreatedAt`, `UpdatedAt`, `RowVersion`; key `TenantId`, so a tenant has exactly one. It names the company that issues the tenant's documents. The tenant itself is only the `tenant_id` in the access token; there is no operation that creates one, so the record is created by the first `PUT /api/platform/company` of an Admin, without `If-Match`. Every later `PUT` needs it (`428` without one, `412` for a stale one). Until then `GET` answers `404`. It is changed, never deleted.
 - **NumberSeries**: `TenantId`, `Code`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code)`. The series where gaps are allowed are `CUST`, `SO`, `SHIP`, `RCPT` (stock receipts) and `ADJ` (stock adjustments): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`). The gapless invoice series (`INV`, `CM`) with a yearly reset arrive in phase 3 ([ADR-0009](adr/0009-document-numbering.md)).
 - **OutboxMessage**: `Id`, `TenantId`, `Type`, `Payload` (jsonb), `OccurredAt`, `ProcessedAt`, `Attempts`, `LastError` ([ADR-0005](adr/0005-transactional-outbox.md)).
 - **IdempotencyRecord**: `TenantId`, `Key`, `RequestHash`, `ResponseStatus`, `ResponseBody` (jsonb), `ResponseLocation`, `ResponseETag`, `CreatedAt`; key `(TenantId, Key)`. Written in the transaction of the work, only for a successful response, and never changed ([ADR-0015](adr/0015-idempotency-keys.md)).
@@ -176,7 +178,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-12** | An item or warehouse with ledger entries cannot be deleted, only blocked. |
 | **BR-13** | Tenant isolation: no request can read or change another tenant's data. Another tenant's id answers `404`, never `403`, so ids from other tenants cannot be probed. An id in a request body answers `400` on its field, the same as an unknown id. |
 | **BR-14** | Every state-changing `POST` accepts an `Idempotency-Key` header. Repeating the request with the same key and body returns the original response without repeating the effect. The same key with a different body, or on another endpoint, is `422` (code `platform.idempotency_key_reused`). A refused request is not remembered: it may be repeated with the same key. |
-| **BR-15** | Customer `TaxId` (PIB) must pass the official checksum. `RegistrationNo` must be 8 digits. |
+| **BR-15** | The `TaxId` (PIB) of a customer and of the tenant's own company must pass the official checksum. `RegistrationNo` must be 8 digits. |
 | **BR-16** | After a partial shipment the outstanding quantity stays reserved (back order) until it is shipped or explicitly closed. Closing releases the reservation and can't be undone; a new order is needed for the rest. Cancelling an order closes the whole quantity of its lines, so a cancelled order has nothing outstanding. Each order has exactly one warehouse, set on the header. |
 | **BR-17** | A blocked warehouse takes no new business: stock receipts, new sales orders and releases of drafts for it are refused (`409`, code `inventory.warehouse_blocked`). Stock adjustments and shipments of orders released before still post, so the ledger keeps matching the warehouse and a closing warehouse can be emptied. A warehouse with stock may be blocked. |
 | **BR-18** | An item is on a sales order at most once: adding it again is refused (`409`, code `sales.item_already_on_order`), and the quantity of its line is changed instead. The database refuses a second line too (a unique index). |
