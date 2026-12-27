@@ -71,6 +71,8 @@ public class IdempotentEndpointsTests(ApiFactory api)
         await RepeatOnOrderAsync(client, orderId, "/release", null);
         var lineId = (await JsonAsync(await client.GetAsync($"{Orders}/{orderId}", Ct)))!["lines"]![0]!["id"]!.GetValue<Guid>();
         await RepeatOnOrderAsync(client, orderId, "/shipments", SalesOrderTestData.ShipmentBody((lineId, 2m)));
+        (await client.PutAsJsonAsync("/api/platform/company", CustomerBody, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await RepeatOnOrderAsync(client, orderId, "/invoices", SalesOrderTestData.ShipmentBody((lineId, 1m)));
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);
@@ -81,6 +83,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
         var balance = await StockTestData.BalanceAsync(client, warehouseId, itemId);
         (balance.OnHand, balance.Reserved).ShouldBe((7m, 0m));
         (await JsonAsync(await client.GetAsync(Orders, Ct)))!["orders"]!.AsArray().Count.ShouldBe(2);
+        (await JsonAsync(await client.GetAsync($"{Orders}/{orderId}", Ct)))!["lines"]![0]!["quantityInvoiced"]!.GetValue<decimal>().ShouldBe(1m);
     }
 
     // An empty 204 looks the same whether it was stored or the work was done again, so blocking and

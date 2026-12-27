@@ -131,7 +131,8 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:5100/api/platform/me
 ```
 
 Expected for `alfa.sales`: `"roles":["Sales"]` and the permissions `catalog.read`,
-`inventory.stock.read`, `inventory.warehouses.read`, `sales.customers.read`,
+`inventory.stock.read`, `inventory.warehouses.read`, `invoicing.invoices.read`,
+`platform.company.read`, `sales.customers.read`,
 `sales.customers.write`, `sales.orders.read`, `sales.orders.write`.
 
 Reading a response code:
@@ -142,7 +143,7 @@ Reading a response code:
 | 403 | the token has no valid `tenant_id`, or the role lacks the permission | `/api/platform/me`; specification §2 |
 | 404 | wrong route, or the id belongs to another tenant (BR-13, by design) | are you using the tenant that created the row? |
 | 412 | `If-Match` does not match the current version | `GET` again, use the new `ETag` |
-| 428 | `PUT`, adding or removing an order line, or releasing, reopening, cancelling, closing or shipping an order, without `If-Match` | send the `ETag` from the last `GET` |
+| 428 | `PUT`, adding or removing an order line, or releasing, reopening, cancelling, closing, shipping or invoicing an order, without `If-Match` | send the `ETag` from the last `GET` |
 | 503 on `/health/ready` | PostgreSQL unreachable | `docker compose ps` |
 
 ## 5. Command anatomy
@@ -168,10 +169,11 @@ Reading a response code:
 | What CI did on a PR | `gh pr checks <number>` |
 
 For Sales use `src/Modules/MiniErp.Sales` and `SalesDbContext`, for Inventory
-`src/Modules/MiniErp.Inventory` and `InventoryDbContext`; for Platform use
+`src/Modules/MiniErp.Inventory` and `InventoryDbContext`, for Invoicing
+`src/Modules/MiniErp.Invoicing` and `InvoicingDbContext`; for Platform use
 `--project src/MiniErp.Platform --context PlatformDbContext`.
 
-Inside `psql`: `\dn` lists schemas (expect `catalog`, `inventory`, `platform`, `sales`, `public`),
+Inside `psql`: `\dn` lists schemas (expect `catalog`, `inventory`, `invoicing`, `platform`, `sales`, `public`),
 `\dt catalog.*` lists a module's tables, `SELECT * FROM platform.number_series;` shows
 the counters.
 
@@ -205,7 +207,7 @@ vulnerability audit when nothing changed (§7).
 | The migrator exits with a PostgreSQL connection error | PostgreSQL is not up | `docker compose up -d`, wait for `postgres` to be healthy |
 | `/health/ready` answers 503 while PostgreSQL is up, and `docker compose logs postgres` shows `password authentication failed for user "mini_erp_app"` (reproduced 2026-12-23) | The volume was created before the application role existed; the init script runs only on an empty volume | `docker compose down -v`, `docker compose up -d`, `dotnet run --project src/MiniErp.Migrator` (deletes local data) |
 | Requests fail with `relation "<schema>.<table>" does not exist` | The migrator has not run since new migrations arrived | `dotnet run --project src/MiniErp.Migrator` |
-| The migrator's first run on an empty database logs `fail: ... Failed executing DbCommand ... FROM <schema>.__ef_migrations_history` four times, then applies everything (seen 2026-12-23) | EF Core reads the history table before it creates it | Harmless; the next lines say "Applying migration" |
+| The migrator's first run on an empty database logs `fail: ... Failed executing DbCommand ... FROM <schema>.__ef_migrations_history` once per DbContext, then applies everything (seen 2026-12-23) | EF Core reads the history table before it creates it | Harmless; the next lines say "Applying migration" |
 | Every request answers 401 right after `docker compose up -d` | Keycloak is still starting (it is the slowest container), so the API cannot fetch its signing keys | Wait until `curl -s -o /dev/null -w "%{http_code}" http://localhost:8180/realms/mini-erp` prints 200. Not reproduced on 2026-11-15 (Keycloak was already up); treat as the first suspect, not a fact |
 | A customer number is not `CUST-00001` on a database that has been used | The tenant's series already advanced, or an Admin changed its format | Expected; numbers have gaps by design (ADR-0009). `docker compose down -v` starts clean |
 | `dotnet build` cannot overwrite a `.dll` (Windows) | The API from an earlier `dotnet run` is still running and holds its files | Stop it (Ctrl+C in its terminal) and build again. Not reproduced on 2026-11-15; standard Windows behaviour |

@@ -28,6 +28,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
     {
         ["catalog"] = "USAGE",
         ["inventory"] = "USAGE",
+        ["invoicing"] = "USAGE",
         ["platform"] = "USAGE",
         ["public"] = "USAGE", // PostgreSQL's default schema: empty, usable by everyone, no CREATE since PostgreSQL 15
         ["sales"] = "USAGE",
@@ -51,6 +52,11 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["inventory.posted_receipts"] = "SELECT, INSERT",
         ["inventory.reservations"] = "SELECT, INSERT, UPDATE, DELETE",
         ["inventory.warehouses"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["invoicing.__ef_migrations_history"] = "",
+        ["invoicing.posted_invoice_line_shipments"] = "SELECT, INSERT",
+        ["invoicing.posted_invoice_lines"] = "SELECT, INSERT",
+        ["invoicing.posted_invoice_vat_amounts"] = "SELECT, INSERT",
+        ["invoicing.posted_invoices"] = "SELECT, INSERT",
         ["platform.__ef_migrations_history"] = "",
         ["platform.company_information"] = "SELECT, INSERT, UPDATE",
         ["platform.idempotency_records"] = "SELECT, INSERT",
@@ -192,6 +198,34 @@ public class DatabasePrivilegeTests(ApiFactory api)
 
         (await CountAsync("sales.posted_shipments", company.Tenant)).ShouldBe(1);
         (await CountAsync("sales.posted_shipment_lines", company.Tenant)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR06_the_database_refuses_to_update_or_delete_posted_invoices()
+    {
+        var orders = new SalesOrderTestData(api);
+        var company = await orders.CreateCompanyAsync();
+        var bolt = await orders.CreateItemWithStockAsync(company, "BOLT", 5m);
+        var order = await orders.CreatePartiallyShippedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PutAsJsonAsync(
+            "/api/platform/company",
+            new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2, Novi Sad" },
+            Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        (await SalesOrderTestData.SendAsync(
+            admin, HttpMethod.Post, $"{SalesOrderTestData.OrdersUrl}/{order.Id}/invoices", order.ETag,
+            SalesOrderTestData.ShipmentBody((order.Lines[0].Id, 1m)))).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        foreach (var (table, column) in new[]
+        {
+            ("posted_invoices", "vat_amount"), ("posted_invoice_lines", "quantity"),
+            ("posted_invoice_vat_amounts", "vat_amount"), ("posted_invoice_line_shipments", "quantity"),
+        })
+        {
+            await ShouldBeRefusedAsync($"UPDATE invoicing.{table} SET {column} = {column} + 1 WHERE tenant_id = @tenant", company.Tenant);
+            await ShouldBeRefusedAsync($"DELETE FROM invoicing.{table} WHERE tenant_id = @tenant", company.Tenant);
+            (await CountAsync($"invoicing.{table}", company.Tenant)).ShouldBe(1);
+        }
     }
 
     private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();

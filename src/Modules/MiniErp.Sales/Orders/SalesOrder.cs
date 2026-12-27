@@ -1,4 +1,5 @@
 using MiniErp.Catalog.Contracts;
+using MiniErp.Platform.Amounts;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Shipments;
@@ -19,6 +20,9 @@ internal enum SalesOrderStatus
 
     /// <summary>Nothing is left to ship: everything has been shipped, or the rest was closed (BR-16).</summary>
     Shipped,
+
+    /// <summary>Nothing is left to ship and everything shipped is on posted invoices (BR-05). Final.</summary>
+    Invoiced,
 
     /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
     Cancelled,
@@ -128,7 +132,7 @@ internal sealed class SalesOrder : ITenantOwned
             return false;
         }
 
-        var orderAmounts = SalesOrderAmounts.Calculate([.. _lines.Select(NetAndRate), (amounts.Net, item.VatPercent)]);
+        var orderAmounts = SalesOrderAmounts.Calculate([.. _lines.Select(ToVatLine), new VatLine(item.VatRate, item.VatPercent, amounts.Net)]);
         if (orderAmounts is null)
         {
             return false;
@@ -152,8 +156,8 @@ internal sealed class SalesOrder : ITenantOwned
             return false;
         }
 
-        var otherLines = _lines.Where(other => other != line).Select(NetAndRate);
-        var orderAmounts = SalesOrderAmounts.Calculate([.. otherLines, (amounts.Net, line.VatPercent)]);
+        var otherLines = _lines.Where(other => other != line).Select(ToVatLine);
+        var orderAmounts = SalesOrderAmounts.Calculate([.. otherLines, new VatLine(line.VatRate, line.VatPercent, amounts.Net)]);
         if (orderAmounts is null)
         {
             return false;
@@ -169,7 +173,7 @@ internal sealed class SalesOrder : ITenantOwned
         _lines.Remove(line);
 
         // Never null: without the line the amounts are not larger than before.
-        LinesChanged(SalesOrderAmounts.Calculate(_lines.Select(NetAndRate))!);
+        LinesChanged(SalesOrderAmounts.Calculate(_lines.Select(ToVatLine))!);
     }
 
     /// <summary>
@@ -212,7 +216,7 @@ internal sealed class SalesOrder : ITenantOwned
     public void CloseRemainder()
     {
         CloseLines();
-        Status = SalesOrderStatus.Shipped;
+        Status = EverythingShippedIsInvoiced ? SalesOrderStatus.Invoiced : SalesOrderStatus.Shipped;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -235,6 +239,28 @@ internal sealed class SalesOrder : ITenantOwned
         return shipment;
     }
 
+    /// <summary>
+    /// Records the invoiced quantities, by line id. The order is finished when nothing is left to ship or to
+    /// invoice. The caller has checked that no line invoices more than was shipped (BR-05), and posts the
+    /// invoice in the same transaction (ADR-0013).
+    /// </summary>
+    public void Invoice(IReadOnlyDictionary<Guid, decimal> quantities)
+    {
+        foreach (var (lineId, quantity) in quantities)
+        {
+            _lines.Single(line => line.Id == lineId).Invoice(quantity);
+        }
+
+        if (EverythingShippedIsInvoiced && _lines.All(line => line.QuantityOutstanding == 0))
+        {
+            Status = SalesOrderStatus.Invoiced;
+        }
+
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private bool EverythingShippedIsInvoiced => _lines.All(line => line.QuantityToInvoice == 0);
+
     private void CloseLines()
     {
         foreach (var line in _lines)
@@ -243,7 +269,7 @@ internal sealed class SalesOrder : ITenantOwned
         }
     }
 
-    private static (decimal Net, decimal VatPercent) NetAndRate(SalesOrderLine line) => (line.NetAmount, line.VatPercent);
+    private static VatLine ToVatLine(SalesOrderLine line) => new(line.VatRate, line.VatPercent, line.NetAmount);
 
     private void LinesChanged(SalesOrderAmounts amounts)
     {

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
+using MiniErp.Sales.Contracts;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Orders;
 using MiniErp.Sales.Shipments;
@@ -19,6 +20,7 @@ public static class SalesModule
     public static IServiceCollection AddSalesModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<SalesDbContext>();
+        services.AddScoped<ISalesOrderInvoicing, SalesOrderInvoicing>();
         return services;
     }
 

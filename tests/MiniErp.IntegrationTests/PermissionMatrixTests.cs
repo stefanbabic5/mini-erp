@@ -29,6 +29,8 @@ public class PermissionMatrixTests(ApiFactory api)
         { "Admin",     Permissions.OrdersRead,            true },
         { "Admin",     Permissions.OrdersWrite,           true },
         { "Admin",     Permissions.ShipmentsWrite,        true },
+        { "Admin",     Permissions.InvoicesRead,          true },
+        { "Admin",     Permissions.InvoicesWrite,         true },
 
         { "Sales",     Permissions.CatalogRead,           true },
         { "Sales",     Permissions.CatalogWrite,          false },
@@ -44,6 +46,8 @@ public class PermissionMatrixTests(ApiFactory api)
         { "Sales",     Permissions.OrdersRead,            true },
         { "Sales",     Permissions.OrdersWrite,           true },
         { "Sales",     Permissions.ShipmentsWrite,        false },
+        { "Sales",     Permissions.InvoicesRead,          true },
+        { "Sales",     Permissions.InvoicesWrite,         false },
 
         { "Warehouse", Permissions.CatalogRead,           true },
         { "Warehouse", Permissions.CatalogWrite,          true },
@@ -59,6 +63,8 @@ public class PermissionMatrixTests(ApiFactory api)
         { "Warehouse", Permissions.OrdersRead,            true },
         { "Warehouse", Permissions.OrdersWrite,           false },
         { "Warehouse", Permissions.ShipmentsWrite,        true },
+        { "Warehouse", Permissions.InvoicesRead,          true },
+        { "Warehouse", Permissions.InvoicesWrite,         false },
 
         { "Finance",   Permissions.CatalogRead,           true },
         { "Finance",   Permissions.CatalogWrite,          false },
@@ -74,6 +80,8 @@ public class PermissionMatrixTests(ApiFactory api)
         { "Finance",   Permissions.OrdersRead,            true },
         { "Finance",   Permissions.OrdersWrite,           false },
         { "Finance",   Permissions.ShipmentsWrite,        false },
+        { "Finance",   Permissions.InvoicesRead,          true },
+        { "Finance",   Permissions.InvoicesWrite,         true },
     };
 
     [Theory]

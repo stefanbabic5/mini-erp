@@ -15,5 +15,9 @@ public static class BusinessCalendar
 
     /// <summary>Today's date in Belgrade, by the given clock.</summary>
     public static DateOnly Today(TimeProvider clock) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZone).DateTime);
+        DateOf(clock.GetUtcNow());
+
+    /// <summary>The date in Belgrade at the given moment.</summary>
+    public static DateOnly DateOf(DateTimeOffset moment) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, TimeZone).DateTime);
 }

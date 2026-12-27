@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using Npgsql;
@@ -49,6 +50,7 @@ public static class DatabaseRegistration
         services.AddModuleDbContext<PlatformDbContext>();
         services.AddScoped<INumberSeriesService, NumberSeriesService>();
         services.AddScoped<IGaplessNumberSeries, GaplessNumberSeries>();
+        services.AddScoped<IOwnCompany, OwnCompanyReader>();
         services.AddScoped(provider => new IdempotentResponse(
             provider.GetRequiredService<PlatformDbContext>(),
             provider.GetRequiredService<CrossModuleTransaction>(),
