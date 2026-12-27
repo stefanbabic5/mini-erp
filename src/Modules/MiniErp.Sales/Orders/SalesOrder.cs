@@ -2,6 +2,7 @@ using MiniErp.Catalog.Contracts;
 using MiniErp.Platform.Amounts;
 using MiniErp.Platform.Database;
 using MiniErp.Sales.Customers;
+using MiniErp.Sales.Payments;
 using MiniErp.Sales.Shipments;
 
 namespace MiniErp.Sales.Orders;
@@ -49,7 +50,8 @@ internal sealed class SalesOrder : ITenantOwned
         CustomerAddress = string.Empty;
     }
 
-    public SalesOrder(string no, Customer customer, Guid warehouseId, DateOnly orderDate)
+    /// <param name="paymentTerms">The customer's own payment terms, or null when it has none.</param>
+    public SalesOrder(string no, Customer customer, PaymentTerms? paymentTerms, Guid warehouseId, DateOnly orderDate)
     {
         Id = Guid.CreateVersion7();
         No = no;
@@ -58,6 +60,8 @@ internal sealed class SalesOrder : ITenantOwned
         CustomerTaxId = customer.TaxId;
         CustomerAddress = customer.Address;
         CustomerLanguage = customer.Language;
+        PaymentTermsCode = paymentTerms?.Code;
+        PaymentDueDays = paymentTerms?.DueDays ?? 0;
         WarehouseId = warehouseId;
         Status = SalesOrderStatus.Draft;
         OrderDate = orderDate;
@@ -83,6 +87,12 @@ internal sealed class SalesOrder : ITenantOwned
 
     /// <summary>The language the invoice will be printed in; none means the default one.</summary>
     public string? CustomerLanguage { get; private set; }
+
+    /// <summary>Code of the payment terms this order was given: the customer's, or others agreed for this order. Null for none.</summary>
+    public string? PaymentTermsCode { get; private set; }
+
+    /// <summary>Days from the date of an invoice to its due date (BR-20); 0 without payment terms.</summary>
+    public int PaymentDueDays { get; private set; }
 
     /// <summary>Each order has exactly one warehouse, set on the header (BR-16). It lives in Inventory.</summary>
     public Guid WarehouseId { get; private set; }
@@ -119,6 +129,17 @@ internal sealed class SalesOrder : ITenantOwned
     public void ChangeOrderDate(DateOnly orderDate)
     {
         OrderDate = orderDate;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Gives the order other payment terms, or none. Invoices posted before keep their due date. Allowed until the
+    /// order is finished, also when it is released: like in BC, it changes nothing about the goods (BR-07).
+    /// </summary>
+    public void ChangePaymentTerms(PaymentTerms? paymentTerms)
+    {
+        PaymentTermsCode = paymentTerms?.Code;
+        PaymentDueDays = paymentTerms?.DueDays ?? 0;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

@@ -33,6 +33,7 @@ internal sealed class Customer : ITenantOwned
         Address = details.Address;
         Email = details.Email;
         Language = details.Language;
+        PaymentTermsId = details.PaymentTermsId;
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -59,6 +60,9 @@ internal sealed class Customer : ITenantOwned
     /// <summary>The language of the customer's printed documents. None means the default one (DocumentLanguages). BC: Language Code.</summary>
     public string? Language { get; private set; }
 
+    /// <summary>The payment terms new orders get. None means that invoices are due at once (BR-20). BC: Payment Terms Code.</summary>
+    public Guid? PaymentTermsId { get; private set; }
+
     /// <summary>A blocked customer gets no new orders or releases (BR-11). Customers are blocked rather than deleted.</summary>
     public bool IsBlocked { get; private set; }
 
@@ -77,6 +81,7 @@ internal sealed class Customer : ITenantOwned
         Address = details.Address;
         Email = details.Email;
         Language = details.Language;
+        PaymentTermsId = details.PaymentTermsId;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -94,4 +99,4 @@ internal sealed class Customer : ITenantOwned
 }
 
 /// <summary>The editable fields of a customer, already validated and normalised.</summary>
-internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, string Address, string? Email, string? Language);
+internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, string Address, string? Email, string? Language, Guid? PaymentTermsId);

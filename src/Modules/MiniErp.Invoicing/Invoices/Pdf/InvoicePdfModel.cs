@@ -12,6 +12,7 @@ internal sealed record InvoicePdfModel(
     string Logo, // the picture itself as a data: address, because the PDF loads nothing from outside; empty when there is none
     string No,
     string IssueDate,
+    string DueDate,
     string OrderNo,
     InvoicePdfSeller Seller,
     InvoicePdfCustomer Customer,
@@ -28,6 +29,7 @@ internal sealed record InvoicePdfModel(
         logo is null ? string.Empty : $"data:image/png;base64,{Convert.ToBase64String(logo)}",
         invoice.No,
         Date(invoice.PostingDate, labels),
+        Date(invoice.DueDate, labels),
         invoice.SalesOrderNo,
         new InvoicePdfSeller(invoice.SellerName, invoice.SellerAddress, invoice.SellerTaxId, invoice.SellerRegistrationNo),
         new InvoicePdfCustomer(invoice.CustomerName, invoice.CustomerAddress, invoice.CustomerTaxId),

@@ -5,6 +5,7 @@ using MiniErp.Platform.Printing;
 using MiniErp.Platform.Security;
 using MiniErp.Sales.Customers;
 using MiniErp.Sales.Orders;
+using MiniErp.Sales.Payments;
 using MiniErp.Sales.Shipments;
 
 namespace MiniErp.Sales;
@@ -18,6 +19,8 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
     protected override string Schema => SchemaName;
 
     public DbSet<Customer> Customers => Set<Customer>();
+
+    public DbSet<PaymentTerms> PaymentTerms => Set<PaymentTerms>();
 
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
 
@@ -38,7 +41,18 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             customer.Property(c => c.Address).HasMaxLength(Customer.MaxAddressLength);
             customer.Property(c => c.Email).HasMaxLength(Customer.MaxEmailLength);
             customer.Property(c => c.Language).HasMaxLength(DocumentLanguages.MaxLength);
+            customer.HasOne<PaymentTerms>().WithMany().HasForeignKey(c => c.PaymentTermsId).OnDelete(DeleteBehavior.Restrict);
             customer.Property(c => c.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<PaymentTerms>(terms =>
+        {
+            terms.ToTable("payment_terms");
+            terms.HasKey(t => t.Id);
+            terms.HasIndex(t => new { t.TenantId, t.Code }).IsUnique();
+            terms.Property(t => t.Code).HasMaxLength(Payments.PaymentTerms.MaxCodeLength);
+            terms.Property(t => t.Name).HasMaxLength(Payments.PaymentTerms.MaxNameLength);
+            terms.Property(t => t.Version).IsRowVersion();
         });
 
         modelBuilder.Entity<SalesOrder>(order =>
@@ -52,6 +66,7 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             order.Property(o => o.CustomerTaxId).HasMaxLength(9).IsFixedLength();
             order.Property(o => o.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
             order.Property(o => o.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
+            order.Property(o => o.PaymentTermsCode).HasMaxLength(Payments.PaymentTerms.MaxCodeLength);
             order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
             order.Property(o => o.NetAmount).HasPrecision(18, 2);
             order.Property(o => o.VatAmount).HasPrecision(18, 2);

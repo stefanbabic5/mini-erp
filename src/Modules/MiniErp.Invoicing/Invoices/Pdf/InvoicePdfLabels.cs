@@ -18,6 +18,8 @@ internal sealed record InvoicePdfLabels
 
     public required string IssueDate { get; init; }
 
+    public required string DueDate { get; init; }
+
     public required string Order { get; init; }
 
     public required string Seller { get; init; }
@@ -73,6 +75,7 @@ internal sealed record InvoicePdfLabels
         DateFormat = "dd.MM.yyyy.",
         Invoice = "Faktura",
         IssueDate = "Datum izdavanja",
+        DueDate = "Datum dospeća",
         Order = "Nalog",
         Seller = "Prodavac",
         Customer = "Kupac",
@@ -102,6 +105,7 @@ internal sealed record InvoicePdfLabels
         DateFormat = "d MMM yyyy", // the month as a word: 5/6/2026 is read differently in different countries
         Invoice = "Invoice",
         IssueDate = "Issue date",
+        DueDate = "Due date",
         Order = "Order",
         Seller = "Seller",
         Customer = "Customer",

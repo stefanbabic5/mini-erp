@@ -190,10 +190,10 @@ change (tests, specification), not as configuration.
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
-| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
+| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
-| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
+| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
 | Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs` | SKU 20, item name 100; customer name 100, address 200, email 254; warehouse code 10, name 100; adjustment reason 200; document number 20, posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |

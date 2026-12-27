@@ -16,6 +16,7 @@ internal sealed class PostedInvoice : ITenantOwned
     public const int MaxSalesOrderNoLength = 20;
     public const int MaxCompanyNameLength = 100;
     public const int MaxAddressLength = 200;
+    public const int MaxPaymentTermsCodeLength = 10;
     public const int MaxPostedByLength = 255; // Keycloak allows user names up to 255 characters
 
     private readonly List<PostedInvoiceLine> _lines = [];
@@ -55,6 +56,8 @@ internal sealed class PostedInvoice : ITenantOwned
         CustomerTaxId = order.CustomerTaxId;
         CustomerAddress = order.CustomerAddress;
         CustomerLanguage = order.CustomerLanguage;
+        PaymentTermsCode = order.PaymentTermsCode;
+        DueDate = postingDate.AddDays(order.PaymentDueDays);
         PostedAt = postedAt;
         PostedBy = postedBy;
 
@@ -108,6 +111,12 @@ internal sealed class PostedInvoice : ITenantOwned
 
     /// <summary>The language the invoice is printed in; none means the default one.</summary>
     public string? CustomerLanguage { get; private set; }
+
+    /// <summary>Code of the payment terms the order had when the invoice was posted; null for none.</summary>
+    public string? PaymentTermsCode { get; private set; }
+
+    /// <summary>When the customer has to pay (BR-20). BC: Due Date.</summary>
+    public DateOnly DueDate { get; private set; }
 
     public decimal NetAmount { get; private set; }
 

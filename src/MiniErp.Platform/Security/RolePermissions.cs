@@ -39,6 +39,7 @@ public static class RolePermissions
             {
                 Permissions.CatalogRead,
                 Permissions.CustomersRead,
+                Permissions.PaymentTermsWrite,
                 Permissions.CompanyRead,
                 Permissions.WarehousesRead,
                 Permissions.StockRead,

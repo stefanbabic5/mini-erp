@@ -19,7 +19,7 @@ public interface ISalesOrderInvoicing
     Task<bool> TryInvoiceAsync(Guid orderId, uint version, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken);
 }
 
-/// <summary>The order's number, version (its ETag) and its copy of the customer (BR-08), with all of its lines.</summary>
+/// <summary>The order's number, version (its ETag), its copy of the customer (BR-08) and its payment terms, with all of its lines.</summary>
 public sealed record OrderToInvoice(
     Guid Id,
     string No,
@@ -29,6 +29,8 @@ public sealed record OrderToInvoice(
     string CustomerTaxId,
     string CustomerAddress,
     string? CustomerLanguage,
+    string? PaymentTermsCode,
+    int PaymentDueDays,
     IReadOnlyList<OrderLineToInvoice> Lines);
 
 /// <summary>An order line with its copy of the item and price (BR-08), and everything that was shipped of it, the oldest shipment first.</summary>

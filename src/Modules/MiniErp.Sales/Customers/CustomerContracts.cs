@@ -7,7 +7,7 @@ namespace MiniErp.Sales.Customers;
 // Request and response shapes of /api/sales/customers. Create and update take the same fields;
 // the number is assigned by the server from the tenant's CUST series.
 
-internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? Email, string? Language);
+internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? Email, string? Language, Guid? PaymentTermsId);
 
 internal sealed record CustomerResponse(
     Guid Id,
@@ -18,6 +18,7 @@ internal sealed record CustomerResponse(
     string Address,
     string? Email,
     string? Language,
+    Guid? PaymentTermsId,
     bool IsBlocked,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -31,6 +32,7 @@ internal sealed record CustomerResponse(
         customer.Address,
         customer.Email,
         customer.Language,
+        customer.PaymentTermsId,
         customer.IsBlocked,
         customer.CreatedAt,
         customer.UpdatedAt);
@@ -92,6 +94,6 @@ internal static class CustomerValidation
 
         return errors.Count > 0
             ? (null, errors)
-            : (new CustomerDetails(name!, taxId!, registrationNo!, address!, email, language), errors);
+            : (new CustomerDetails(name!, taxId!, registrationNo!, address!, email, language, request.PaymentTermsId), errors);
     }
 }

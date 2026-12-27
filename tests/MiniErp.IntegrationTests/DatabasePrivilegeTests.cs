@@ -63,6 +63,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["platform.number_series"] = "SELECT, INSERT, UPDATE",
         ["sales.__ef_migrations_history"] = "",
         ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["sales.payment_terms"] = "SELECT, INSERT, UPDATE",
         ["sales.posted_shipment_lines"] = "SELECT, INSERT",
         ["sales.posted_shipments"] = "SELECT, INSERT",
         ["sales.sales_order_lines"] = "SELECT, INSERT, UPDATE, DELETE",
