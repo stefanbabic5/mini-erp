@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MiniErp.IntegrationTests.Sales;
+using MiniErp.Platform.Printing;
 using Shouldly;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
@@ -58,6 +59,66 @@ public class InvoicePdfTests(ApiFactory api)
         page.ShouldContain("Ukupno 3.125,09 612,52");
         page.ShouldContain("Za uplatu (RSD): 3.737,61");
         page.ShouldContain("Strana 1 od 1");
+    }
+
+    [Fact]
+    public async Task The_pdf_for_a_customer_with_english_is_in_english()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        await SetLanguageAsync(company, "en");
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1000.03m, "Standard", "Šraf");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2.5m));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        var posted = await InvoiceAsync(finance, order, new DateOnly(2026, 6, 5), (order.Lines[0].Id, 2.5m));
+
+        var page = (await ReadPagesAsync(await finance.GetAsync($"{posted.Headers.Location}/pdf", Ct))).ShouldHaveSingleItem();
+
+        page.ShouldContain("Invoice INV-26-00001");
+        page.ShouldContain("Issue date: 5 Jun 2026");
+        page.ShouldContain("Registration no.: 17162543");
+        page.ShouldContain("1 BOLT Šraf 2.5 1,000.03 20% 2,500.08");
+        page.ShouldContain("Total 2,500.08 500.02");
+        page.ShouldContain("Amount due (RSD): 3,000.10");
+        page.ShouldContain("Shipment Date of supply SHIP-00001 1 Jun 2026");
+        page.ShouldContain("Page 1 of 1");
+        page.ShouldNotContain("Faktura");
+    }
+
+    /// <summary>A language that customers may have but the invoice has no texts for would fail only when somebody prints.</summary>
+    [Fact]
+    public async Task An_invoice_can_be_printed_in_every_language_a_customer_can_have()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+
+        foreach (var language in DocumentLanguages.All)
+        {
+            await SetLanguageAsync(company, language);
+            var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+            var posted = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
+
+            (await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, language);
+        }
+    }
+
+    /// <summary>The order copies the customer's language like its name and address, and the invoice takes the order's copy.</summary>
+    [Fact]
+    public async Task BR08_an_order_and_its_invoice_keep_the_language_the_customer_had()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        await SetLanguageAsync(company, "en");
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        await SetLanguageAsync(company, "sr");
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+
+        var posted = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
+
+        (await admin.GetFromJsonAsync<JsonElement>($"{OrdersUrl}/{order.Id}", Ct)).GetProperty("customerLanguage").GetString().ShouldBe("en");
+        (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("customerLanguage").GetString().ShouldBe("en");
+        (await ReadPagesAsync(await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct)))[0].ShouldContain("Invoice INV-");
     }
 
     /// <summary>The date of supply (article 42 of the VAT law) is the day in Belgrade on which each shipment was posted.</summary>
@@ -158,6 +219,15 @@ public class InvoicePdfTests(ApiFactory api)
 
         (await intruder.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await ownerClient.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private async Task SetLanguageAsync(Company company, string language)
+    {
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var url = $"/api/sales/customers/{company.CustomerId}";
+        var etag = (await admin.GetAsync(url, Ct)).Headers.ETag!.Tag;
+        var body = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd", language };
+        (await SendAsync(admin, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Printing;
 using MiniErp.Platform.Security;
 
 namespace MiniErp.Invoicing;
@@ -33,6 +34,7 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             invoice.Property(i => i.CustomerName).HasMaxLength(PostedInvoice.MaxCompanyNameLength);
             invoice.Property(i => i.CustomerTaxId).HasMaxLength(9).IsFixedLength();
             invoice.Property(i => i.CustomerAddress).HasMaxLength(PostedInvoice.MaxAddressLength);
+            invoice.Property(i => i.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
             invoice.Property(i => i.NetAmount).HasPrecision(18, 2);
             invoice.Property(i => i.VatAmount).HasPrecision(18, 2);
             invoice.Property(i => i.GrossAmount).HasPrecision(18, 2);

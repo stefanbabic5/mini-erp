@@ -4,7 +4,7 @@ namespace MiniErp.Sales.Customers;
 
 /// <summary>
 /// A company a tenant sells to. BC equivalent: Customer. The number comes from the tenant's
-/// CUST series and never changes; documents copy name, tax id and address (BR-08).
+/// CUST series and never changes; documents copy name, tax id, address and language (BR-08).
 /// </summary>
 internal sealed class Customer : ITenantOwned
 {
@@ -32,6 +32,7 @@ internal sealed class Customer : ITenantOwned
         RegistrationNo = details.RegistrationNo;
         Address = details.Address;
         Email = details.Email;
+        Language = details.Language;
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -55,6 +56,9 @@ internal sealed class Customer : ITenantOwned
 
     public string? Email { get; private set; }
 
+    /// <summary>The language of the customer's printed documents. None means the default one (DocumentLanguages). BC: Language Code.</summary>
+    public string? Language { get; private set; }
+
     /// <summary>A blocked customer gets no new orders or releases (BR-11). Customers are blocked rather than deleted.</summary>
     public bool IsBlocked { get; private set; }
 
@@ -72,6 +76,7 @@ internal sealed class Customer : ITenantOwned
         RegistrationNo = details.RegistrationNo;
         Address = details.Address;
         Email = details.Email;
+        Language = details.Language;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -89,4 +94,4 @@ internal sealed class Customer : ITenantOwned
 }
 
 /// <summary>The editable fields of a customer, already validated and normalised.</summary>
-internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, string Address, string? Email);
+internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, string Address, string? Email, string? Language);

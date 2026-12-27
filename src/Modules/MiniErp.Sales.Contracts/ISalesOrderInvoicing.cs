@@ -28,6 +28,7 @@ public sealed record OrderToInvoice(
     string CustomerName,
     string CustomerTaxId,
     string CustomerAddress,
+    string? CustomerLanguage,
     IReadOnlyList<OrderLineToInvoice> Lines);
 
 /// <summary>An order line with its copy of the item and price (BR-08), and everything that was shipped of it, the oldest shipment first.</summary>

@@ -54,6 +54,7 @@ internal sealed class PostedInvoice : ITenantOwned
         CustomerName = order.CustomerName;
         CustomerTaxId = order.CustomerTaxId;
         CustomerAddress = order.CustomerAddress;
+        CustomerLanguage = order.CustomerLanguage;
         PostedAt = postedAt;
         PostedBy = postedBy;
 
@@ -104,6 +105,9 @@ internal sealed class PostedInvoice : ITenantOwned
     public string CustomerTaxId { get; private set; }
 
     public string CustomerAddress { get; private set; }
+
+    /// <summary>The language the invoice is printed in; none means the default one.</summary>
+    public string? CustomerLanguage { get; private set; }
 
     public decimal NetAmount { get; private set; }
 
