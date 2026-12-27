@@ -16,6 +16,12 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Npgsql.DependencyInjection" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="PeachPDF" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Printed documents (ADR-0017). Noto Sans, SIL Open Font License 1.1 (Printing/Fonts/OFL.txt). -->
+    <EmbeddedResource Include="Printing\Fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

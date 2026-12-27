@@ -159,6 +159,7 @@ Invoices can be posted from `PartiallyShipped` and `Shipped` for whatever has be
 - **Post shipment** (`POST /api/sales/orders/{id}/shipments`, with `If-Match`): ships some or all of the reserved quantity per line. The lines and their quantities are always listed; there is no "ship everything", because a posted shipment cannot be changed. In one transaction across Sales and Inventory it writes a negative `Shipment` ledger entry, lowers `OnHand` and `Reserved`, raises `QuantityShipped`, and creates a `PostedShipment`. Whatever is not shipped stays reserved as a back order. Only a released or partially shipped order can be shipped (`409`, code `sales.order_cannot_be_shipped`). A blocked customer stops the shipment (`409`, code `sales.customer_blocked`) and stays locked until it is saved ([ADR-0014](adr/0014-shared-row-locks-for-blocked-checks.md)); a blocked item or warehouse does not.
 - **Close remainder** (`POST /api/sales/orders/{id}/close-remainder`, with `If-Match`, permission `sales.orders.write`): only from `PartiallyShipped` (otherwise `409`, code `sales.order_not_partially_shipped`), ends the back order. Every line's outstanding quantity moves to `QuantityClosed`, its reservation is removed, and the order becomes `Shipped`, or `Invoiced` when everything shipped is already invoiced (BR-16), in one transaction. Nothing is posted, and the order's amounts stay as ordered. A blocked customer, item or warehouse does not stop it, because it gives stock back.
 - **Post invoice** (`POST /api/sales/orders/{id}/invoices`, with `If-Match`, permission `invoicing.invoices.write`): invoices some or all of what was shipped and is not invoiced yet. As with a shipment, the lines and their quantities are always listed. `PostingDate` is today's date in Belgrade unless an earlier one is sent (BR-19). In one transaction across Sales, Platform and Invoicing it raises `QuantityInvoiced`, takes the next number of the posting date's year and creates a `PostedInvoice`. More than is left to invoice refuses the whole invoice (BR-05). It is also refused while the tenant has not entered its company information (`409`, code `invoicing.company_information_missing`), because an invoice names its seller. A blocked customer does not stop it: the goods have already left. *Not built yet:* enqueuing the e-invoice submission through the outbox.
+- **Print an invoice** (`GET /api/invoicing/invoices/{id}/pdf`, permission `invoicing.invoices.read`): the posted invoice as a PDF in Serbian (Latin script), made on every request from the invoice's own copies and the current layout, and never stored ([ADR-0017](adr/0017-invoice-pdf-from-an-html-layout.md)). It shows the seller, the customer, the lines, the VAT per rate, the amount due and every charged shipment with its date, the date of supply. *Not built yet, and therefore missing on it:* the place of issue, the reason why a line is exempt from VAT (both required by article 42 of the VAT law), the seller's bank account, the due date, the logo and other languages.
 - **Cancel** (`POST /api/sales/orders/{id}/cancel`, with `If-Match`): only from Draft or Released, so with nothing shipped; otherwise `409`, code `sales.order_cannot_be_cancelled`. Every line's whole quantity moves to `QuantityClosed`, so nothing is outstanding, and all reservations are removed in the same transaction. The order and its amounts stay as they were ordered; no order is deleted, neither a cancelled nor an invoiced one. Final: a cancelled order cannot be changed, released or reopened. A blocked customer, item or warehouse stops neither reopen nor cancel, because they give stock back.
 
 ---
@@ -259,6 +260,8 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 - A requested delivery date on sales orders.
 - Closing periods: a range of dates in which documents may be posted, like Allow Posting From and To in Business Central, so that nothing is posted into a year whose books are closed.
 - Advance payments: an advance invoice in its own series when the customer pays, deducted on the final invoice. It needs a record of payments, which the system does not have.
+- A company's own invoice layout: an Admin uploads an HTML layout that replaces the standard one for that company, and can remove it again ([ADR-0017](adr/0017-invoice-pdf-from-an-html-layout.md)).
+- VAT groups of customers and items, as in Business Central: the rate and the reason for an exemption then depend on both, which export needs. Today the rate is on the item.
 - More than one number series per kind of document, for example one for domestic and one for foreign customers.
 
 ---
@@ -288,7 +291,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 | Background work | `BackgroundService` + PostgreSQL outbox | [ADR-0005](adr/0005-transactional-outbox.md) |
 | Observability | OpenTelemetry → .NET Aspire dashboard (standalone container) | |
 | Tests | xUnit, Testcontainers, `WebApplicationFactory`, Shouldly; NSubstitute when a unit test first needs a fake (not a dependency yet) | No FluentAssertions v8+ (commercial) |
-| PDF | to be decided in phase 3 | Must fit [ADR-0007](adr/0007-free-dependencies-only.md) |
+| PDF | PeachPDF (HTML and CSS to PDF, in process), Fluid (Liquid templates), Noto Sans; tests read the PDF with PdfPig | [ADR-0017](adr/0017-invoice-pdf-from-an-html-layout.md) |
 | Load test | k6 | |
 | CI | GitHub Actions | |
 
@@ -307,4 +310,4 @@ Every library is checked against [ADR-0007](adr/0007-free-dependencies-only.md) 
 
 ## 12. Open questions
 
-For phase 3: where `EInvoiceStatus` lives (§4.4) and which PDF library to use (§10).
+For phase 3: where `EInvoiceStatus` lives (§4.4).

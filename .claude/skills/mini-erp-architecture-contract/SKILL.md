@@ -63,6 +63,7 @@ Terms, defined once:
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
 | Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
 | An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
+| The invoice PDF is made on request from an HTML layout, never stored | [0017](../../../docs/adr/0017-invoice-pdf-from-an-html-layout.md) | `src/Modules/MiniErp.Invoicing/Invoices/Pdf/`, `Platform/Printing/HtmlToPdf.cs` | a report prints the posted document with the layout chosen now |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -202,8 +203,7 @@ missing.
 
 For phase 3, the maintainer decides:
 - where `EInvoiceStatus` lives: only in `EInvoiceSubmission`, or on the posted invoice with an `UPDATE`
-  grant (specification §4.4, ADR-0012);
-- which library makes the PDF (specification §10).
+  grant (specification §4.4, ADR-0012).
 
 Decided:
 
