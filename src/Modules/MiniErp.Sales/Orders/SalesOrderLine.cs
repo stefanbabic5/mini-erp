@@ -18,6 +18,9 @@ internal sealed class SalesOrderLine : ITenantOwned
     /// <summary>The database's own guard for BR-04 and BR-16, whatever the code does: never more shipped and closed than ordered.</summary>
     public const string ShippedAndClosedWithinQuantityConstraint = "ck_sales_order_lines_shipped_and_closed_within_quantity";
 
+    /// <summary>The database's own guard for BR-05: never more invoiced than shipped.</summary>
+    public const string InvoicedWithinShippedConstraint = "ck_sales_order_lines_invoiced_within_shipped";
+
     // For EF Core, which materialises rows through this constructor and private setters.
     private SalesOrderLine()
     {
@@ -64,6 +67,12 @@ internal sealed class SalesOrderLine : ITenantOwned
     /// or the order cancelled (BR-16).</summary>
     public decimal QuantityClosed { get; private set; }
 
+    /// <summary>How much of <see cref="QuantityShipped"/> is on posted invoices.</summary>
+    public decimal QuantityInvoiced { get; private set; }
+
+    /// <summary>What was shipped and is not invoiced yet (BR-05).</summary>
+    public decimal QuantityToInvoice => QuantityShipped - QuantityInvoiced;
+
     /// <summary>What is still to be shipped. It is reserved from the release on (BR-16).</summary>
     public decimal QuantityOutstanding => Quantity - QuantityShipped - QuantityClosed;
 
@@ -91,6 +100,8 @@ internal sealed class SalesOrderLine : ITenantOwned
     }
 
     public void Ship(decimal quantity) => QuantityShipped += quantity;
+
+    public void Invoice(decimal quantity) => QuantityInvoiced += quantity;
 
     /// <summary>Gives up what is still to be shipped.</summary>
     public void Close() => QuantityClosed += QuantityOutstanding;

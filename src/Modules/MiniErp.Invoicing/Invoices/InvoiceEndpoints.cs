@@ -1,0 +1,207 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Companies;
+using MiniErp.Platform.Database;
+using MiniErp.Platform.Http;
+using MiniErp.Platform.Idempotency;
+using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Security;
+using MiniErp.Platform.Time;
+using MiniErp.Sales.Contracts;
+
+namespace MiniErp.Invoicing.Invoices;
+
+/// <summary>
+/// <c>POST /api/sales/orders/{id}/invoices</c> posts an invoice for what was shipped of an order and
+/// <c>GET /api/invoicing/invoices/{id}</c> reads one. Posting changes the order, takes a number without gaps
+/// and writes the invoice, so it runs in one transaction across Sales, Platform and Invoicing (ADR-0013).
+/// </summary>
+internal static class InvoiceEndpoints
+{
+    /// <summary>The invoice belongs to this module; only its address is under the order it is made from.</summary>
+    public static void MapPostInvoice(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/api/sales/orders/{id:guid}/invoices", PostAsync)
+            .WithTags(InvoicingModule.Name)
+            .RequireAuthorization(Permissions.InvoicesWrite)
+            .WithName("PostInvoice")
+            .WithSummary("Invoices the listed quantities of what was shipped of an order. Requires If-Match with the order's ETag.")
+            .AcceptsIdempotencyKey();
+
+    public static RouteGroupBuilder MapInvoiceEndpoints(this RouteGroupBuilder invoicing)
+    {
+        invoicing.MapGet("/invoices/{id:guid}", GetAsync)
+            .RequireAuthorization(Permissions.InvoicesRead)
+            .WithName("GetInvoice")
+            .WithSummary("One posted invoice with its lines, the shipments they charge and the VAT per rate.");
+
+        return invoicing;
+    }
+
+    private static async Task<Results<Ok<InvoiceResponse>, NotFound>> GetAsync(
+        Guid id,
+        InvoicingDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var invoice = await db.Invoices.AsNoTracking()
+            .Include(i => i.Lines).ThenInclude(line => line.Shipments)
+            .Include(i => i.VatAmounts)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
+        return invoice is null ? TypedResults.NotFound() : TypedResults.Ok(InvoiceResponse.From(invoice));
+    }
+
+    private static async Task<Results<Created<InvoiceResponse>, NotFound, ValidationProblem, ProblemHttpResult>> PostAsync(
+        Guid id,
+        PostInvoiceRequest request,
+        InvoicingDbContext db,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        ISalesOrderInvoicing orders,
+        IOwnCompany ownCompany,
+        IGaplessNumberSeries numberSeries,
+        TimeProvider clock,
+        ClaimsPrincipal user,
+        HttpRequest httpRequest,
+        CancellationToken cancellationToken)
+    {
+        var order = await orders.FindAsync(id, cancellationToken);
+        if (order is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (!ConcurrencyHeaders.TryReadIfMatch(httpRequest, out var expectedVersion, out var problem))
+        {
+            return problem!;
+        }
+
+        if (order.Version != expectedVersion)
+        {
+            return ConcurrencyHeaders.PreconditionFailed();
+        }
+
+        var today = BusinessCalendar.Today(clock);
+        var errors = InvoiceValidation.Validate(request, order, today);
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var quantities = request.Lines!.ToDictionary(line => line!.SalesOrderLineId!.Value, line => line!.Quantity!.Value);
+
+        // Checked on the first read only: any change of the order's lines also changes its version, which Sales
+        // compares again in the transaction. The status needs no check: only what was shipped can be invoiced.
+        var exceeding = order.Lines
+            .Where(line => quantities.TryGetValue(line.Id, out var quantity) && quantity > line.QuantityToInvoice)
+            .ToList();
+        if (exceeding.Count > 0)
+        {
+            return ExceedsShipped(exceeding, quantities);
+        }
+
+        var postingDate = request.PostingDate ?? today;
+        var postedAt = clock.GetUtcNow();
+        var postedBy = user.Identity?.Name ?? string.Empty;
+
+        Created<InvoiceResponse> created = null!;
+        ProblemHttpResult? refusal = null;
+
+        // Runs again when another transaction changed the same rows (ADR-0008).
+        var outcome = await transaction.RunAsync(async () =>
+        {
+            refusal = null;
+            await transaction.JoinAsync(db, cancellationToken);
+
+            var seller = await ownCompany.FindAsync(cancellationToken);
+            if (seller is null)
+            {
+                refusal = CompanyInformationMissing();
+                return false;
+            }
+
+            if (!await orders.TryInvoiceAsync(id, order.Version, quantities, cancellationToken))
+            {
+                return false;
+            }
+
+            // Sales has locked the order, so no other invoice of it can be posted until this one ends.
+            var alreadyCharged = await db.Invoices
+                .Where(invoice => invoice.SalesOrderId == id)
+                .SelectMany(invoice => invoice.Lines)
+                .SelectMany(line => line.Shipments, (line, shipment) => new { line.SalesOrderLineId, shipment.ShipmentId, shipment.Quantity })
+                .GroupBy(row => new { row.SalesOrderLineId, row.ShipmentId })
+                .Select(rows => new { rows.Key, Quantity = rows.Sum(row => row.Quantity) })
+                .ToDictionaryAsync(rows => (rows.Key.SalesOrderLineId, rows.Key.ShipmentId), rows => rows.Quantity, cancellationToken);
+
+            var charged = order.Lines
+                .Where(line => quantities.ContainsKey(line.Id))
+                .ToDictionary(line => line.Id, line => ShipmentAllocation.Allocate(line, quantities[line.Id], alreadyCharged));
+            var earliestPostingDate = BusinessCalendar.DateOf(charged.Values.SelectMany(shipments => shipments).Max(shipment => shipment.ShippedAt));
+            if (postingDate < earliestPostingDate)
+            {
+                refusal = DatedBeforeShipment(earliestPostingDate);
+                return false;
+            }
+
+            // As late as possible: from here on every other posting of the tenant waits (ADR-0009).
+            var no = await numberSeries.NextAsync(NumberSeriesCodes.Invoice, postingDate, cancellationToken);
+            var invoice = new PostedInvoice(no, postingDate, seller, order, charged, postedAt, postedBy);
+            db.Invoices.Add(invoice);
+            await db.SaveChangesAsync(cancellationToken);
+
+            created = TypedResults.Created($"/api/invoicing/invoices/{invoice.Id}", InvoiceResponse.From(invoice));
+            await idempotentResponse.StoreAsync(created, cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        if (outcome == CrossModuleOutcome.Conflict)
+        {
+            return ConcurrencyHeaders.ConcurrentUpdate();
+        }
+
+        if (outcome == CrossModuleOutcome.Refused)
+        {
+            // Otherwise someone changed the order after our first read.
+            return refusal ?? ConcurrencyHeaders.PreconditionFailed();
+        }
+
+        return created;
+    }
+
+    private static ProblemHttpResult CompanyInformationMissing() =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The company information is missing.",
+            detail: "An invoice names the company that issues it. An Admin enters it with PUT /api/platform/company. Nothing was invoiced.",
+            extensions: new Dictionary<string, object?> { ["code"] = "invoicing.company_information_missing" });
+
+    /// <summary>The invoice would be older than goods it charges (BR-19).</summary>
+    private static ProblemHttpResult DatedBeforeShipment(DateOnly earliestPostingDate) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The posting date is before a shipment.",
+            detail: "An invoice cannot be dated before the shipments it charges (BR-19). Nothing was invoiced.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.posting_date_before_shipment",
+                ["earliestPostingDate"] = earliestPostingDate,
+            });
+
+    /// <summary>A line invoices more than was shipped and is not invoiced yet (BR-05). The whole invoice is refused.</summary>
+    private static ProblemHttpResult ExceedsShipped(IReadOnlyList<OrderLineToInvoice> lines, Dictionary<Guid, decimal> quantities) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "More than is left to invoice.",
+            detail: "A line invoices at most what was shipped and is not invoiced yet (BR-05). Nothing was invoiced.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.quantity_exceeds_shipped",
+                ["lines"] = lines
+                    .Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId, toInvoice = line.QuantityToInvoice, requested = quantities[line.Id] })
+                    .ToList(),
+            });
+}

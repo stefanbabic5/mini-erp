@@ -49,7 +49,7 @@ A claim may be made when all four hold:
    "correct under concurrency": a parallel test on real PostgreSQL. For performance:
    a measurement (none exists yet). For structure: a file or a test over the assemblies.
 3. **Its scope matches the proof.** "Customer numbers are unique under 50 parallel
-   requests" is proven; "numbering is correct under concurrency" for invoices is not.
+   requests" is proven; "numbering is always correct under concurrency" is not.
 4. **Its numbers come from a run**, with the date, or sit beside the command that
    reproduces them.
 
@@ -67,7 +67,7 @@ never let it name something that is only decided. Read it with
 
 ## 2. Claims that hold today, with their proof
 
-Verified on 2026-11-15, updated 2026-12-26. Each proof can be rerun with
+Verified on 2026-11-15, updated 2026-12-27. Each proof can be rerun with
 `dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*<name>*"`
 unless another command is given.
 
@@ -80,11 +80,13 @@ unless another command is given.
 | Secure by default: an endpoint needs an authenticated user with a tenant unless it opts out | `FallbackPolicy` in `SecurityRegistration.cs`; `Request_without_token_answers_401_as_problem_details` | |
 | Endpoints require permissions; roles map to permissions in one place | `RolePermissions.cs`; `PermissionMatrixTests.Role_grants_exactly_the_permissions_in_the_matrix` (every role and permission pair); `EndpointPermissionTests` (every endpoint) | the listed exceptions in `EndpointPermissionTests` need no permission |
 | Tokens with a wrong audience, an untrusted signing key or an expired lifetime are refused | `Token_for_another_audience_answers_401`, `Token_signed_with_an_untrusted_key_answers_401`, `Expired_token_answers_401` | do not add "issuer": the framework validates it, but no test sends a wrong issuer. Tests use a test issuer and key, not Keycloak |
-| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428`, `Adding_a_line_with_a_stale_etag_answers_412_and_without_one_428`, `Changing_or_removing_a_line_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses, the company and draft sales orders, every change of an order line, and release, reopen, cancel, closing the remainder and shipments (`A_stale_etag_answers_412_and_a_missing_one_428` in `ShipmentTests` and `SalesOrderCloseRemainderTests`; `Release_with_a_stale_etag_answers_412_and_without_one_428`, `A_stale_etag_answers_412_and_a_missing_one_428`); block and unblock are not version-checked |
-| 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); not invoice numbers |
+| No lost updates: a stale version answers 412 | `Update_with_a_stale_etag_answers_412_and_keeps_the_other_change`, `Update_with_a_stale_etag_answers_412_and_without_one_428`, `Adding_a_line_with_a_stale_etag_answers_412_and_without_one_428`, `Changing_or_removing_a_line_with_a_stale_etag_answers_412_and_without_one_428` | `PUT` on items, customers, warehouses, the company and draft sales orders, every change of an order line, and release, reopen, cancel, closing the remainder, shipments and invoices (`A_stale_etag_answers_412_and_a_missing_one_428` in `ShipmentTests`, `InvoiceTests` and `SalesOrderCloseRemainderTests`; `Release_with_a_stale_etag_answers_412_and_without_one_428`, `A_stale_etag_answers_412_and_a_missing_one_428`); block and unblock are not version-checked |
+| 50 parallel requests get 50 distinct, consecutive numbers | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` | series where gaps are allowed (CUST, SO, SHIP, RCPT, ADJ); invoice numbers: the next row |
+| Invoice numbers have no gaps: of 16 parallel postings 8 are rolled back and the other 8 get exactly the numbers 1 to 8 | `BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap` (real invoices), `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate` (the series alone: 30 transactions, 10 rolled back) | per tenant and year of the posting date; numbers need not follow the dates |
+| What was shipped is invoiced once: the same invoice sent 10 times in parallel is posted once, the rest answer 412 (BR-05) | `BR05_parallel_invoices_of_one_order_charge_it_once` | needs `If-Match` |
 | Module boundaries are enforced by tests; modules call each other only through contracts projects | `dotnet test --project tests/MiniErp.ArchitectureTests`, ADR-0011 | assembly references and public types; not SQL across schemas |
 | A stock receipt writes ledger entries and the balance in one transaction; 20 parallel receipts for one item give a balance of exactly 20; every balance equals the sum of its ledger entries | `Parallel_receipts_for_the_same_item_add_up_exactly`, `Ledger_and_balances_reconcile`; for adjustments `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, for shipments `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | the counts of 20 are for receipts |
-| The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts, adjustments and shipments are the only posted documents today; a database superuser can still change anything |
+| The ledger and posted documents are append-only, enforced by the database: the API's role may only read and insert them; migrations run as the owner in a separate migrator | `DatabasePrivilegeTests` (`BR01_the_database_refuses_to_update_or_delete_ledger_entries`, `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments`, `BR06_the_database_refuses_to_update_or_delete_posted_invoices`, `The_application_role_has_exactly_the_expected_table_privileges`), ADR-0012 | posted receipts, adjustments, shipments and invoices are the only posted documents today; a database superuser can still change anything |
 | Stock never goes below zero: 20 parallel negative adjustments against 10 units give exactly 10 successes and a balance of 0; the database refuses a negative balance too (BR-03) | `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero`, `BR03_the_database_refuses_a_negative_balance` | adjustments only; releases: the row "No overselling" |
 | Integration tests run the real API against real PostgreSQL in Docker | `tests/MiniErp.IntegrationTests/ApiFactory.cs` (Testcontainers, `WebApplicationFactory`) | |
 | CI needs nothing but Docker; tests sign their own tokens | `.github/workflows/ci.yml`; `TestTokens.cs` | |
@@ -101,7 +103,7 @@ unless another command is given.
 | A `POST` repeated with the same `Idempotency-Key` does its work once and returns the original response (BR-14) | `BR14_every_post_can_be_repeated_and_does_its_work_once` (every `POST`, one after the other), `BR14_repeating_a_posting_returns_the_original_response_and_posts_once`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer`, `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all` | in parallel only for receipts, adjustments, customers, order lines and releases (`BR14_parallel_requests_with_one_key_all_get_the_answer_of_the_one_that_did_the_work`) |
 | An operation across Sales and Inventory is saved whole or not at all (ADR-0013) | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` | |
 | A release and a block of its customer, item or warehouse wait for each other (ADR-0014) | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` | releases; a shipment and a block of its customer too (`BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`); creating an order, adding a line and posting a receipt read the flag without a lock |
-| Sixteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 has its gapless series, which no document uses yet (§3) |
+| Sixteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 is built for invoices, not for credit memos |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
@@ -114,7 +116,6 @@ are the goals in specification §1.
 
 | Do not say | Why not | What unlocks it |
 |---|---|---|
-| "Gapless invoice numbers" | only the series is built and tested (30 parallel transactions, 10 rolled back, numbers exactly 1 to 20: `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`); say "the number series without gaps" | a parallel test that posts real invoices |
 | "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
 | "Handles N requests per second", any latency or throughput number | no load test has been run | phase 4: k6 run with the numbers and the command published |
 | "Row-level security" | a phase 4 stretch item | policies plus a test with raw SQL |
@@ -122,7 +123,7 @@ are the goals in specification §1.
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
-| "Complete ERP" and "invoicing" as existing features | Invoicing is an empty module; what exists ends with posted shipments | phase 3 |
+| "Complete ERP", "e-invoicing" or "invoice PDF" as existing features | what exists ends with posted invoices | phase 3 |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim
@@ -172,7 +173,7 @@ rows from §3 to §2. Re-verify:
 ```bash
 dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
-ls src/Modules/MiniErp.Invoicing                         # more than the module class? then revisit §3
+ls src/Modules/MiniErp.Invoicing                         # more than Invoices/ and Migrations/? then revisit §3
 ls docs/adr/ | wc -l                                     # ADR count (16 records + README on 2026-12-26)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds

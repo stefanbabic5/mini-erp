@@ -1,3 +1,5 @@
+using MiniErp.Platform.Amounts;
+
 namespace MiniErp.Sales.Orders;
 
 /// <summary>
@@ -19,13 +21,9 @@ internal sealed record SalesLineAmounts(decimal Net, decimal Vat, decimal Gross)
             return null;
         }
 
-        var net = RoundMoney(quantity * unitPrice);
-        var vat = VatOf(net, vatPercent);
+        var net = Money.Round(quantity * unitPrice);
+        var vat = Platform.Amounts.Vat.Of(net, vatPercent);
         var gross = net + vat;
         return gross > Max ? null : new SalesLineAmounts(net, vat, gross);
     }
-
-    public static decimal VatOf(decimal net, decimal vatPercent) => RoundMoney(net * vatPercent / 100m);
-
-    private static decimal RoundMoney(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
 }

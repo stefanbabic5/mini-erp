@@ -26,9 +26,10 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
-Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing is an
-empty module. For a document that posts stock, start from §7, "A posted document".
+State on 2026-12-27: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
+Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing has
+posted invoices. For a document that posts stock, start from §7, "A posted document"; for one made from
+another module's document, from `Invoicing/Invoices/`.
 
 Before starting, on a branch (never `main`; see mini-erp-change-control):
 
@@ -122,6 +123,7 @@ dotnet ef migrations add <Name> --project src/Modules/MiniErp.Catalog --startup-
 | Catalog | `src/Modules/MiniErp.Catalog` | `CatalogDbContext` |
 | Sales | `src/Modules/MiniErp.Sales` | `SalesDbContext` |
 | Inventory | `src/Modules/MiniErp.Inventory` | `InventoryDbContext` |
+| Invoicing | `src/Modules/MiniErp.Invoicing` | `InvoicingDbContext` |
 | Platform | `src/MiniErp.Platform` | `PlatformDbContext` |
 
 Then:
@@ -173,11 +175,10 @@ Rules for migrations:
   is harmless: the command tries the design-time connection string, fails and
   continues without the applied/pending status.
 
-### First DbContext of a module (Invoicing)
+### First DbContext of a module
 
-Invoicing has only a module class today. Inventory got its database this way for warehouses
-(`src/Modules/MiniErp.Inventory/InventoryDbContext.cs`, migration `InitialInventory`). To give a
-module a database:
+Every module has one today; Invoicing got its last (`src/Modules/MiniErp.Invoicing/InvoicingDbContext.cs`,
+migration `InitialInvoicing`). To give a new module a database:
 
 1. Create `<Name>DbContext.cs` in the module root, copying `CatalogDbContext.cs`:
    `internal sealed class <Name>DbContext(DbContextOptions<<Name>DbContext> options, ITenantContext tenantContext) : ModuleDbContext(options, tenantContext)`,
@@ -188,17 +189,17 @@ module a database:
    without a tenant.
 3. In `<Name>Module.Add<Name>Module` call `services.AddModuleDbContext<<Name>DbContext>();`.
    That also records the context for the migrator. The migrator registers modules itself, so
-   the module must be in `MigratorRegistration.AddMiniErpMigrator` too (Invoicing already is).
-4. Create the first migration, as it was done for Inventory (schema `inventory`):
+   the module must be in `MigratorRegistration.AddMiniErpMigrator` too.
+4. Create the first migration, as it was done for Invoicing (schema `invoicing`):
    ```bash
-   dotnet ef migrations add InitialInventory --project src/Modules/MiniErp.Inventory --startup-project src/MiniErp.Api --context InventoryDbContext --output-dir Migrations
+   dotnet ef migrations add InitialInvoicing --project src/Modules/MiniErp.Invoicing --startup-project src/MiniErp.Api --context InvoicingDbContext --output-dir Migrations
    ```
 5. Add the new schema to `ExpectedSchemaPrivileges` in `DatabasePrivilegeTests.cs` (its
    tables go to `ExpectedTablePrivileges`, as for every new table).
 6. No new package reference is needed: EF Core arrives through the reference to
    `MiniErp.Platform`.
 
-Last done for Inventory on 2026-12-23 (warehouses); follow the existing contexts line by line.
+Last done for Invoicing on 2026-12-27; follow the existing contexts line by line.
 When it is done, add the module's row to the table above and to mini-erp-build-and-run §5.
 
 ## 5. Contracts and validation
