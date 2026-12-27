@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+
 namespace MiniErp.Sales.Orders;
 
 // Request and response shapes of /api/sales/orders. Nullable request fields let validation report a
@@ -7,6 +10,29 @@ namespace MiniErp.Sales.Orders;
 internal sealed record CreateSalesOrderRequest(Guid? CustomerId, Guid? WarehouseId, DateOnly? OrderDate);
 
 internal sealed record UpdateSalesOrderRequest(DateOnly? OrderDate);
+
+/// <summary>
+/// Null means no payment terms: invoices are due at once. The field must be sent also then, so a misspelled name
+/// does not remove the terms.
+/// </summary>
+internal sealed record ChangeSalesOrderPaymentTermsRequest
+{
+    private readonly Guid? _paymentTermsId;
+
+    [Required] // for the OpenAPI document only: null is a valid value
+    public Guid? PaymentTermsId
+    {
+        get => _paymentTermsId;
+        init
+        {
+            _paymentTermsId = value;
+            IsSent = true; // the deserialiser sets only the fields that are in the body
+        }
+    }
+
+    [JsonIgnore]
+    public bool IsSent { get; private init; }
+}
 
 /// <summary>Without a unit price the line gets the item's price.</summary>
 internal sealed record AddSalesOrderLineRequest(Guid? ItemId, decimal? Quantity, decimal? UnitPrice);
@@ -62,6 +88,8 @@ internal sealed record SalesOrderResponse(
     string CustomerTaxId,
     string CustomerAddress,
     string? CustomerLanguage,
+    string? PaymentTermsCode,
+    int PaymentDueDays,
     Guid WarehouseId,
     SalesOrderStatus Status,
     DateOnly OrderDate,
@@ -81,6 +109,8 @@ internal sealed record SalesOrderResponse(
         order.CustomerTaxId,
         order.CustomerAddress,
         order.CustomerLanguage,
+        order.PaymentTermsCode,
+        order.PaymentDueDays,
         order.WarehouseId,
         order.Status,
         order.OrderDate,

@@ -32,7 +32,7 @@ internal static class SalesOrderProblems
 
         return order.Status == SalesOrderStatus.Draft
             ? null
-            : Conflict("sales.order_not_draft", "The order is not a draft.", $"The order is {order.Status}; only a draft can be changed or released (BR-07).");
+            : Conflict("sales.order_not_draft", "The order is not a draft.", $"The order is {order.Status}; only a draft can be released or get another date or other lines (BR-07).");
     }
 
     /// <summary>A 409 with a stable <c>code</c>. Each means that nothing was changed.</summary>

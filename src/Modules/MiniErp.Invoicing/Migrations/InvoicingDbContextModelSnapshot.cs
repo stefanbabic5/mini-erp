@@ -58,6 +58,10 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnName("customer_tax_id")
                         .IsFixedLength();
 
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
                     b.Property<decimal>("GrossAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -73,6 +77,11 @@ namespace MiniErp.Invoicing.Migrations
                         .HasMaxLength(35)
                         .HasColumnType("character varying(35)")
                         .HasColumnName("no");
+
+                    b.Property<string>("PaymentTermsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("payment_terms_code");
 
                     b.Property<DateTimeOffset>("PostedAt")
                         .HasColumnType("timestamp with time zone")

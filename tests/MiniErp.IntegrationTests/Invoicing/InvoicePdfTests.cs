@@ -45,6 +45,7 @@ public class InvoicePdfTests(ApiFactory api)
         var page = (await ReadPagesAsync(response)).ShouldHaveSingleItem();
         page.ShouldContain($"Faktura {no}");
         page.ShouldContain($"Datum izdavanja: {date}");
+        page.ShouldContain($"Datum dospeća: {date}");
         page.ShouldContain("Nalog: SO-00001");
         page.ShouldContain("Prodavac d.o.o.");
         page.ShouldContain("Ulica 2, Novi Sad");
@@ -66,7 +67,7 @@ public class InvoicePdfTests(ApiFactory api)
     public async Task The_pdf_for_a_customer_with_english_is_in_english()
     {
         var company = await _invoices.CreateSellerAsync();
-        await SetLanguageAsync(company, "en");
+        await SetLanguageAsync(company, "en", await CreateTermsAsync(company, 30));
         var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1000.03m, "Standard", "Šraf");
         var order = await _invoices.ShippedOrderAsync(company, (bolt, 2.5m));
         await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
@@ -77,6 +78,7 @@ public class InvoicePdfTests(ApiFactory api)
 
         page.ShouldContain("Invoice INV-26-00001");
         page.ShouldContain("Issue date: 5 Jun 2026");
+        page.ShouldContain("Due date: 5 Jul 2026");
         page.ShouldContain("Registration no.: 17162543");
         page.ShouldContain("1 BOLT Šraf 2.5 1,000.03 20% 2,500.08");
         page.ShouldContain("Total 2,500.08 500.02");
@@ -275,12 +277,20 @@ public class InvoicePdfTests(ApiFactory api)
         static int Millimetres(double points) => (int)Math.Round(points / 72 * 25.4);
     }
 
-    private async Task SetLanguageAsync(Company company, string language)
+    private async Task<Guid> CreateTermsAsync(Company company, int dueDays)
+    {
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var response = await admin.PostAsJsonAsync("/api/sales/payment-terms", new { code = "TERMS", name = "Terms", dueDays }, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    private async Task SetLanguageAsync(Company company, string language, Guid? paymentTermsId = null)
     {
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         var url = $"/api/sales/customers/{company.CustomerId}";
         var etag = (await admin.GetAsync(url, Ct)).Headers.ETag!.Tag;
-        var body = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd", language };
+        var body = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd", language, paymentTermsId };
         (await SendAsync(admin, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

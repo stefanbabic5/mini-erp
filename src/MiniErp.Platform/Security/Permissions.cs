@@ -11,6 +11,7 @@ public static class Permissions
     public const string CatalogWrite = "catalog.write";
     public const string CustomersRead = "sales.customers.read";
     public const string CustomersWrite = "sales.customers.write";
+    public const string PaymentTermsWrite = "sales.payment-terms.write";
     public const string NumberSeriesManage = "platform.number-series.manage";
     public const string CompanyRead = "platform.company.read";
     public const string CompanyManage = "platform.company.manage";
@@ -30,6 +31,7 @@ public static class Permissions
         CatalogWrite,
         CustomersRead,
         CustomersWrite,
+        PaymentTermsWrite,
         NumberSeriesManage,
         CompanyRead,
         CompanyManage,

@@ -10,6 +10,7 @@ using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 using MiniErp.Platform.Time;
+using MiniErp.Sales.Payments;
 
 namespace MiniErp.Sales.Orders;
 
@@ -46,6 +47,11 @@ internal static class SalesOrderEndpoints
             .RequireAuthorization(Permissions.OrdersWrite)
             .WithName("UpdateSalesOrder")
             .WithSummary("Changes the draft's order date. Requires If-Match with the order's ETag.");
+
+        orders.MapPut("/{id:guid}/payment-terms", ChangePaymentTermsAsync)
+            .RequireAuthorization(Permissions.OrdersWrite)
+            .WithName("ChangeSalesOrderPaymentTerms")
+            .WithSummary("Gives the order other payment terms, or none, for the invoices posted from now on. Allowed until the order is invoiced or cancelled. Requires If-Match with the order's ETag.");
 
         return sales;
     }
@@ -153,12 +159,16 @@ internal static class SalesOrderEndpoints
             return Conflict("inventory.warehouse_blocked", "The warehouse is blocked.", "A blocked warehouse takes no new sales orders (BR-17).");
         }
 
+        var paymentTerms = customer.PaymentTermsId is { } paymentTermsId
+            ? await db.PaymentTerms.SingleAsync(terms => terms.Id == paymentTermsId, cancellationToken)
+            : null;
+
         // Taken in its own short transaction: if saving fails below, the number is skipped, which order
         // numbers allow (ADR-0009).
         var no = await numberSeries.NextAsync(NumberSeriesCodes.SalesOrder, cancellationToken);
         // Like Order Date from the work date in BC: today unless the user gives another date.
         var orderDate = request.OrderDate ?? BusinessCalendar.Today(clock);
-        var order = new SalesOrder(no, customer, warehouse.Id, orderDate);
+        var order = new SalesOrder(no, customer, paymentTerms, warehouse.Id, orderDate);
         Created<SalesOrderResponse> created = null!;
 
         // One transaction for the order and the idempotency key (ADR-0015). It only inserts, so it never
@@ -208,6 +218,60 @@ internal static class SalesOrderEndpoints
         {
             // EF Core adds "WHERE xmin = <version read above>" to the UPDATE, so a change made after
             // our read (even after the check above) makes this fail.
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ConcurrencyHeaders.PreconditionFailed();
+        }
+
+        ConcurrencyHeaders.SetETag(response, order.Version);
+        return TypedResults.Ok(SalesOrderResponse.From(order));
+    }
+
+    private static async Task<Results<Ok<SalesOrderResponse>, NotFound, ValidationProblem, ProblemHttpResult>> ChangePaymentTermsAsync(
+        Guid id,
+        ChangeSalesOrderPaymentTermsRequest request,
+        SalesDbContext db,
+        HttpRequest httpRequest,
+        HttpResponse response,
+        CancellationToken cancellationToken)
+    {
+        var order = await db.SalesOrders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (order is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (SalesOrderProblems.CheckVersion(httpRequest, order) is { } problem)
+        {
+            return problem;
+        }
+
+        if (order.Status is SalesOrderStatus.Invoiced or SalesOrderStatus.Cancelled)
+        {
+            return SalesOrderProblems.Conflict("sales.order_finished", "The order is finished.", $"The order is {order.Status}, so no invoice will be posted for it (BR-07).");
+        }
+
+        if (!request.IsSent)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["paymentTermsId"] = ["Payment terms are required; send null for none."] });
+        }
+
+        PaymentTerms? paymentTerms = null;
+        if (request.PaymentTermsId is { } paymentTermsId)
+        {
+            paymentTerms = await db.PaymentTerms.SingleOrDefaultAsync(terms => terms.Id == paymentTermsId, cancellationToken);
+            if (paymentTerms is null)
+            {
+                return PaymentTermsProblems.NotFound();
+            }
+        }
+
+        order.ChangePaymentTerms(paymentTerms);
+
+        try
+        {
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)

@@ -66,6 +66,10 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("no");
 
+                    b.Property<Guid?>("PaymentTermsId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_terms_id");
+
                     b.Property<string>("RegistrationNo")
                         .IsRequired()
                         .HasMaxLength(8)
@@ -96,6 +100,9 @@ namespace MiniErp.Sales.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_customers");
+
+                    b.HasIndex("PaymentTermsId")
+                        .HasDatabaseName("ix_customers_payment_terms_id");
 
                     b.HasIndex("TenantId", "No")
                         .IsUnique()
@@ -166,6 +173,15 @@ namespace MiniErp.Sales.Migrations
                     b.Property<DateOnly>("OrderDate")
                         .HasColumnType("date")
                         .HasColumnName("order_date");
+
+                    b.Property<int>("PaymentDueDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_due_days");
+
+                    b.Property<string>("PaymentTermsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("payment_terms_code");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -313,6 +329,57 @@ namespace MiniErp.Sales.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MiniErp.Sales.Payments.PaymentTerms", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DueDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("due_days");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_terms");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payment_terms_tenant_id_code");
+
+                    b.ToTable("payment_terms", "sales");
+                });
+
             modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -448,6 +515,15 @@ namespace MiniErp.Sales.Migrations
                         .HasDatabaseName("ix_posted_shipment_lines_shipment_id_line_no");
 
                     b.ToTable("posted_shipment_lines", "sales");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Customers.Customer", b =>
+                {
+                    b.HasOne("MiniErp.Sales.Payments.PaymentTerms", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentTermsId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customers_payment_terms_payment_terms_id");
                 });
 
             modelBuilder.Entity("MiniErp.Sales.Orders.SalesOrder", b =>

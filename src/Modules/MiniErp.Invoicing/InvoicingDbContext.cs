@@ -35,6 +35,7 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             invoice.Property(i => i.CustomerTaxId).HasMaxLength(9).IsFixedLength();
             invoice.Property(i => i.CustomerAddress).HasMaxLength(PostedInvoice.MaxAddressLength);
             invoice.Property(i => i.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
+            invoice.Property(i => i.PaymentTermsCode).HasMaxLength(PostedInvoice.MaxPaymentTermsCodeLength);
             invoice.Property(i => i.NetAmount).HasPrecision(18, 2);
             invoice.Property(i => i.VatAmount).HasPrecision(18, 2);
             invoice.Property(i => i.GrossAmount).HasPrecision(18, 2);

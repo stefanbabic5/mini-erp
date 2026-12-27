@@ -8,6 +8,7 @@ using MiniErp.Platform.Http;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
+using MiniErp.Sales.Payments;
 using Npgsql;
 
 namespace MiniErp.Sales.Customers;
@@ -120,6 +121,11 @@ internal static class CustomerEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        if (details.PaymentTermsId is { } paymentTermsId && !await db.PaymentTerms.AnyAsync(t => t.Id == paymentTermsId, cancellationToken))
+        {
+            return PaymentTermsProblems.NotFound();
+        }
+
         // Taken in its own short transaction: if saving fails below, the number is skipped,
         // which customer numbers allow (ADR-0009).
         var no = await numberSeries.NextAsync(NumberSeriesCodes.Customer, cancellationToken);
@@ -178,6 +184,11 @@ internal static class CustomerEndpoints
         if (details is null)
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        if (details.PaymentTermsId is { } paymentTermsId && !await db.PaymentTerms.AnyAsync(t => t.Id == paymentTermsId, cancellationToken))
+        {
+            return PaymentTermsProblems.NotFound();
         }
 
         customer.Update(details);

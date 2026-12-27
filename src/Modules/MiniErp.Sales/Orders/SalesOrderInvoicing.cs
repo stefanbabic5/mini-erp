@@ -31,6 +31,8 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
             order.CustomerTaxId,
             order.CustomerAddress,
             order.CustomerLanguage,
+            order.PaymentTermsCode,
+            order.PaymentDueDays,
             order.Lines
                 .OrderBy(line => line.LineNo)
                 .Select(line => new OrderLineToInvoice(
