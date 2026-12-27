@@ -251,6 +251,8 @@ Copy `ItemEndpoints.cs`. For each endpoint:
       → set the new ETag.
       Exception: a change of a document's **line** saves the header before the line, in one
       transaction (`SalesOrderLineEndpoints.ChangeOrderAsync`; invariant I23).
+      Exception: a record of which a tenant has exactly one is created by its first `PUT`, without
+      `If-Match`, so it never answers 404 (`Companies/CompanyInformationEndpoints.PutAsync`).
 - [ ] Business operations are actions: `POST /{id}/<verb>`, returning `NoContent` or the
       changed resource.
 - [ ] Master data is blocked, not deleted (`CLAUDE.md`): no `MapDelete` for it today.
@@ -299,7 +301,8 @@ for invoice numbers, which must be gapless and are not built yet.
    everything through `Permissions.All`.
 3. `docs/specification.md` §2: the row in the permission table.
 4. `tests/MiniErp.IntegrationTests/PermissionMatrixTests.cs`: one row per role in
-   `Matrix`. `Every_permission_is_in_the_matrix` fails until you do.
+   `Matrix`. `Every_permission_is_in_the_matrix` fails until you do. A permission granted to `Sales` is also
+   listed in `AuthenticationTests.Valid_token_identifies_user_tenant_roles_and_permissions`.
 
 Naming: lower-case, dot-separated, module first, like the existing ones
 (`catalog.read`, `sales.customers.write`, `platform.number-series.manage`).

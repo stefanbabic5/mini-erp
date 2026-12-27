@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Security;
 
@@ -11,6 +12,7 @@ public static class PlatformEndpoints
     {
         endpoints.MapCurrentUserEndpoint();
         endpoints.MapNumberSeriesEndpoints();
+        endpoints.MapCompanyInformationEndpoints();
         return endpoints;
     }
 }

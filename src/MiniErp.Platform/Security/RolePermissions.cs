@@ -14,6 +14,7 @@ public static class RolePermissions
                 Permissions.CatalogRead,
                 Permissions.CustomersRead,
                 Permissions.CustomersWrite,
+                Permissions.CompanyRead,
                 Permissions.WarehousesRead,
                 Permissions.StockRead,
                 Permissions.OrdersRead,
@@ -24,6 +25,7 @@ public static class RolePermissions
                 Permissions.CatalogRead,
                 Permissions.CatalogWrite,
                 Permissions.CustomersRead,
+                Permissions.CompanyRead,
                 Permissions.WarehousesRead,
                 Permissions.WarehousesWrite,
                 Permissions.StockRead,
@@ -35,6 +37,7 @@ public static class RolePermissions
             {
                 Permissions.CatalogRead,
                 Permissions.CustomersRead,
+                Permissions.CompanyRead,
                 Permissions.WarehousesRead,
                 Permissions.StockRead,
                 Permissions.OrdersRead,
