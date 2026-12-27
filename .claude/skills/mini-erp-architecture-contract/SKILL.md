@@ -64,6 +64,7 @@ Terms, defined once:
 | Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
 | An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
 | The invoice PDF is made on request from an HTML layout, never stored | [0017](../../../docs/adr/0017-invoice-pdf-from-an-html-layout.md) | `src/Modules/MiniErp.Invoicing/Invoices/Pdf/`, `Platform/Printing/HtmlToPdf.cs` | a report prints the posted document with the layout chosen now |
+| Invoices are printed with the company's current logo and main bank account, not copies | [0018](../../../docs/adr/0018-invoices-print-the-current-logo-and-main-bank-account.md) | `Platform/Companies/OwnCompany.cs` | Company Information (picture), Company Bank Account Code |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -244,7 +245,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    module's schema with raw SQL.
 2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
-   204 with no ETag and need no `If-Match`. Only `PUT`,
+   204 with no ETag and need no `If-Match`. Making a bank account the main one works the same way: the last
+   request wins, and one main account remains (BR-21). Only `PUT`,
    removing the company's logo, adding or removing an order line, and releasing,
    reopening, cancelling, closing or shipping an order are protected against lost updates.
    A block also does not stop an order or a stock receipt that is being created, or a line being

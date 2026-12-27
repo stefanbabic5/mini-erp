@@ -71,10 +71,11 @@ internal static class InvoiceEndpoints
         }
 
         var logo = await ownCompany.FindLogoAsync(cancellationToken);
+        var bankAccount = await ownCompany.FindMainBankAccountAsync(cancellationToken);
 
         // The prefix of a number series may contain a slash (F/26-001), a file name may not.
         var fileName = $"{invoice.No.Replace('/', '-')}.pdf";
-        return TypedResults.File(await pdf.CreateAsync(invoice, logo), "application/pdf", fileName);
+        return TypedResults.File(await pdf.CreateAsync(invoice, logo, bankAccount), "application/pdf", fileName);
     }
 
     private static Task<PostedInvoice?> FindAsync(InvoicingDbContext db, Guid id, CancellationToken cancellationToken) =>

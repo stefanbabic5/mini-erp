@@ -30,6 +30,8 @@ internal sealed record InvoicePdfLabels
 
     public required string RegistrationNo { get; init; }
 
+    public required string BankAccount { get; init; }
+
     public required string LineNo { get; init; }
 
     public required string Sku { get; init; }
@@ -81,6 +83,7 @@ internal sealed record InvoicePdfLabels
         Customer = "Kupac",
         TaxId = "PIB",
         RegistrationNo = "Matični broj",
+        BankAccount = "Tekući račun",
         LineNo = "R.br.",
         Sku = "Šifra",
         ItemName = "Naziv",
@@ -111,6 +114,7 @@ internal sealed record InvoicePdfLabels
         Customer = "Customer",
         TaxId = "Tax ID (PIB)",
         RegistrationNo = "Registration no.",
+        BankAccount = "Bank account",
         LineNo = "No.",
         Sku = "Item",
         ItemName = "Description",

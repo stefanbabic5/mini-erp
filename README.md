@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo; e-invoicing is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; e-invoicing is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -65,6 +65,7 @@ dotnet test
 | **Identity** | `GET /api/platform/me` | JWT from Keycloak; user, tenant, roles and resulting permissions |
 | **Number series** | `GET`, `PUT /api/platform/number-series/{code}` (Admin) | per-tenant counters, gaps allowed, never duplicated (BR-09); the series for invoices counts every year from 1 without gaps, and its format is set per year with `PUT .../INV/{year}` until the year has a number |
 | **Company** | `GET`, `PUT /api/platform/company` (changed by Admin, read by everyone in the tenant) | the tenant's own name, PIB, registration number (BR-15) and address; one per tenant, entered by the first `PUT`; a later change needs `If-Match`. `GET`, `PUT`, `DELETE /api/platform/company/logo`: a PNG of at most 1 MB, printed on the invoices |
+| **Bank accounts** | `/api/platform/company/bank-accounts`: list, get, create, update, make main (changed by Admin, read by everyone in the tenant) | the accounts the company is paid to, in dinars, with the control number checked; the first one is the main one, exactly one is at any time, and the current one is printed on every invoice (BR-21) |
 | **Items** | `/api/catalog/items`: list, get, create, update, block, unblock | SKU unique per tenant, lower case stored as upper case; price with 2 decimals (BR-10); VAT 20 / 10 / 0 %; blocked instead of deleted: no delete endpoint (BR-11, BR-12) |
 | **Customers** | `/api/sales/customers`: list, get, create, update, block, unblock | number from the CUST series; PIB check digit and registration number (BR-15); PIB unique per tenant; an optional language, `sr` or `en`, for the printed documents; optional payment terms |
 | **Payment terms** | `/api/sales/payment-terms`: list, get, create, update; `PUT /api/sales/orders/{id}/payment-terms` | how many days a customer has to pay, entered by finance; an order copies them from its customer (BR-08) and can be given others until it is invoiced; they give an invoice its due date (BR-20) |
@@ -134,7 +135,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | seventeen ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | eighteen ADRs, each with the rejected alternatives |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
 ## Roadmap
@@ -143,7 +144,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
-| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices and the invoice PDF done |
+| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts and the invoice PDF done |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 
 ## License

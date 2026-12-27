@@ -30,6 +30,7 @@ internal static class CompanyInformationEndpoints
             .WithSummary("Enters the tenant's company the first time, changes it afterwards. A change requires If-Match.");
 
         group.MapCompanyLogoEndpoints();
+        group.MapBankAccountEndpoints();
 
         return endpoints;
     }

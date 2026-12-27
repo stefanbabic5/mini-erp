@@ -50,6 +50,7 @@
         <p>{{ Seller.Address }}</p>
         <p>{{ Labels.TaxId }}: {{ Seller.TaxId }}</p>
         <p>{{ Labels.RegistrationNo }}: {{ Seller.RegistrationNo }}</p>
+        {% if BankAccount != "" %}<p>{{ Labels.BankAccount }}: {{ BankAccount }}</p>{% endif %}
       </td>
       <td>
         <h2>{{ Labels.Customer }}</h2>
