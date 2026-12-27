@@ -48,6 +48,7 @@ public static class DatabaseRegistration
 
         services.AddModuleDbContext<PlatformDbContext>();
         services.AddScoped<INumberSeriesService, NumberSeriesService>();
+        services.AddScoped<IGaplessNumberSeries, GaplessNumberSeries>();
         services.AddScoped(provider => new IdempotentResponse(
             provider.GetRequiredService<PlatformDbContext>(),
             provider.GetRequiredService<CrossModuleTransaction>(),

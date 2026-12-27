@@ -21,23 +21,24 @@ internal sealed class NumberSeriesService(NpgsqlDataSource dataSource, ITenantCo
     // callers queue for microseconds and each gets a different number.
     // Raw SQL bypasses EF Core's tenant filter, so the tenant is part of the statement (ADR-0003).
     private const string NextNumberSql = """
-        INSERT INTO platform.number_series (tenant_id, code, prefix, digits, last_no, updated_at)
-        VALUES (@tenant_id, @code, @prefix, @digits, 1, now())
-        ON CONFLICT (tenant_id, code)
+        INSERT INTO platform.number_series (tenant_id, code, year, prefix, digits, last_no, updated_at)
+        VALUES (@tenant_id, @code, @year, @prefix, @digits, 1, now())
+        ON CONFLICT (tenant_id, code, year)
         DO UPDATE SET last_no = number_series.last_no + 1, updated_at = now()
         RETURNING prefix, digits, last_no;
         """;
 
     public async Task<string> NextAsync(string code, CancellationToken cancellationToken)
     {
-        if (!NumberSeriesCodes.Defaults.TryGetValue(code, out var defaults))
+        if (!NumberSeriesCodes.Defaults.TryGetValue(code, out var defaults) || defaults.Yearly)
         {
-            throw new ArgumentException($"Unknown number series '{code}'.", nameof(code));
+            throw new ArgumentException($"'{code}' is not a number series where gaps are allowed.", nameof(code));
         }
 
         await using var command = dataSource.CreateCommand(NextNumberSql);
         command.Parameters.AddWithValue("tenant_id", tenantContext.TenantId);
         command.Parameters.AddWithValue("code", code);
+        command.Parameters.AddWithValue("year", NumberSeries.NoYear);
         command.Parameters.AddWithValue("prefix", defaults.Prefix);
         command.Parameters.AddWithValue("digits", defaults.Digits);
 
@@ -46,6 +47,7 @@ internal sealed class NumberSeriesService(NpgsqlDataSource dataSource, ITenantCo
 
         return NumberSeries.Format(
             prefix: reader.GetString(0),
+            year: NumberSeries.NoYear,
             digits: reader.GetInt32(1),
             number: reader.GetInt64(2));
     }

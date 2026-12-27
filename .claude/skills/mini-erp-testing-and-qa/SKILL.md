@@ -76,7 +76,7 @@ How they work, so failures make sense:
   update or delete the ledger or posted documents.
 - All tests share that one database, except a test of a migration that changes existing rows: it creates
   its own database in the same container and migrates it step by step as the owner
-  (`SalesMigrationTests`, with `ApiFactory.CreateMigratorServices`). Isolation between tests comes from **tenants**:
+  (`SalesMigrationTests`, with `GaplessNumberSeriesTests` for number series, with `ApiFactory.CreateMigratorServices`). Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
 - The tests run in parallel and share one connection pool. `ApiFactory` keeps it below what PostgreSQL
   accepts (`MaxPoolSize`), so they wait for a connection instead of failing with `53300`
@@ -312,7 +312,7 @@ From the test names on 2026-12-26 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
-| BR-09 | `BR09_parallel_requests_never_get_the_same_number` | only the "unique, gaps allowed" half; gapless invoice numbers are not built |
+| BR-09 | `BR09_parallel_requests_never_get_the_same_number`; `GaplessNumberSeriesTests`; `BR09_the_format_of_a_year_with_invoices_cannot_be_changed`, `BR09_a_format_change_waits_for_the_years_first_posting` | the series of both kinds; no document takes a gapless number yet |
 | BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | orders and shipments (`BR11_an_order_of_a_blocked_customer_is_shipped_only_after_unblocking`, `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment`), with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
 | BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment` | complete |

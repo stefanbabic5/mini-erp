@@ -127,6 +127,10 @@ namespace MiniErp.Platform.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("code");
 
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
                     b.Property<int>("Digits")
                         .HasColumnType("integer")
                         .HasColumnName("digits");
@@ -145,7 +149,7 @@ namespace MiniErp.Platform.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
-                    b.HasKey("TenantId", "Code")
+                    b.HasKey("TenantId", "Code", "Year")
                         .HasName("pk_number_series");
 
                     b.ToTable("number_series", "platform");

@@ -27,7 +27,7 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
         modelBuilder.Entity<NumberSeries>(series =>
         {
             series.ToTable("number_series");
-            series.HasKey(s => new { s.TenantId, s.Code });
+            series.HasKey(s => new { s.TenantId, s.Code, s.Year });
             series.Property(s => s.Code).HasMaxLength(10);
             series.Property(s => s.Prefix).HasMaxLength(Numbering.NumberSeries.MaxPrefixLength);
             series.Ignore(s => s.NextNumberPreview);

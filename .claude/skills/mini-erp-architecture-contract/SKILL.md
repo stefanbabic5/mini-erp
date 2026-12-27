@@ -25,8 +25,8 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-26: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing is an empty module shell. The outbox and gapless invoice
-numbers are **decided but not built** (§6).
+Invoicing is an empty module shell. The outbox
+is **decided but not built** (§6).
 
 Terms, defined once:
 
@@ -55,6 +55,7 @@ Terms, defined once:
 | Keycloak issues tokens; the API only validates them | [0006](../../../docs/adr/0006-keycloak-for-identity.md) | `Platform/Security/SecurityRegistration.cs`, `deploy/keycloak/realm-mini-erp.json` | Like Entra ID in front of BC |
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
 | Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
+| Number series without gaps, one counter per year of the document's date: INV | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/GaplessNumberSeries.cs` | No. Series Line with a Starting Date, one line per year |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`) | like calling another extension's public codeunit through an interface |
@@ -95,6 +96,7 @@ check (mini-erp-change-control §6).
 | I21 | No shipment is committed after a block of its customer was committed (ADR-0014). | The same lock on the customer (`CustomerLock`) inside the shipment's transaction | `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress` |
 | I22 | A stored idempotency key exists exactly when its work was committed (BR-14, ADR-0015). | `IdempotentResponse.StoreAsync` joins the transaction of the work and is its last step; the application role cannot change a record | `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer` |
 | I23 | Every operation on a sales order takes the order's row before its lines, so two of them never hold what the other waits for (a deadlock). | `SalesOrder.Touch` is saved first: `ChangeOrderAsync` for lines, `GiveStockBackAsync`, `ShipmentEndpoints.PostAsync`. A release changes no lines | `A_line_change_waits_for_the_order_before_it_touches_the_line`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` |
+| I24 | A number from `IGaplessNumberSeries` exists exactly when its transaction was committed, so a year has no gaps; its format cannot change once the year has a number (BR-09). | The upsert runs in the caller's `CrossModuleTransaction` and holds the row; the format changes with an `UPDATE` whose condition is `LastNo == 0` | `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`, `BR09_a_posting_that_is_rolled_back_gives_its_number_back`, `BR09_a_format_change_waits_for_the_years_first_posting` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -123,7 +125,7 @@ Consequences you must respect:
   the parent document's id (`(ReceiptId, LineNo)`, `(OrderId, ItemId)`), which already belongs to
   one tenant.
 - **Raw SQL bypasses the filter and the interceptor.** The raw
-  statements that touch tenant data today are `NumberSeriesService` and the three `FOR SHARE`
+  statements that touch tenant data today are `NumberSeriesService`, `GaplessNumberSeries` and the three `FOR SHARE`
   reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter.
   One migration changes tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders`
   in Sales (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
@@ -192,7 +194,7 @@ missing.
 | Topic | ADR | What is missing |
 |---|---|---|
 | Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
-| Gapless invoice numbers (`INV`, `CM`) | [0009](../../../docs/adr/0009-document-numbering.md) | Row lock inside the posting transaction; yearly reset |
+| Gapless invoice numbers | [0009](../../../docs/adr/0009-document-numbering.md) | The counter is built (`IGaplessNumberSeries`); no document takes a number from it yet, and `CM` comes with credit memos |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions
