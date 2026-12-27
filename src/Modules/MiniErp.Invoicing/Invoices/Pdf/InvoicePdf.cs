@@ -19,10 +19,10 @@ internal sealed class InvoicePdf(HtmlToPdf htmlToPdf)
 
     private readonly IFluidTemplate _layout = new FluidParser().Parse(ReadLayout());
 
-    /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
-    public async Task<byte[]> CreateAsync(PostedInvoice invoice)
+    /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts. The logo is a PNG; none is allowed.</summary>
+    public async Task<byte[]> CreateAsync(PostedInvoice invoice, byte[]? logo)
     {
-        var model = InvoicePdfModel.From(invoice, InvoicePdfLabels.In(invoice.CustomerLanguage));
+        var model = InvoicePdfModel.From(invoice, logo, InvoicePdfLabels.In(invoice.CustomerLanguage));
         return await htmlToPdf.ConvertAsync(await _layout.RenderAsync(new TemplateContext(model, Options), Encoder));
     }
 

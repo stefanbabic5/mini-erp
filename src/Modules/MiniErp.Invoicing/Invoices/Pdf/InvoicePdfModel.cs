@@ -9,6 +9,7 @@ namespace MiniErp.Invoicing.Invoices.Pdf;
 /// </summary>
 internal sealed record InvoicePdfModel(
     InvoicePdfLabels Labels,
+    string Logo, // the picture itself as a data: address, because the PDF loads nothing from outside; empty when there is none
     string No,
     string IssueDate,
     string OrderNo,
@@ -22,8 +23,9 @@ internal sealed record InvoicePdfModel(
     IReadOnlyList<InvoicePdfShipment> Shipments)
 {
     /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
-    public static InvoicePdfModel From(PostedInvoice invoice, InvoicePdfLabels labels) => new(
+    public static InvoicePdfModel From(PostedInvoice invoice, byte[]? logo, InvoicePdfLabels labels) => new(
         labels,
+        logo is null ? string.Empty : $"data:image/png;base64,{Convert.ToBase64String(logo)}",
         invoice.No,
         Date(invoice.PostingDate, labels),
         invoice.SalesOrderNo,

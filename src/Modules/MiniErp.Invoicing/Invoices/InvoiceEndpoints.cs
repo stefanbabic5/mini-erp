@@ -60,6 +60,7 @@ internal static class InvoiceEndpoints
     private static async Task<Results<FileContentHttpResult, NotFound>> GetPdfAsync(
         Guid id,
         InvoicingDbContext db,
+        IOwnCompany ownCompany,
         InvoicePdf pdf,
         CancellationToken cancellationToken)
     {
@@ -69,9 +70,11 @@ internal static class InvoiceEndpoints
             return TypedResults.NotFound();
         }
 
+        var logo = await ownCompany.FindLogoAsync(cancellationToken);
+
         // The prefix of a number series may contain a slash (F/26-001), a file name may not.
         var fileName = $"{invoice.No.Replace('/', '-')}.pdf";
-        return TypedResults.File(await pdf.CreateAsync(invoice), "application/pdf", fileName);
+        return TypedResults.File(await pdf.CreateAsync(invoice, logo), "application/pdf", fileName);
     }
 
     private static Task<PostedInvoice?> FindAsync(InvoicingDbContext db, Guid id, CancellationToken cancellationToken) =>

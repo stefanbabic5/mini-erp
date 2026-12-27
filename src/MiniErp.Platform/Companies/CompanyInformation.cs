@@ -42,6 +42,12 @@ internal sealed class CompanyInformation : ITenantOwned
 
     public string Address { get; private set; }
 
+    /// <summary>
+    /// The picture printed on the company's documents, a PNG (<see cref="CompanyLogo"/>). None is allowed. Documents
+    /// do not copy it: they are printed with the current one.
+    /// </summary>
+    public byte[]? Logo { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -55,6 +61,13 @@ internal sealed class CompanyInformation : ITenantOwned
         TaxId = details.TaxId;
         RegistrationNo = details.RegistrationNo;
         Address = details.Address;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Null removes the logo.</summary>
+    public void ChangeLogo(byte[]? logo)
+    {
+        Logo = logo;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

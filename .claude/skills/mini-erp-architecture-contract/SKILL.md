@@ -245,7 +245,7 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
 2. **Block and unblock ignore the row version** (items, customers and, since 2026-12-23,
    warehouses, kept alike on purpose: a fix changes all three). `POST .../block` and `/unblock` return
    204 with no ETag and need no `If-Match`. Only `PUT`,
-   adding or removing an order line, and releasing,
+   removing the company's logo, adding or removing an order line, and releasing,
    reopening, cancelling, closing or shipping an order are protected against lost updates.
    A block also does not stop an order or a stock receipt that is being created, or a line being
    added, at the same moment: the blocked flag is read before the save, without a lock. The result

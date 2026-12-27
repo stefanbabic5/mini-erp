@@ -11,6 +11,12 @@ public interface IOwnCompany
     /// cross-module transaction (ADR-0013) and throws outside one. A document copies it (BR-08).
     /// </summary>
     Task<OwnCompany?> FindAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The company's current logo, a PNG, or null when it has none. For printing, so it needs no transaction. A
+    /// document does not copy it.
+    /// </summary>
+    Task<byte[]?> FindLogoAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>What a document says about the company that issues it.</summary>
@@ -27,4 +33,7 @@ internal sealed class OwnCompanyReader(PlatformDbContext db, CrossModuleTransact
             .Select(company => new OwnCompany(company.Name, company.TaxId, company.RegistrationNo, company.Address))
             .SingleOrDefaultAsync(cancellationToken);
     }
+
+    public Task<byte[]?> FindLogoAsync(CancellationToken cancellationToken) =>
+        db.CompanyInformation.Select(company => company.Logo).SingleOrDefaultAsync(cancellationToken);
 }
