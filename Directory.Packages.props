@@ -46,6 +46,8 @@
       MimeKit.Core and BouncyCastle.Cryptography (MIT). Before 1.0, so an upgrade needs a look at a printed invoice.
     -->
     <PackageVersion Include="PeachPDF" Version="0.10.2" />
+    <!-- MIT. Reads pictures; the version PeachPDF brings. Used directly to read an uploaded logo. Upgrade the two together. -->
+    <PackageVersion Include="PeachImage" Version="0.8.1" />
   </ItemGroup>
   <ItemGroup Label="Observability">
     <!-- PostgreSQL licence -->

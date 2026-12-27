@@ -29,6 +29,8 @@ internal static class CompanyInformationEndpoints
             .WithName("PutCompany")
             .WithSummary("Enters the tenant's company the first time, changes it afterwards. A change requires If-Match.");
 
+        group.MapCompanyLogoEndpoints();
+
         return endpoints;
     }
 

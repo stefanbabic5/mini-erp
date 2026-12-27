@@ -174,7 +174,7 @@ Not exercised on 2026-11-15.
 Package versions on 2026-11-15 (licence in a comment above each one in the file): EF
 Core tooling and ASP.NET Core packages `10.0.15`, Npgsql packages `10.0.3`,
 `EFCore.NamingConventions` `10.0.1`, OpenTelemetry `1.21.0`, `Scalar.AspNetCore`
-`2.21.0`, `Fluid.Core` `3.0.1`, `PeachPDF` `0.10.2`, `PdfPig` `0.1.16`, `Testcontainers.PostgreSql` `4.16.0`, `Shouldly` `4.3.0`, `xunit.v3` `4.0.3`.
+`2.21.0`, `Fluid.Core` `3.0.1`, `PeachPDF` `0.10.2`, `PeachImage` `0.8.1`, `PdfPig` `0.1.16`, `Testcontainers.PostgreSql` `4.16.0`, `Shouldly` `4.3.0`, `xunit.v3` `4.0.3`.
 Security pin since 2026-12-23: `Microsoft.Bcl.Cryptography` `10.0.16` (transitive, see
 the comment in the file). Adding or bumping one is gated: mini-erp-change-control §5.
 
@@ -189,6 +189,7 @@ change (tests, specification), not as configuration.
 | Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order or invoice without a date gets today's date there, and an invoice refuses a later one; the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` |
+| Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `sales.customers.read`, `sales.customers.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |

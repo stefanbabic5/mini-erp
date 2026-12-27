@@ -10,6 +10,7 @@ internal sealed record CompanyInformationResponse(
     string TaxId,
     string RegistrationNo,
     string Address,
+    bool HasLogo,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -18,6 +19,7 @@ internal sealed record CompanyInformationResponse(
         company.TaxId,
         company.RegistrationNo,
         company.Address,
+        company.Logo is not null,
         company.CreatedAt,
         company.UpdatedAt);
 }
