@@ -1,0 +1,176 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using MiniErp.IntegrationTests.Sales;
+using Shouldly;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+using static MiniErp.IntegrationTests.Invoicing.InvoiceTestData;
+using static MiniErp.IntegrationTests.Sales.SalesOrderTestData;
+
+namespace MiniErp.IntegrationTests.Invoicing;
+
+/// <summary>
+/// <c>GET /api/invoicing/invoices/{id}/pdf</c>: the printed invoice, made from the posted invoice on every request
+/// (ADR-0017). The tests read the text back from the PDF.
+/// </summary>
+public class InvoicePdfTests(ApiFactory api)
+{
+    private readonly InvoiceTestData _invoices = new(api);
+
+    private readonly SalesOrderTestData _orders = new(api);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_pdf_shows_the_invoice_as_it_was_posted()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1000.03m, "Standard");
+        var bread = await _invoices.CreateItemAsync(company, "BREAD", 50m, "Reduced");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 3m), (bread, 2.5m));
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        var posted = await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 3m), (order.Lines[1].Id, 2.5m));
+        var invoice = await posted.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var no = invoice.GetProperty("no").GetString();
+        var date = DateOnly.Parse(invoice.GetProperty("postingDate").GetString()!).ToString("dd.MM.yyyy.");
+
+        var response = await finance.GetAsync($"{posted.Headers.Location}/pdf", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+        response.Content.Headers.ContentDisposition!.FileName.ShouldBe($"{no}.pdf");
+        var page = (await ReadPagesAsync(response)).ShouldHaveSingleItem();
+        page.ShouldContain($"Faktura {no}");
+        page.ShouldContain($"Datum izdavanja: {date}");
+        page.ShouldContain("Nalog: SO-00001");
+        page.ShouldContain("Prodavac d.o.o.");
+        page.ShouldContain("Ulica 2, Novi Sad");
+        page.ShouldContain("PIB: 101134702");
+        page.ShouldContain("Matični broj: 17162543");
+        page.ShouldContain("Alfa d.o.o.");
+        page.ShouldContain("Bulevar 1, Beograd");
+        page.ShouldContain("PIB: 100002887");
+        page.ShouldContain("1 BOLT Item BOLT 3 1.000,03 20% 3.000,09");
+        page.ShouldContain("2 BREAD Item BREAD 2,5 50,00 10% 125,00");
+        page.ShouldContain("20% 3.000,09 600,02");
+        page.ShouldContain("10% 125,00 12,50");
+        page.ShouldContain("Ukupno 3.125,09 612,52");
+        page.ShouldContain("Za uplatu (RSD): 3.737,61");
+        page.ShouldContain("Strana 1 od 1");
+    }
+
+    /// <summary>The date of supply (article 42 of the VAT law) is the day in Belgrade on which each shipment was posted.</summary>
+    [Fact]
+    public async Task The_pdf_lists_every_charged_shipment_once_with_its_date()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var nut = await _invoices.CreateItemAsync(company, "NUT", 1m, "Standard");
+        var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m), (nut, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await ShipAsync(admin, order, (order.Lines[0].Id, 2m), (order.Lines[1].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        order = await _invoices.ShipLineAsync(company, await _orders.ReadOrderAsync(company, order.Id), 2m);
+        order = await _invoices.ShipLineAsync(company, order, 1m);
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00002", new DateTimeOffset(2026, 6, 3, 23, 30, 0, TimeSpan.Zero));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00003", new DateTimeOffset(2026, 6, 5, 10, 0, 0, TimeSpan.Zero));
+
+        var posted = await InvoiceAsync(admin, order, new DateOnly(2026, 6, 5), (order.Lines[0].Id, 4m), (order.Lines[1].Id, 1m));
+
+        var page = (await ReadPagesAsync(await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct))).ShouldHaveSingleItem();
+        page.ShouldContain("Datum izdavanja: 05.06.2026.");
+        page.ShouldContain("Otpremnica Datum prometa SHIP-00001 01.06.2026. SHIP-00002 04.06.2026.");
+        page.Split("SHIP-00001").Length.ShouldBe(2);
+        page.ShouldNotContain("SHIP-00003");
+    }
+
+    [Fact]
+    public async Task Names_are_printed_as_they_were_entered_and_never_read_as_html()
+    {
+        const string Name = "Šraf <b>đ</b> & \"Ђорђе\" {{ No }} <img src='http://127.0.0.1/x'>";
+        var company = await _invoices.CreateSellerAsync();
+        var item = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard", Name);
+        var order = await _invoices.ShippedOrderAsync(company, (item, 1m));
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        var posted = await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m));
+
+        var page = (await ReadPagesAsync(await finance.GetAsync($"{posted.Headers.Location}/pdf", Ct))).ShouldHaveSingleItem();
+
+        // Without spaces: a long name is broken into rows inside its cell.
+        page.Replace(" ", "").ShouldContain(Name.Replace(" ", ""));
+    }
+
+    /// <summary>With 56 lines the totals would end one page and the amount due start the next, if the layout let them.</summary>
+    [Fact]
+    public async Task A_long_invoice_repeats_the_header_of_the_lines_and_keeps_the_totals_together()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var items = new List<(Guid ItemId, decimal Quantity)>();
+        for (var no = 1; no <= 56; no++)
+        {
+            items.Add((await _invoices.CreateItemAsync(company, $"ITEM{no}", 1m, "Standard"), 1m));
+        }
+
+        var order = await _invoices.ShippedOrderAsync(company, items.ToArray());
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        var posted = await InvoiceAsync(finance, order, null, order.Lines.Select(line => (line.Id, 1m)).ToArray());
+
+        var pages = await ReadPagesAsync(await finance.GetAsync($"{posted.Headers.Location}/pdf", Ct));
+
+        pages.Count.ShouldBeGreaterThan(1);
+        pages[0].ShouldContain("Šifra Naziv Količina");
+        pages[1].ShouldContain("Šifra Naziv Količina");
+        pages[0].ShouldContain($"Strana 1 od {pages.Count}");
+        pages[^1].ShouldContain($"Strana {pages.Count} od {pages.Count}");
+        pages[^1].ShouldContain("Stopa PDV Osnovica Iznos PDV 20% 56,00 11,20 Ukupno 56,00 11,20");
+        pages[^1].ShouldContain("Za uplatu (RSD): 67,20");
+        string.Join(' ', pages).ShouldContain("56 ITEM56 Item ITEM56 1 1,00 20% 1,00");
+    }
+
+    /// <summary>A prefix may contain a slash, which cannot be in a file name.</summary>
+    [Fact]
+    public async Task The_file_name_has_no_slash_when_the_number_has_one()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PutAsJsonAsync("/api/platform/number-series/INV/2026", new { prefix = "F/", digits = 3 }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+        var posted = await InvoiceAsync(admin, order, new DateOnly(2026, 6, 1), (order.Lines[0].Id, 1m));
+
+        var response = await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct);
+
+        (await ReadPagesAsync(response))[0].ShouldContain("Faktura F/26-001");
+        response.Content.Headers.ContentDisposition!.FileName.ShouldBe("F-26-001.pdf");
+    }
+
+    [Fact]
+    public async Task BR13_the_pdf_of_another_tenants_invoice_is_not_found()
+    {
+        var owner = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(owner, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(owner, (bolt, 1m));
+        using var ownerClient = api.CreateClientFor(owner.Tenant, "Admin");
+        var posted = await InvoiceAsync(ownerClient, order, null, (order.Lines[0].Id, 1m));
+        using var intruder = api.CreateClientFor(Guid.CreateVersion7(), "Admin");
+
+        (await intruder.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ownerClient.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    /// <summary>
+    /// The text of every page, with one space between the words. Every letter must be in the embedded font: a machine
+    /// with fonts would otherwise use its own, and a container without fonts would print nothing readable.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> ReadPagesAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var pdf = PdfDocument.Open(await response.Content.ReadAsByteArrayAsync(Ct));
+        pdf.GetPages().SelectMany(page => page.Letters).ShouldAllBe(letter => letter.FontName!.Contains("Noto Sans"));
+        return pdf.GetPages()
+            .Select(page => string.Join(' ', ContentOrderTextExtractor.GetText(page).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .ToList();
+    }
+}

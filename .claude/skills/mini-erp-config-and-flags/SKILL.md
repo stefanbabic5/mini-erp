@@ -174,7 +174,7 @@ Not exercised on 2026-11-15.
 Package versions on 2026-11-15 (licence in a comment above each one in the file): EF
 Core tooling and ASP.NET Core packages `10.0.15`, Npgsql packages `10.0.3`,
 `EFCore.NamingConventions` `10.0.1`, OpenTelemetry `1.21.0`, `Scalar.AspNetCore`
-`2.21.0`, `Testcontainers.PostgreSql` `4.16.0`, `Shouldly` `4.3.0`, `xunit.v3` `4.0.3`.
+`2.21.0`, `Fluid.Core` `3.0.1`, `PeachPDF` `0.10.2`, `PdfPig` `0.1.16`, `Testcontainers.PostgreSql` `4.16.0`, `Shouldly` `4.3.0`, `xunit.v3` `4.0.3`.
 Security pin since 2026-12-23: `Microsoft.Bcl.Cryptography` `10.0.16` (transitive, see
 the comment in the file). Adding or bumping one is gated: mini-erp-change-control §5.
 

@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MiniErp.Invoicing.Invoices;
+using MiniErp.Invoicing.Invoices.Pdf;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Printing;
 
 namespace MiniErp.Invoicing;
 
@@ -17,6 +20,8 @@ public static class InvoicingModule
     public static IServiceCollection AddInvoicingModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<InvoicingDbContext>();
+        services.TryAddSingleton<HtmlToPdf>();
+        services.AddSingleton<InvoicePdf>();
         return services;
     }
 

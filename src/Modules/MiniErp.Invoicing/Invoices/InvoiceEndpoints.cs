@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Invoicing.Invoices.Pdf;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
@@ -17,7 +18,7 @@ namespace MiniErp.Invoicing.Invoices;
 
 /// <summary>
 /// <c>POST /api/sales/orders/{id}/invoices</c> posts an invoice for what was shipped of an order and
-/// <c>GET /api/invoicing/invoices/{id}</c> reads one. Posting changes the order, takes a number without gaps
+/// <c>GET /api/invoicing/invoices/{id}</c> reads one, also as a PDF (<c>/pdf</c>). Posting changes the order, takes a number without gaps
 /// and writes the invoice, so it runs in one transaction across Sales, Platform and Invoicing (ADR-0013).
 /// </summary>
 internal static class InvoiceEndpoints
@@ -38,6 +39,12 @@ internal static class InvoiceEndpoints
             .WithName("GetInvoice")
             .WithSummary("One posted invoice with its lines, the shipments they charge and the VAT per rate.");
 
+        invoicing.MapGet("/invoices/{id:guid}/pdf", GetPdfAsync)
+            .RequireAuthorization(Permissions.InvoicesRead)
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .WithName("GetInvoicePdf")
+            .WithSummary("The printed invoice as a PDF, made from the posted invoice on every request.");
+
         return invoicing;
     }
 
@@ -46,13 +53,33 @@ internal static class InvoiceEndpoints
         InvoicingDbContext db,
         CancellationToken cancellationToken)
     {
-        var invoice = await db.Invoices.AsNoTracking()
+        var invoice = await FindAsync(db, id, cancellationToken);
+        return invoice is null ? TypedResults.NotFound() : TypedResults.Ok(InvoiceResponse.From(invoice));
+    }
+
+    private static async Task<Results<FileContentHttpResult, NotFound>> GetPdfAsync(
+        Guid id,
+        InvoicingDbContext db,
+        InvoicePdf pdf,
+        CancellationToken cancellationToken)
+    {
+        var invoice = await FindAsync(db, id, cancellationToken);
+        if (invoice is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        // The prefix of a number series may contain a slash (F/26-001), a file name may not.
+        var fileName = $"{invoice.No.Replace('/', '-')}.pdf";
+        return TypedResults.File(await pdf.CreateAsync(invoice), "application/pdf", fileName);
+    }
+
+    private static Task<PostedInvoice?> FindAsync(InvoicingDbContext db, Guid id, CancellationToken cancellationToken) =>
+        db.Invoices.AsNoTracking()
             .Include(i => i.Lines).ThenInclude(line => line.Shipments)
             .Include(i => i.VatAmounts)
             .AsSplitQuery()
             .SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
-        return invoice is null ? TypedResults.NotFound() : TypedResults.Ok(InvoiceResponse.From(invoice));
-    }
 
     private static async Task<Results<Created<InvoiceResponse>, NotFound, ValidationProblem, ProblemHttpResult>> PostAsync(
         Guid id,

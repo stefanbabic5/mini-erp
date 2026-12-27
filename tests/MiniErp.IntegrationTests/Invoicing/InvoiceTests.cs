@@ -10,6 +10,7 @@ using MiniErp.IntegrationTests.Sales;
 using MiniErp.Platform.Time;
 using Npgsql;
 using Shouldly;
+using static MiniErp.IntegrationTests.Invoicing.InvoiceTestData;
 using static MiniErp.IntegrationTests.Sales.SalesOrderTestData;
 
 namespace MiniErp.IntegrationTests.Invoicing;
@@ -21,11 +22,7 @@ namespace MiniErp.IntegrationTests.Invoicing;
 /// </summary>
 public class InvoiceTests(ApiFactory api)
 {
-    private const string CompanyUrl = "/api/platform/company";
-
-    private static readonly object Seller = new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2, Novi Sad" };
-
-    private readonly StockTestData _stock = new(api);
+    private readonly InvoiceTestData _invoices = new(api);
 
     private readonly SalesOrderTestData _orders = new(api);
 
@@ -57,10 +54,10 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task Invoicing_everything_posts_an_invoice_and_finishes_the_order()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 10.03m, "Standard");
-        var bread = await CreateItemAsync(company, "BREAD", 50m, "Reduced");
-        var order = await ShippedOrderAsync(company, (bolt, 3m), (bread, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 10.03m, "Standard");
+        var bread = await _invoices.CreateItemAsync(company, "BREAD", 50m, "Reduced");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 3m), (bread, 2m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         var response = await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 3m), (order.Lines[1].Id, 2m));
@@ -101,12 +98,12 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task An_invoice_records_which_shipments_it_charges_the_oldest_first()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        order = await ShipLineAsync(company, order, 2m);
-        order = await ShipLineAsync(company, order, 3m);
+        order = await _invoices.ShipLineAsync(company, order, 2m);
+        order = await _invoices.ShipLineAsync(company, order, 3m);
 
         var first = await ReadAsync(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 4m)));
         (await ReadInvoicedAsync(company, order.Id)).Status.ShouldBe("Shipped");
@@ -123,10 +120,10 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task Two_lines_of_one_shipment_can_be_on_separate_invoices()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var nut = await CreateItemAsync(company, "NUT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 2m), (nut, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var nut = await _invoices.CreateItemAsync(company, "NUT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m), (nut, 2m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         foreach (var line in order.Lines)
@@ -142,16 +139,16 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task A_shipment_dated_before_an_already_invoiced_one_is_charged_once()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 4m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        order = await ShipLineAsync(company, order, 2m);
+        order = await _invoices.ShipLineAsync(company, order, 2m);
         var first = await ReadAsync(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 2m)));
-        order = await ShipLineAsync(company, await _orders.ReadOrderAsync(company, order.Id), 2m);
+        order = await _invoices.ShipLineAsync(company, await _orders.ReadOrderAsync(company, order.Id), 2m);
 
         // As if the server's clock had been set back before the second shipment.
-        await MoveShipmentAsync(company, "SHIP-00002", first.Lines.Single().Shipments.Single().ShippedAt.AddHours(-1));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00002", first.Lines.Single().Shipments.Single().ShippedAt.AddHours(-1));
 
         var second = await ReadAsync(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 2m)));
 
@@ -162,9 +159,9 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR07_an_invoiced_order_is_final()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 2m))).StatusCode.ShouldBe(HttpStatusCode.Created);
         order = await _orders.ReadOrderAsync(company, order.Id);
@@ -186,9 +183,9 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR10_every_invoice_calculates_its_vat_from_its_own_lines()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 10.03m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 3m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 10.03m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 3m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         for (var i = 1; i <= 3; i++)
@@ -205,9 +202,9 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR10_a_line_invoiced_in_parts_rounds_the_net_amount_of_every_part()
     {
-        var company = await CreateSellerAsync();
-        var rope = await CreateItemAsync(company, "ROPE", 10.01m, "Exempt");
-        var order = await ShippedOrderAsync(company, (rope, 1m));
+        var company = await _invoices.CreateSellerAsync();
+        var rope = await _invoices.CreateItemAsync(company, "ROPE", 10.01m, "Exempt");
+        var order = await _invoices.ShippedOrderAsync(company, (rope, 1m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         for (var i = 1; i <= 2; i++)
@@ -224,13 +221,13 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR19_an_invoice_cannot_be_dated_before_a_shipment_it_charges()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 4m));
-        order = await ShipLineAsync(company, order, 2m);
-        order = await ShipLineAsync(company, order, 2m);
-        await MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2025, 12, 30, 12, 0, 0, TimeSpan.Zero));
-        await MoveShipmentAsync(company, "SHIP-00002", new DateTimeOffset(2025, 12, 31, 23, 30, 0, TimeSpan.Zero)); // already 1 January in Belgrade
+        order = await _invoices.ShipLineAsync(company, order, 2m);
+        order = await _invoices.ShipLineAsync(company, order, 2m);
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(2025, 12, 30, 12, 0, 0, TimeSpan.Zero));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00002", new DateTimeOffset(2025, 12, 31, 23, 30, 0, TimeSpan.Zero)); // already 1 January in Belgrade
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
         var line = order.Lines[0].Id;
 
@@ -249,14 +246,14 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR10_vat_of_an_invoice_is_calculated_per_rate_from_the_sum_of_its_lines()
     {
-        var company = await CreateSellerAsync();
+        var company = await _invoices.CreateSellerAsync();
         var items = new List<(Guid, decimal)>();
         foreach (var (sku, price, rate) in new[] { ("S-1", 0.13m, "Standard"), ("R-1", 0.02m, "Reduced"), ("S-2", 0.13m, "Standard"), ("R-2", 0.02m, "Reduced"), ("E-1", 5m, "Exempt") })
         {
-            items.Add((await CreateItemAsync(company, sku, price, rate), 1m));
+            items.Add((await _invoices.CreateItemAsync(company, sku, price, rate), 1m));
         }
 
-        var order = await ShippedOrderAsync(company, [.. items]);
+        var order = await _invoices.ShippedOrderAsync(company, [.. items]);
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         var invoice = await ReadAsync(await InvoiceAsync(finance, order, null, order.Lines.Select(line => (line.Id, 1m)).ToArray()));
@@ -270,16 +267,16 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR05_more_than_was_shipped_and_not_invoiced_answers_409_and_posts_nothing()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var nut = await CreateItemAsync(company, "NUT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var nut = await _invoices.CreateItemAsync(company, "NUT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m), (nut, 5m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         // Released, nothing shipped yet.
         await ShouldExceedAsync(await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m)), (order.Lines[0].Id, 0m, 1m));
 
-        order = await ShipLineAsync(company, order, 3m);
+        order = await _invoices.ShipLineAsync(company, order, 3m);
         (await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
         order = await _orders.ReadOrderAsync(company, order.Id);
         order.Status.ShouldBe("PartiallyShipped");
@@ -296,8 +293,8 @@ public class InvoiceTests(ApiFactory api)
     [InlineData("quantity_invoiced = -0.001")]
     public async Task BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing(string change)
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         await _orders.CreatePartiallyShippedOrderAsync(company, (bolt, 4m));
 
         await using var command = DataSource.CreateCommand($"UPDATE sales.sales_order_lines SET {change} WHERE tenant_id = @tenant");
@@ -309,9 +306,9 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR05_parallel_invoices_of_one_order_charge_it_once()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 5m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 5m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => InvoiceAsync(finance, order, null, (order.Lines[0].Id, 5m))));
@@ -324,12 +321,12 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var orders = new List<ReadOrder>();
         for (var i = 0; i < 16; i++)
         {
-            orders.Add(await ShippedOrderAsync(company, (bolt, 1m)));
+            orders.Add(await _invoices.ShippedOrderAsync(company, (bolt, 1m)));
         }
 
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
@@ -356,12 +353,12 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR09_the_posting_date_can_be_earlier_and_its_year_gives_the_number()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 3m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 3m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
         var lastYear = new DateOnly(Today.Year - 1, 12, 31);
-        await MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(lastYear, new TimeOnly(12, 0), TimeSpan.Zero));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", new DateTimeOffset(lastYear, new TimeOnly(12, 0), TimeSpan.Zero));
 
         (await ReadAsync(await InvoiceAsync(finance, order, Today, (order.Lines[0].Id, 1m)))).No.ShouldBe(Number(1));
         order = await _orders.ReadOrderAsync(company, order.Id);
@@ -376,9 +373,9 @@ public class InvoiceTests(ApiFactory api)
     [InlineData("2090-12-31T23:00:00Z", "2091-01-01", "INV-91-00001")]
     public async Task Without_a_posting_date_the_invoice_gets_the_day_in_Belgrade(string utcNow, string date, string no)
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m));
         await using var atThatTime = api.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<TimeProvider>(new FixedTimeProvider(DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture)))));
         using var finance = atThatTime.CreateClient();
@@ -393,23 +390,23 @@ public class InvoiceTests(ApiFactory api)
     public async Task Without_company_information_the_answer_is_409_and_no_number_is_taken()
     {
         var company = await _orders.CreateCompanyAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 1m));
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
 
         await ShouldBeConflictAsync(await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m)), "invoicing.company_information_missing");
         await _orders.ShouldBeUnchangedAsync(company, order);
 
-        await EnterSellerAsync(company);
+        await _invoices.EnterSellerAsync(company);
         (await ReadAsync(await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m)))).No.ShouldBe(Number(1));
     }
 
     [Fact]
     public async Task BR11_what_was_shipped_to_a_blocked_customer_can_be_invoiced()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 1m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         (await admin.PostAsync($"/api/sales/customers/{company.CustomerId}/block", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
@@ -419,9 +416,9 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR08_an_invoice_keeps_its_copies_when_the_seller_the_customer_and_the_item_change()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         var first = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
@@ -449,11 +446,11 @@ public class InvoiceTests(ApiFactory api)
     [InlineData(2, "Shipped")]
     public async Task Closing_the_remainder_finishes_the_order_only_when_everything_shipped_is_invoiced(int invoiced, string status)
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        order = await ShipLineAsync(company, order, 3m);
+        order = await _invoices.ShipLineAsync(company, order, 3m);
         (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, invoiced))).StatusCode.ShouldBe(HttpStatusCode.Created);
         order = await _orders.ReadOrderAsync(company, order.Id);
         order.Status.ShouldBe("PartiallyShipped");
@@ -472,15 +469,15 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task The_last_shipment_after_an_invoice_leaves_the_order_to_be_invoiced()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        order = await ShipLineAsync(company, order, 3m);
+        order = await _invoices.ShipLineAsync(company, order, 3m);
         (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 3m))).StatusCode.ShouldBe(HttpStatusCode.Created);
         order = await _orders.ReadOrderAsync(company, order.Id);
 
-        order = await ShipLineAsync(company, order, 2m);
+        order = await _invoices.ShipLineAsync(company, order, 2m);
 
         order.Status.ShouldBe("Shipped");
         (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 2m))).StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -501,9 +498,9 @@ public class InvoiceTests(ApiFactory api)
     [InlineData("postingDate", """{ "postingDate": "TOMORROW", "lines": [ { "salesOrderLineId": "LINE", "quantity": 1 } ] }""")]
     public async Task An_invalid_invoice_answers_400_naming_the_field(string field, string body)
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 5m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 5m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
         var json = body.Replace("LINE", order.Lines[0].Id.ToString()).Replace("TOMORROW", Today.AddDays(1).ToString("yyyy-MM-dd"));
 
@@ -517,10 +514,10 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task A_stale_etag_answers_412_and_a_missing_one_428()
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         var released = await _orders.CreateReleasedOrderAsync(company, (bolt, 5m));
-        var order = await ShipLineAsync(company, released, 5m);
+        var order = await _invoices.ShipLineAsync(company, released, 5m);
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
         var body = ShipmentBody((order.Lines[0].Id, 1m));
 
@@ -535,9 +532,9 @@ public class InvoiceTests(ApiFactory api)
     [InlineData("Warehouse")]
     public async Task Roles_without_invoices_write_can_read_an_invoice_but_not_post_one(string role)
     {
-        var company = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(company, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(company, (bolt, 2m));
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m));
         using var finance = api.CreateClientFor(company.Tenant, "Finance");
         var posted = await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m));
         order = await _orders.ReadOrderAsync(company, order.Id);
@@ -550,16 +547,16 @@ public class InvoiceTests(ApiFactory api)
     [Fact]
     public async Task BR13_another_tenants_order_line_and_invoice_are_not_found()
     {
-        var owner = await CreateSellerAsync();
-        var bolt = await CreateItemAsync(owner, "BOLT", 1m, "Standard");
-        var order = await ShippedOrderAsync(owner, (bolt, 2m));
+        var owner = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(owner, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(owner, (bolt, 2m));
         using var ownerClient = api.CreateClientFor(owner.Tenant, "Admin");
         var posted = await InvoiceAsync(ownerClient, order, null, (order.Lines[0].Id, 1m));
         posted.StatusCode.ShouldBe(HttpStatusCode.Created);
         order = await _orders.ReadOrderAsync(owner, order.Id);
 
-        var intruder = await CreateSellerAsync();
-        var own = await ShippedOrderAsync(intruder, (await CreateItemAsync(intruder, "BOLT", 1m, "Standard"), 2m));
+        var intruder = await _invoices.CreateSellerAsync();
+        var own = await _invoices.ShippedOrderAsync(intruder, (await _invoices.CreateItemAsync(intruder, "BOLT", 1m, "Standard"), 2m));
         using var intruderClient = api.CreateClientFor(intruder.Tenant, "Admin");
 
         (await InvoiceAsync(intruderClient, order, null, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -578,32 +575,7 @@ public class InvoiceTests(ApiFactory api)
         (await SendAsync(client, HttpMethod.Put, url, current.Headers.ETag!.Tag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private static string Url(Guid orderId) => $"{OrdersUrl}/{orderId}/invoices";
-
     private static string Number(int no) => $"INV-{Today.Year % 100:D2}-{no:D5}";
-
-    private static Task<HttpResponseMessage> InvoiceAsync(HttpClient client, ReadOrder order, DateOnly? postingDate, params (Guid LineId, decimal Quantity)[] lines) =>
-        InvoiceAsync(client, order, postingDate, key: null, lines);
-
-    private static Task<HttpResponseMessage> InvoiceAsync(
-        HttpClient client, ReadOrder order, DateOnly? postingDate, string? key, params (Guid LineId, decimal Quantity)[] lines)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, Url(order.Id))
-        {
-            Content = JsonContent.Create(new
-            {
-                postingDate,
-                lines = lines.Select(line => new { salesOrderLineId = line.LineId, quantity = line.Quantity }).ToArray(),
-            }),
-        };
-        request.Headers.IfMatch.Add(new EntityTagHeaderValue(order.ETag));
-        if (key is not null)
-        {
-            request.Headers.Add("Idempotency-Key", key);
-        }
-
-        return client.SendAsync(request, Ct);
-    }
 
     private static async Task<Invoice> ReadAsync(HttpResponseMessage response)
     {
@@ -627,56 +599,6 @@ public class InvoiceTests(ApiFactory api)
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         problem.GetProperty("code").GetString().ShouldBe("invoicing.posting_date_before_shipment");
         problem.GetProperty("earliestPostingDate").GetString().ShouldBe(earliest);
-    }
-
-    /// <summary>Changes when a shipment was posted. Only the database owner can: for the application it is immutable (BR-06).</summary>
-    private async Task MoveShipmentAsync(Company company, string no, DateTimeOffset postedAt)
-    {
-        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
-        await using var command = owner.CreateCommand("UPDATE sales.posted_shipments SET posted_at = @posted_at WHERE tenant_id = @tenant AND no = @no");
-        command.Parameters.AddWithValue("posted_at", postedAt.ToUniversalTime());
-        command.Parameters.AddWithValue("tenant", company.Tenant);
-        command.Parameters.AddWithValue("no", no);
-        (await command.ExecuteNonQueryAsync(Ct)).ShouldBe(1);
-    }
-
-    /// <summary>A tenant with a customer, a warehouse and its own company information, so it can issue invoices.</summary>
-    private async Task<Company> CreateSellerAsync()
-    {
-        var company = await _orders.CreateCompanyAsync();
-        await EnterSellerAsync(company);
-        return company;
-    }
-
-    private async Task EnterSellerAsync(Company company)
-    {
-        using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await admin.PutAsJsonAsync(CompanyUrl, Seller, Ct)).IsSuccessStatusCode.ShouldBeTrue();
-    }
-
-    private async Task<Guid> CreateItemAsync(Company company, string sku, decimal unitPrice, string vatRate)
-    {
-        using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name = $"Item {sku}", unitPrice, vatRate }, Ct);
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var itemId = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
-        await _stock.ReceiveAsync(company.Tenant, company.WarehouseId, (itemId, 100m));
-        return itemId;
-    }
-
-    private async Task<ReadOrder> ShippedOrderAsync(Company company, params (Guid ItemId, decimal Quantity)[] lines)
-    {
-        var order = await _orders.CreateReleasedOrderAsync(company, lines);
-        using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await ShipAsync(admin, order, order.Lines.Select(line => (line.Id, line.Quantity)).ToArray())).StatusCode.ShouldBe(HttpStatusCode.Created);
-        return await _orders.ReadOrderAsync(company, order.Id);
-    }
-
-    private async Task<ReadOrder> ShipLineAsync(Company company, ReadOrder order, decimal quantity)
-    {
-        using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await ShipAsync(admin, order, (order.Lines[0].Id, quantity))).StatusCode.ShouldBe(HttpStatusCode.Created);
-        return await _orders.ReadOrderAsync(company, order.Id);
     }
 
     private async Task<OrderWithInvoiced> ReadInvoicedAsync(Company company, Guid orderId)
