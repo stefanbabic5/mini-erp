@@ -104,6 +104,7 @@ check (mini-erp-change-control §6).
 | I25 | An order line is never invoiced above what was shipped, and an invoice exists exactly when its quantities are recorded on the order (BR-05). | Invoicing leads one `CrossModuleTransaction`; `ISalesOrderInvoicing.TryInvoiceAsync` compares the order's version again inside it; a check constraint on `sales_order_lines` | `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing` |
 | I26 | An outbox message exists exactly when its work was committed, and no two dispatchers process it at the same time (BR-24, ADR-0019). | `IOutbox.AddAsync` joins the transaction of the work; `OutboxProcessor.ClaimAsync` leases with `FOR UPDATE SKIP LOCKED`; the end of an attempt compares the row version of its lease | `BR24_a_message_is_saved_with_the_work_or_not_at_all`, `BR24_parallel_dispatchers_never_process_the_same_message`, `BR24_an_attempt_that_ends_after_its_lease_does_not_overwrite_the_next_one` |
 | I27 | A request to SEF that got no proper answer is repeated only with the same request id; only a refusal of the first request gives a new one (BR-27, ADR-0021). | `EInvoiceSubmission.Start` is the only place that changes `RequestId`; `RequestMayHaveArrived` is committed before the request leaves; `SefClient` calls everything that is not an orderly answer `None`; the message carries the request id, and `xmin` lets one of two attempts save | `BR27_an_invoice_whose_answer_was_lost_is_repeated_and_SEF_has_it_once`, `BR27_a_refusal_after_a_lost_answer_does_not_give_a_new_request_id`, `BR27_that_a_request_may_have_arrived_is_saved_before_it_is_sent`, `BR27_the_kind_of_answer_decides_whether_the_request_is_repeated`, `BR27_two_people_who_start_one_invoice_at_once_start_it_once` |
+| I28 | An item with ledger entries is marked in Catalog, so its unit cannot change (BR-28, ADR-0022). A new kind of posting that can be the first one of an item must call `ICatalogItems.FixUnitsOfMeasureAsync`. | receipts and adjustments call it before they touch the balances; items are locked in the order of their ids | `BR28_an_item_keeps_its_unit_from_the_first_receipt_on_also_without_stock`, `BR28_a_positive_adjustment_fixes_the_unit_and_a_refused_one_does_not`, `BR28_items_are_locked_in_the_order_of_their_ids` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -135,8 +136,9 @@ Consequences you must respect:
   statements that touch tenant data today are `NumberSeriesService`, `GaplessNumberSeries` and the three `FOR SHARE`
   reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter. The exception is
   `OutboxProcessor.ClaimAsync`, which takes the messages of every tenant on purpose (ADR-0019).
-  Two migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
-  `VatOfStoredOrdersPerRate` in Sales (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
+  Some migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
+  `VatOfStoredOrdersPerRate` in Sales, `DueDate` in Invoicing, and `MarkItemsWithLedgerEntries` in Inventory, which
+  writes to `catalog.items` (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
   The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
   so in a comment.
 - `IgnoreQueryFilters()` appears in `src/` only in `OutboxProcessor`, twice (ADR-0019; check with

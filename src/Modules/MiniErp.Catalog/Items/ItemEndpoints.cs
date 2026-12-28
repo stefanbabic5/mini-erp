@@ -193,6 +193,15 @@ internal static class ItemEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        if (!item.CanHaveUnit(request.UnitOfMeasureId!.Value))
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The unit of measure is fixed.",
+                detail: "The item has ledger entries, and their quantities are in its unit (BR-28). To count it in another unit, create a new item.",
+                extensions: new Dictionary<string, object?> { ["code"] = "catalog.unit_of_measure_fixed" });
+        }
+
         item.Update(request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId, request.UnitOfMeasureId!.Value);
 
         try

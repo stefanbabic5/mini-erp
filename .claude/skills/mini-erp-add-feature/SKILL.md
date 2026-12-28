@@ -363,6 +363,7 @@ lines next to its ledger entries.
    `postedBy` (the user name from the token) are taken once, outside `StockWriteRetry`. A number
    without gaps is the exception: it is taken inside the transaction, as late as possible (§6).
 7. **Everything else inside `StockWriteRetry.SaveAsync`**, built again on every attempt:
+   first `ICatalogItems.FixUnitsOfMeasureAsync` (BR-28, ADR-0022), then
    `StockBalances.ApplyAsync` with signed quantities (return `false` on a shortage), the
    document, one `InventoryLedgerEntry` per line. One `SaveChanges`, one transaction; its
    `afterSave` callback builds the 201 and stores it for the idempotency key.
@@ -416,7 +417,7 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | A line changes but its document's row does not | the ETag stays the same and a concurrent change is lost | change the header in the same method (`SalesOrder.LinesChanged` always sets `UpdatedAt`) |
 | Two requests add a line under the same ETag | EF Core writes the line before the header, so the loser fails on the line's unique index instead of the header's version, which would be a 500 | save the header first (`SalesOrderLineEndpoints.ChangeOrderAsync`): the second request waits there and finds a new version |
 | A `ProjectReference` from one module to another | `Module_does_not_depend_on_another_module` fails | contracts only; see §7, "A call from one module to another" |
-| Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside. If another module changes too: `CrossModuleTransaction` (§7) |
+| Writing stock balances without `StockWriteRetry` (ADR-0008) | concurrent postings on the same item and warehouse fail with `DbUpdateConcurrencyException` or a duplicate balance key | build the whole unit of work inside `StockWriteRetry.SaveAsync`, which clears the change tracker and rebuilds from a fresh read; take a document number before it, not inside. An operation that another module leads uses `CrossModuleTransaction` (§7) |
 | Error dictionary keyed `"UnitPrice"` | clients and tests expect `"unitPrice"` | camelCase keys |
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |

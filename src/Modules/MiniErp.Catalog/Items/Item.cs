@@ -12,7 +12,7 @@ internal enum VatRate
 
 /// <summary>
 /// Something a tenant sells. BC equivalent: Item. The SKU (BC: No.) is fixed once created,
-/// because documents copy it (BR-08); name, price, VAT rate and unit of measure can change.
+/// because documents copy it (BR-08); name, price and VAT rate can change, the unit of measure until the first posting (BR-28).
 /// </summary>
 internal sealed class Item : ITenantOwned
 {
@@ -61,6 +61,12 @@ internal sealed class Item : ITenantOwned
     /// </summary>
     public Guid? UnitOfMeasureId { get; private set; }
 
+    /// <summary>
+    /// Inventory has posted the item at least once, so its unit is fixed (BR-28). A copy of what the ledger knows, kept
+    /// here so that Catalog need not ask Inventory (ADR-0022). Never goes back to false: ledger entries stay.
+    /// </summary>
+    public bool HasLedgerEntries { get; private set; }
+
     /// <summary>A blocked item cannot be added to an order, and a draft with it cannot be released (BR-11). Items are blocked rather than deleted; one with ledger entries can never be deleted (BR-12).</summary>
     public bool IsBlocked { get; private set; }
 
@@ -70,6 +76,9 @@ internal sealed class Item : ITenantOwned
 
     /// <summary>PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002).</summary>
     public uint Version { get; private set; }
+
+    /// <summary>The ledger holds only quantities, so another unit would change what the old ones mean. An item without a unit can still get one.</summary>
+    public bool CanHaveUnit(Guid unitOfMeasureId) => !HasLedgerEntries || UnitOfMeasureId is null || UnitOfMeasureId == unitOfMeasureId;
 
     public void Update(string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId, Guid unitOfMeasureId)
     {

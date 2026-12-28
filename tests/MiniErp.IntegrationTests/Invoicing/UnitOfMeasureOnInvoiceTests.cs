@@ -42,9 +42,8 @@ public class UnitOfMeasureOnInvoiceTests(ApiFactory api)
         var order = await _invoices.ShippedOrderAsync(company, (bolt, 2m));
         var first = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
-        // The official code is corrected and the item gets another unit; the agreed order and its invoices stay as they were.
+        // The official code is corrected; the agreed order and its invoices stay as they were.
         await ChangeAsync(admin, $"{UnitsUrl}/{await UnitOfMeasureTests.PieceAsync(admin)}", new { officialCode = "C62" });
-        await GiveUnitAsync(admin, bolt, await UnitOfMeasureTests.CreateUnitAsync(admin, "kg", "KGM"));
         order = await _orders.ReadOrderAsync(company, order.Id);
         var second = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
@@ -118,14 +117,14 @@ public class UnitOfMeasureOnInvoiceTests(ApiFactory api)
         order = await _orders.ReadOrderAsync(company, order.Id);
         (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
 
-        await GiveUnitAsync(admin, bolt, await UnitOfMeasureTests.CreateUnitAsync(admin, "kg", "KGM"));
+        await ChangeAsync(admin, $"{UnitsUrl}/{await UnitOfMeasureTests.PieceAsync(admin)}", new { officialCode = "C62" });
         order = await _orders.ReadOrderAsync(company, order.Id);
         var second = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
         var piece = new Unit("kom", "H87");
         (await second.Content.ReadFromJsonAsync<Document>(Ct))!.Lines.ShouldBe([new Line(1, "BOLT", piece)]);
 
-        // The line that was not invoiced can still be given the right unit through its item.
+        // The line that was not invoiced takes the unit at its own first invoice.
         (await admin.GetFromJsonAsync<JsonElement>($"{OrdersUrl}/{order.Id}", Ct)).GetProperty("lines").EnumerateArray()
             .Select(line => line.GetProperty("unitOfMeasure").Deserialize<Unit>(JsonSerializerOptions.Web)).ShouldBe([piece, null]);
     }

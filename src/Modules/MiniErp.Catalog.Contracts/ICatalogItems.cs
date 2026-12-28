@@ -17,6 +17,13 @@ public interface ICatalogItems
     /// transaction ends (ADR-0014). Waits for a change in progress. Throws outside such a transaction (ADR-0013).
     /// </summary>
     Task<IReadOnlyDictionary<Guid, CatalogItem>> FindAndLockAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// From the commit of the running cross-module transaction on, the items keep their unit of measure (BR-28).
+    /// Inventory calls it when it posts them; only the first posting of an item changes anything. Waits for a change of
+    /// the item in progress. Throws outside such a transaction (ADR-0013).
+    /// </summary>
+    Task FixUnitsOfMeasureAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 }
 
 /// <summary>

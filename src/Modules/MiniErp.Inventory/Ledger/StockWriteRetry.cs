@@ -7,8 +7,8 @@ namespace MiniErp.Inventory.Ledger;
 /// <summary>
 /// Runs a unit of work that writes stock balances in one transaction, and repeats the whole unit from a
 /// fresh read when another transaction changed the same balance rows in between (ADR-0008). Every command
-/// of this module that writes balances goes through here; an operation that changes another module too
-/// uses <see cref="CrossModuleTransaction"/> directly (ADR-0013).
+/// of this module that writes balances goes through here, also when it calls another module's
+/// contract. An operation that another module leads uses <see cref="CrossModuleTransaction"/> directly (ADR-0013).
 /// </summary>
 internal static class StockWriteRetry
 {
