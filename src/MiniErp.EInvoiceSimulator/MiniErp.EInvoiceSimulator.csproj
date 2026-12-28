@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Stands in for SEF, the Serbian e-invoice system (ADR-0020): a separate service with its own database,
+    slow and failing on purpose. It shares no code with mini-erp, which knows it only over HTTP.
+  -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiniErp.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Npgsql.DependencyInjection" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+
+</Project>

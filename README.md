@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; e-invoicing is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; a simulator of the e-invoice system is there, but the submission of e-invoices is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -35,6 +35,20 @@ dotnet run --project src/MiniErp.Api        # API on http://localhost:5100, as t
 
 Stop the API and run the migrator again after pulling new migrations. A local database created before the application role existed must be recreated once: `docker compose down -v`, then the commands above.
 
+The e-invoice simulator stands in for SEF, the Serbian e-invoice system, and is slow and fails on purpose ([ADR-0020](docs/adr/0020-e-invoice-simulator.md)). Nothing calls it yet; to try it on its own:
+
+```bash
+dotnet run --project src/MiniErp.EInvoiceSimulator   # http://localhost:5200, reference on /scalar
+curl -X PATCH -H "Content-Type: application/json" -d '{"failureRate":1,"lostResponseRate":0}' http://localhost:5200/simulator/settings      # an outage
+curl -X PATCH -H "Content-Type: application/json" -d '{"failureRate":0.15,"lostResponseRate":0.15}' http://localhost:5200/simulator/settings   # back to the start values
+```
+
+Its database is created with the PostgreSQL volume. For a volume from before the simulator, run `docker compose up -d` and then this once:
+
+```bash
+docker compose exec postgres sh -c "psql -U mini_erp -d mini_erp -f /docker-entrypoint-initdb.d/02-e-invoice-simulator.sql"
+```
+
 Then get a token for a demo user and call the API:
 
 ```bash
@@ -48,6 +62,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:5100/api/platform/me
 | | |
 |---|---|
 | API reference (Scalar, paste the token under *Authentication*) | http://localhost:5100/scalar |
+| E-invoice simulator (Scalar) | http://localhost:5200/scalar |
 | Telemetry dashboard (logs, traces, metrics) | http://localhost:18888 |
 | Keycloak admin console (`admin` / `admin`) | http://localhost:8180 |
 
@@ -128,8 +143,8 @@ Run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | What |
 |---|---|
-| `MiniErp.ArchitectureTests` | module boundaries and contracts projects, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes |
+| `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator, checked on the compiled assemblies |
+| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -138,7 +153,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | nineteen ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | twenty ADRs, each with the rejected alternatives |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
 ## Roadmap
@@ -147,7 +162,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
-| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, VAT exemption reasons, the invoice PDF and the outbox with its dispatcher done |
+| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, VAT exemption reasons, the invoice PDF, the outbox with its dispatcher and the e-invoice simulator done; next: the submission of e-invoices |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 
 ## License

@@ -248,7 +248,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 ### Phase 3: Invoicing and e-invoicing
 - Post invoice (partial allowed), gapless numbering, invoice PDF.
 - Transactional outbox and a background dispatcher.
-- E-invoice simulator: a separate small service with configurable latency, failure rate and asynchronous accept/reject.
+- E-invoice simulator ([ADR-0020](adr/0020-e-invoice-simulator.md)): a separate small service with the API of SEF, configurable latency and rates of refused requests and lost answers, and a simulated buyer who approves or rejects later. *Built; nothing calls it yet.*
 - Resilient HTTP client: timeout, retry with jitter, circuit breaker; status polling; idempotent submission.
 - *Stretch:* credit memos, shipment reversal.
 

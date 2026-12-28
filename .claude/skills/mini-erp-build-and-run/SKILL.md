@@ -96,6 +96,7 @@ on 2026-11-14, repeated on 2026-12-26 at the end of phase 2). Repeat it after an
 |---|---|---|---|
 | API | http://localhost:5100 | `dotnet run --project src/MiniErp.Api` | launch profile `http`, environment `Development`; logs in as `mini_erp_app` |
 | Migrator | none (runs and exits) | `dotnet run --project src/MiniErp.Migrator` | launch profile `migrate`, environment `Development`; logs in as the owner `mini_erp` |
+| E-invoice simulator | http://localhost:5200, reference on `/scalar` | `dotnet run --project src/MiniErp.EInvoiceSimulator` | stands in for SEF (ADR-0020); creates its table itself. "password authentication failed for user e_invoice_simulator" means a volume from before it: run the one command in the README, "Quick start" |
 | API reference (Scalar) | http://localhost:5100/scalar | the API, Development only | answers 302 then the UI; paste a token under *Authentication* |
 | OpenAPI document | http://localhost:5100/openapi/v1.json | the API, Development only | |
 | Liveness / readiness | http://localhost:5100/health/live, `/health/ready` | the API | anonymous; ready is 503 while PostgreSQL is unreachable |

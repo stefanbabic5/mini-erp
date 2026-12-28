@@ -41,6 +41,18 @@ public class ModuleBoundaryTests
         forbiddenReferences.ShouldBeEmpty("Platform is shared by every module, so it cannot depend on one");
     }
 
+    [Fact]
+    public void E_invoice_simulator_and_mini_erp_share_no_code()
+    {
+        ReferencedAssemblyNames(Modules.EInvoiceSimulator)
+            .Where(name => name!.StartsWith("MiniErp.", StringComparison.Ordinal))
+            .ShouldBeEmpty("the simulator stands in for an external system, known only over HTTP (ADR-0020)");
+
+        Modules.All.Values.Concat(Modules.Contracts.Values).Append(Modules.Platform).Concat(Modules.Hosts)
+            .SelectMany(ReferencedAssemblyNames)
+            .ShouldNotContain(Modules.EInvoiceSimulator.GetName().Name);
+    }
+
     [Theory]
     [MemberData(nameof(Modules.Names), MemberType = typeof(Modules))]
     public void Module_exposes_only_its_registration_class_and_migrations(string moduleName)

@@ -17,12 +17,14 @@ services:
       # Password of mini_erp_app, the role the API connects as (ADR-0012). The owner above
       # (POSTGRES_USER) is used only by MiniErp.Migrator.
       MINI_ERP_APP_PASSWORD: ${MINI_ERP_APP_PASSWORD:-mini_erp_app_dev}
+      # Password of e_invoice_simulator, the role and database of the e-invoice simulator (ADR-0020).
+      E_INVOICE_SIMULATOR_PASSWORD: ${E_INVOICE_SIMULATOR_PASSWORD:-e_invoice_simulator_dev}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
-      # Creates mini_erp_app. Runs only when the volume is empty: after pulling this change
-      # into an existing setup, recreate the volume once with `docker compose down -v`.
+      # Creates mini_erp_app and the database of the e-invoice simulator. Runs only when the volume is
+      # empty; for a volume that already has data see the README, "Quick start".
       - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]

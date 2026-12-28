@@ -42,7 +42,7 @@ Terms, defined once:
 
 | Project | What it checks | Needs Docker |
 |---|---|---|
-| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the module and contracts lists in `Modules.cs` | no |
+| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020) | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
 There is **no unit test project** (specification §9 asks for unit tests on the domain;
@@ -69,7 +69,8 @@ How they work, so failures make sense:
 - `ApiFactory` is an **assembly fixture**: one PostgreSQL container
   (`postgres:18.7-alpine`) and one API host for the whole run. The container runs the
   same init script as `compose.yaml` (`deploy/postgres/init/`, which creates
-  `mini_erp_app`); `ApiFactory` then applies every module's migrations as the owner
+  `mini_erp_app` and the database of the e-invoice simulator, whose tests, `EInvoiceSimulatorTests`,
+  start their own simulator); `ApiFactory` then applies every module's migrations as the owner
   through `MigratorRegistration.AddMiniErpMigrator`, and only then starts the API,
   connected as `mini_erp_app` (ADR-0012). The API's `NpgsqlDataSource` in `api.Services`
   therefore has the application role's privileges: a test's raw SQL can read, but cannot
@@ -249,8 +250,8 @@ var first = await series.NextAsync(NumberSeriesCodes.Customer, TestContext.Curre
 first.ShouldBe("CUST-00001");
 ```
 
-Only Platform's internals are visible to the test project (`InternalsVisibleTo` in
-`MiniErp.Platform.csproj`). A module's internal types are not; do not add
+Only the internals of Platform and of the e-invoice simulator are visible to the test project (`InternalsVisibleTo` in
+their project files). A module's internal types are not; do not add
 `InternalsVisibleTo` to a module without asking the maintainer.
 
 ## 5. The standard for a concurrency proof
@@ -394,7 +395,7 @@ what may drift:
 dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
-git grep -n "InternalsVisibleTo" -- src                            # expect only MiniErp.Platform.csproj
+git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj and MiniErp.EInvoiceSimulator.csproj
 git grep -n "PostgreSqlBuilder" -- tests                           # image used by the tests
 ls tests                                                           # a unit test project would change §1
 ```

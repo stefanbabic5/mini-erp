@@ -25,7 +25,7 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-28: Catalog has items and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing has posted invoices. Platform has the outbox, which nothing uses yet: the submission of
+Invoicing has posted invoices. Platform has the outbox, which nothing uses yet. The e-invoice simulator is a separate program (ADR-0020). The submission of
 e-invoices is **decided but not built** (§6).
 
 Terms, defined once:
@@ -199,7 +199,7 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Submission of e-invoices | [0005](../../../docs/adr/0005-transactional-outbox.md) | The outbox works; no type of message and no handler uses it yet |
+| Submission of e-invoices | [0005](../../../docs/adr/0005-transactional-outbox.md) | The outbox works; no type of message and no handler uses it yet. The simulator of SEF works (ADR-0020), but nothing calls it |
 | Gapless numbers of credit memos | [0009](../../../docs/adr/0009-document-numbering.md) | Invoices have theirs; the series `CM` comes with credit memos |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
