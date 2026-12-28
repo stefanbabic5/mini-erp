@@ -30,11 +30,14 @@ builder.Services.AddMiniErpDatabase(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMiniErpSecurity(builder.Configuration);
 
+builder.AddEncryptionKeys();
+
 builder.Services
     .AddCatalogModule()
     .AddInventoryModule()
     .AddSalesModule()
-    .AddInvoicingModule();
+    .AddInvoicingModule()
+    .AddEInvoicing(builder.Configuration);
 
 builder.Services.AddOutboxDispatcher(builder.Configuration);
 

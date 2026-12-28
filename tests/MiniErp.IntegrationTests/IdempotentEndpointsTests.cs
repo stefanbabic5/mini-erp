@@ -79,6 +79,11 @@ public class IdempotentEndpointsTests(ApiFactory api)
         await RepeatOnOrderAsync(client, orderId, "/shipments", SalesOrderTestData.ShipmentBody((lineId, 2m)));
         (await client.PutAsJsonAsync("/api/platform/company", CustomerBody, Ct)).IsSuccessStatusCode.ShouldBeTrue();
         await RepeatOnOrderAsync(client, orderId, "/invoices", SalesOrderTestData.ShipmentBody((lineId, 1m)));
+
+        // Posted without an API key, so its e-invoice waits. Without the stored key the repeat would answer 409: it is no longer waiting.
+        var invoiceId = (await JsonAsync(await client.GetAsync("/api/invoicing/e-invoices", Ct)))!["eInvoices"]![0]!["invoiceId"]!.GetValue<Guid>();
+        (await client.PutAsJsonAsync("/api/invoicing/e-invoicing-key", new { apiKey = "key" }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/submit", $"/api/invoicing/invoices/{invoiceId}/e-invoice/submit", null, null);
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);

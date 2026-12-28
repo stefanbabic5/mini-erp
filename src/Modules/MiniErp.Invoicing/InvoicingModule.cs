@@ -1,16 +1,20 @@
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using MiniErp.Invoicing.EInvoicing;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Invoicing.Invoices.Pdf;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Outbox;
 using MiniErp.Platform.Printing;
 
 namespace MiniErp.Invoicing;
 
 /// <summary>
-/// Entry point of the Invoicing module: the API host calls these two methods and nothing else.
+/// Entry point of the Invoicing module: the API host calls these methods and nothing else.
 /// </summary>
 public static class InvoicingModule
 {
@@ -25,11 +29,41 @@ public static class InvoicingModule
         return services;
     }
 
+    /// <summary>
+    /// Sends invoices to SEF (ADR-0021). Apart from the module's other services, because the migrator has neither the
+    /// settings nor the encryption keys. The host registers Data Protection.
+    /// </summary>
+    public static IServiceCollection AddEInvoicing(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<EInvoicingOptions>()
+            .Bind(configuration.GetSection(EInvoicingOptions.Section))
+            .Validate(options => options.HasValidBaseUrl, $"{EInvoicingOptions.Section}:BaseUrl must be the address of SEF: https, or http on this computer.")
+            .Validate(options => options.HasValidTimeout, $"{EInvoicingOptions.Section}:Timeout must be more than zero and at most a minute (hh:mm:ss).")
+            .ValidateOnStart();
+
+        services.AddHttpClient<SefClient>((provider, http) =>
+            {
+                var options = provider.GetRequiredService<IOptions<EInvoicingOptions>>().Value;
+                http.BaseAddress = options.BaseUrl;
+                http.Timeout = options.Timeout;
+                http.MaxResponseContentBufferSize = 1024 * 1024; // the answers are short
+            })
+            // A redirect would carry the API key to another address.
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RedactLoggedHeaders([SefClient.ApiKeyHeader]);
+
+        services.AddScoped<EInvoicingKeyProtector>();
+        services.AddOutboxHandler<SubmitEInvoiceHandler>(SubmitEInvoice.MessageType);
+        return services;
+    }
+
     /// <summary>Maps the module's endpoints under <c>/api/invoicing</c>, and posting an invoice under its sales order.</summary>
     public static IEndpointRouteBuilder MapInvoicingModule(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapModuleGroup(Name)
-            .MapInvoiceEndpoints();
+            .MapInvoiceEndpoints()
+            .MapEInvoiceEndpoints()
+            .MapEInvoicingKeyEndpoints();
         endpoints.MapPostInvoice();
 
         return endpoints;

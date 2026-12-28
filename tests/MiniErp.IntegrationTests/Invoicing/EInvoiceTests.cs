@@ -1,0 +1,803 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MiniErp.IntegrationTests.Catalog;
+using MiniErp.IntegrationTests.Sales;
+using MiniErp.Platform.Companies;
+using MiniErp.Platform.Database;
+using MiniErp.Platform.Outbox;
+using Npgsql;
+using Shouldly;
+using static MiniErp.IntegrationTests.Invoicing.InvoiceTestData;
+using static MiniErp.IntegrationTests.Sales.SalesOrderTestData;
+
+namespace MiniErp.IntegrationTests.Invoicing;
+
+/// <summary>
+/// The submission of posted invoices to SEF (BR-27, ADR-0021): against the simulator (ADR-0020) where the promise of
+/// both sides counts, and against <see cref="FakeSef"/> where the test orders an exact answer or reads what was sent.
+/// The tests make the attempts themselves, with a clock that they move over the pauses. All tests that make attempts are
+/// in this class, so they run one after another and never take each other's messages.
+/// </summary>
+public class EInvoiceTests(ApiFactory api)
+{
+    private const string KeyUrl = "/api/invoicing/e-invoicing-key";
+    private const string ListUrl = "/api/invoicing/e-invoices";
+    private const string FailedUrl = "/api/platform/outbox/failed";
+
+    private static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
+    private static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
+
+    /// <summary>The sellers of this class. Another class leaves a message too, and an attempt here can pick it up.</summary>
+    private static readonly ConcurrentDictionary<string, bool> Sellers = new();
+
+    private readonly SalesOrderTestData _orders = new(api);
+
+    private readonly InvoiceTestData _invoices = new(api);
+
+    private sealed record Attempt(Guid RequestId, string RequestedBy, string Outcome, int? HttpStatus, string? ErrorCode, string? Error);
+
+    private sealed record EInvoice(Guid InvoiceId, string InvoiceNo, string Status, long? SalesInvoiceId, string RequestedBy, Attempt[] Attempts);
+
+    private sealed record Page(EInvoice[] EInvoices, Guid? Next);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_api_key_is_entered_by_an_admin_saved_encrypted_and_never_returned()
+    {
+        const string Secret = "023a658c-1d0c-44c7-9323-b3037bc56056";
+        var tenant = Guid.NewGuid();
+        using var admin = api.CreateClientFor(tenant, "Admin");
+        (await admin.GetAsync(KeyUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var entered = await admin.PutAsJsonAsync(KeyUrl, new { apiKey = $" {Secret} " }, Ct);
+
+        entered.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await entered.Content.ReadAsStringAsync(Ct)).ShouldNotContain("023a658c");
+        var read = await admin.GetAsync(KeyUrl, Ct);
+        read.Headers.ETag.ShouldBe(entered.Headers.ETag);
+        (await read.Content.ReadAsStringAsync(Ct)).ShouldNotContain("023a658c");
+        (await EncryptedKeyAsync(tenant)).ShouldNotContain("023a658c");
+
+        (await admin.PutAsJsonAsync(KeyUrl, new { apiKey = "new" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await SendAsync(admin, HttpMethod.Put, KeyUrl, entered.Headers.ETag!.Tag, new { apiKey = "new" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await SendAsync(admin, HttpMethod.Put, KeyUrl, entered.Headers.ETag!.Tag, new { apiKey = "late" })).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        foreach (var role in new[] { "Finance", "Sales", "Warehouse" })
+        {
+            using var other = api.CreateClientFor(tenant, role);
+            (await other.GetAsync(KeyUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await other.PutAsJsonAsync(KeyUrl, new { apiKey = "x" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData("two words")]
+    [InlineData("line\nbreak")]
+    [InlineData("ključ")]
+    [InlineData("12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901")]
+    public async Task An_api_key_that_cannot_be_a_header_answers_400(string? apiKey)
+    {
+        using var admin = api.CreateClientFor(Guid.NewGuid(), "Admin");
+
+        var response = await admin.PutAsJsonAsync(KeyUrl, new { apiKey }, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors").TryGetProperty("apiKey", out _).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task BR27_a_posted_invoice_is_sent_in_the_background_and_keeps_the_id_from_SEF()
+    {
+        using var simulator = Simulator();
+        await using var host = Host(simulator.Server.CreateHandler());
+        var (company, seller) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        (await ReadAsync(company, invoice)).ShouldSatisfyAllConditions(e => e.Status.ShouldBe("Pending"), e => e.Attempts.ShouldBeEmpty());
+
+        await AttemptAsync(host);
+
+        var sent = await ReadAsync(company, invoice);
+        var received = (await ReceivedAsync(simulator, seller)).ShouldHaveSingleItem();
+        sent.Status.ShouldBe("Sent");
+        sent.SalesInvoiceId.ShouldBe(received.GetProperty("salesInvoiceId").GetInt64());
+        received.GetProperty("invoiceNumber").GetString().ShouldBe(sent.InvoiceNo);
+        var attempt = sent.Attempts.ShouldHaveSingleItem();
+        (attempt.Outcome, attempt.HttpStatus, attempt.Error, attempt.RequestedBy).ShouldBe(("Sent", 200, null, sent.RequestedBy));
+        sent.RequestedBy.ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task BR27_an_invoice_is_posted_without_an_api_key_and_waits_until_someone_starts_it()
+    {
+        using var simulator = Simulator();
+        await using var host = Host(simulator.Server.CreateHandler());
+        var (company, seller) = await CreateSellerAsync();
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("WaitingForApiKey");
+        await ShouldBeConflictAsync(await SubmitAsync(finance, invoice), "invoicing.e_invoicing_key_missing");
+        await EnterKeyAsync(company);
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("WaitingForApiKey", "entering the key sends nothing by itself");
+
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await ShouldBeConflictAsync(await SubmitAsync(finance, invoice), "invoicing.e_invoice_not_waiting");
+        await AttemptAsync(host);
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        (await ReceivedAsync(simulator, seller)).Count.ShouldBe(1);
+        await ShouldBeConflictAsync(await SubmitAsync(finance, invoice), "invoicing.e_invoice_not_waiting");
+    }
+
+    /// <summary>The case that makes duplicates: SEF took the invoice, and its answer never arrived.</summary>
+    [Fact]
+    public async Task BR27_an_invoice_whose_answer_was_lost_is_repeated_and_SEF_has_it_once()
+    {
+        using var simulator = Simulator(("LostResponseRate", "1"));
+        await using var host = Host(simulator.Server.CreateHandler());
+        var (company, seller) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Pending");
+        var received = (await ReceivedAsync(simulator, seller)).ShouldHaveSingleItem();
+
+        using var control = simulator.CreateClient();
+        (await control.PatchAsJsonAsync("/simulator/settings", new { lostResponseRate = 0 }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        var sent = await ReadAsync(company, invoice);
+        (sent.Status, sent.SalesInvoiceId).ShouldBe(("Sent", received.GetProperty("salesInvoiceId").GetInt64()));
+        sent.Attempts.Select(attempt => attempt.Outcome).ShouldBe(["NoAnswer", "Sent"]);
+        sent.Attempts.Select(attempt => attempt.RequestId).Distinct().ShouldHaveSingleItem();
+        (await ReceivedAsync(simulator, seller)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR27_a_refused_invoice_is_not_repeated_and_a_new_start_has_a_new_request_id()
+    {
+        var sef = new FakeSef(_ => Json(HttpStatusCode.BadRequest, """{"Message":"No\u0000 date.","ErrorCode":"InvoiceDeliveryDateMissing"}"""));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        await AttemptAsync(host);
+        await AttemptAsync(host, after: TimeSpan.FromHours(1));
+
+        var refused = await ReadAsync(company, invoice);
+        refused.Status.ShouldBe("Refused");
+        var attempt = refused.Attempts.ShouldHaveSingleItem();
+        (attempt.Outcome, attempt.HttpStatus, attempt.ErrorCode, attempt.Error).ShouldBe(("Refused", 400, "InvoiceDeliveryDateMissing", "No  date."));
+
+        sef.Answer = _ => Accepted(7);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+
+        var sent = await ReadAsync(company, invoice);
+        (sent.Status, sent.SalesInvoiceId).ShouldBe(("Sent", 7));
+        sent.Attempts.Select(a => a.RequestId).Distinct().Count().ShouldBe(2);
+        sef.RequestIds.ShouldBe(sent.Attempts.Select(a => a.RequestId));
+    }
+
+    /// <summary>The refusal is about the second request. SEF may have the invoice from the first, so a new request id could send it twice.</summary>
+    [Theory]
+    [InlineData(400)]
+    [InlineData(401)]
+    [InlineData(404)]
+    public async Task BR27_a_refusal_after_a_lost_answer_does_not_give_a_new_request_id(int status)
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut."));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        sef.Answer = _ => Json((HttpStatusCode)status, "{}");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        var after = await ReadAsync(company, invoice);
+        (after.Status, after.Attempts[^1].Outcome).ShouldBe(("Unanswered", "Refused"));
+
+        sef.Answer = _ => Accepted(3);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        sef.RequestIds.Count.ShouldBe(3);
+        sef.RequestIds.Distinct().ShouldHaveSingleItem();
+    }
+
+    /// <summary>The simulator, and maybe SEF, knows a request id only together with the API key.</summary>
+    [Fact]
+    public async Task BR27_an_api_key_replaced_after_a_lost_answer_does_not_send_the_invoice_twice()
+    {
+        using var simulator = Simulator(("LostResponseRate", "1"));
+        await using var host = Host(simulator.Server.CreateHandler());
+        var (company, seller) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        using var control = simulator.CreateClient();
+        (await control.PatchAsJsonAsync("/simulator/settings", new { lostResponseRate = 0 }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        await ChangeAsync(admin, KeyUrl, new { apiKey = "new" });
+
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        var after = await ReadAsync(company, invoice);
+        (after.Status, after.Attempts[^1].ErrorCode).ShouldBe(("Unanswered", "SimulatorDuplicateInvoiceNumber"));
+        (await ReceivedAsync(simulator, seller)).Count.ShouldBe(1);
+    }
+
+    /// <summary>An attempt cut off by a crash leaves no row, so the submission itself has to know that a request may have left.</summary>
+    [Fact]
+    public async Task BR27_that_a_request_may_have_arrived_is_saved_before_it_is_sent()
+    {
+        var savedBefore = false;
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        var sef = new FakeSef(_ =>
+        {
+            using var command = owner.CreateCommand("SELECT request_may_have_arrived FROM invoicing.e_invoice_submissions WHERE invoice_id = @id");
+            command.Parameters.AddWithValue("id", invoice);
+            savedBefore = (bool)command.ExecuteScalar()!;
+            return Accepted(1);
+        });
+        await using var host = Host(sef);
+
+        await AttemptAsync(host);
+
+        savedBefore.ShouldBeTrue();
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+    }
+
+    [Fact]
+    public async Task BR27_an_account_entered_after_the_posting_is_on_the_invoice_when_it_is_started_again()
+    {
+        var sef = new FakeSef(_ => Json(HttpStatusCode.BadRequest, """{"ErrorCode":"UBLPayeeFinancialAccountIdNotDefined"}"""));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Bank", accountNo = BankAccountTests.First }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        sef.Answer = _ => Accepted(1);
+        (await SubmitAsync(admin, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+
+        sef.Documents.Select(ubl => Texts(ubl, "PaymentMeans/PayeeFinancialAccount/ID").Single()).ShouldBe(["", BankAccountTests.First]);
+    }
+
+    [Fact]
+    public async Task BR27_an_account_entered_after_a_lost_answer_does_not_change_the_repeated_document()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut."));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, maxAttempts: 1);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Bank", accountNo = BankAccountTests.First }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        sef.Answer = _ => Accepted(1);
+        (await SubmitAsync(admin, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+
+        sef.Documents.Select(ubl => ubl.Element(Cac + "PaymentMeans")).ShouldBe([null, null]);
+    }
+
+    /// <summary>A second connection inside the transaction would let parallel requests wait for each other until they time out.</summary>
+    [Fact]
+    public async Task Starting_a_submission_needs_one_database_connection()
+    {
+        var (company, _) = await CreateSellerAsync();
+        var invoice = await PostAsync(company);
+        await EnterKeyAsync(company);
+        await using var small = api.WithWebHostBuilder(builder => builder.UseSetting(
+            $"ConnectionStrings:{DatabaseRegistration.ConnectionStringName}", $"{api.ApplicationConnectionString};Maximum Pool Size=1;Timeout=3"));
+        using var finance = small.CreateClient();
+        using var signedIn = api.CreateClientFor(company.Tenant, "Finance");
+        finance.DefaultRequestHeaders.Authorization = signedIn.DefaultRequestHeaders.Authorization;
+
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR27_an_invoice_that_never_got_an_answer_is_marked_and_started_again_with_the_same_request_id()
+    {
+        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+
+        await AttemptAsync(host, maxAttempts: 2);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Pending");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1), maxAttempts: 2);
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Unanswered");
+        var failed = (await finance.GetFromJsonAsync<JsonElement>(FailedUrl, Ct)).GetProperty("messages").EnumerateArray().ShouldHaveSingleItem();
+        failed.GetProperty("type").GetString().ShouldBe("invoicing.submit-e-invoice");
+
+        sef.Answer = _ => Accepted(8);
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        sef.RequestIds.Count.ShouldBe(3);
+        sef.RequestIds.Distinct().ShouldHaveSingleItem();
+
+        // The failed message is still there. Restarted, it finds the invoice sent and does nothing.
+        (await finance.PostAsync($"/api/platform/outbox/{failed.GetProperty("id").GetGuid()}/restart", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+        sef.RequestIds.Count.ShouldBe(3);
+        (await finance.GetFromJsonAsync<JsonElement>(FailedUrl, Ct)).GetProperty("messages").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task BR27_restarting_the_failed_message_sends_an_unanswered_invoice_too()
+    {
+        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        await AttemptAsync(host, maxAttempts: 1);
+        var failed = (await finance.GetFromJsonAsync<JsonElement>(FailedUrl, Ct)).GetProperty("messages")[0].GetProperty("id").GetGuid();
+
+        sef.Answer = _ => Accepted(9);
+        (await finance.PostAsync($"/api/platform/outbox/{failed}/restart", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        sef.RequestIds.Distinct().ShouldHaveSingleItem();
+    }
+
+    /// <summary>Only an answer about the invoice may end the attempts. After anything else SEF may have it.</summary>
+    [Theory]
+    [InlineData(200, "{}", "NoAnswer", "Pending")]
+    [InlineData(200, "<html>", "NoAnswer", "Pending")]
+    [InlineData(200, "[1]", "NoAnswer", "Pending")]
+    [InlineData(200, """{"SalesInvoiceId":"7"}""", "NoAnswer", "Pending")]
+    [InlineData(200, """{"SalesInvoiceId":7,"\ud83dAAAAAAAAAAAAAAAAAAAAAAAA":1}""", "NoAnswer", "Pending")]
+    [InlineData(302, "", "NoAnswer", "Pending")]
+    [InlineData(408, "", "NoAnswer", "Pending")]
+    [InlineData(429, "", "NoAnswer", "Pending")]
+    [InlineData(500, """{"Message":"x"}""", "NoAnswer", "Pending")]
+    [InlineData(503, "", "NoAnswer", "Pending")]
+    [InlineData(400, "", "Refused", "Refused")]
+    [InlineData(401, "", "Refused", "Refused")]
+    [InlineData(404, "<html>", "Refused", "Refused")]
+    [InlineData(400, """{"Message":"\ud83d","ErrorCode":"\ud83d"}""", "Refused", "Refused")]
+    public async Task BR27_the_kind_of_answer_decides_whether_the_request_is_repeated(int status, string body, string outcome, string submission)
+    {
+        await using var host = Host(new FakeSef(_ => Json((HttpStatusCode)status, body)));
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        await AttemptAsync(host);
+
+        var after = await ReadAsync(company, invoice);
+        after.Status.ShouldBe(submission);
+        var attempt = after.Attempts.ShouldHaveSingleItem();
+        (attempt.Outcome, attempt.HttpStatus).ShouldBe((outcome, status));
+        attempt.Error.ShouldNotBeNullOrWhiteSpace();
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR27_a_request_that_takes_too_long_or_cannot_connect_is_recorded_without_a_status()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Connection refused."));
+        await using var host = Host(sef, ("EInvoicing:Timeout", "00:00:00.2"));
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        await AttemptAsync(host);
+        sef.Delay = TimeSpan.FromSeconds(30);
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        var after = await ReadAsync(company, invoice);
+        after.Status.ShouldBe("Pending");
+        after.Attempts.Select(attempt => (attempt.Outcome, attempt.HttpStatus)).ShouldBe([("NoAnswer", null), ("NoAnswer", null)]);
+        after.Attempts[0].Error.ShouldBe("Connection refused.");
+        await FinishAsync(company);
+    }
+
+    /// <summary>The request may have arrived, so the attempt counts also when the outbox ends it first.</summary>
+    [Fact]
+    public async Task BR27_an_attempt_that_the_outbox_ends_is_recorded_too()
+    {
+        await using var host = Host(new FakeSef(_ => Accepted(1)) { Delay = TimeSpan.FromSeconds(30) });
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        await AttemptAsync(host, maxAttempts: 1, handlerTimeout: TimeSpan.FromSeconds(1));
+
+        var after = await ReadAsync(company, invoice);
+        (after.Status, after.Attempts.ShouldHaveSingleItem().Outcome).ShouldBe(("Unanswered", "NoAnswer"));
+    }
+
+    [Fact]
+    public async Task BR27_an_invoice_whose_api_key_stays_unreadable_waits_until_the_key_is_entered_again()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+
+        // The row of another tenant: encrypted with the same keys, but for that tenant.
+        var other = Guid.NewGuid();
+        using (var stranger = api.CreateClientFor(other, "Admin"))
+        {
+            (await stranger.PutAsJsonAsync(KeyUrl, new { apiKey = "stolen" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        await ExecuteAsync("UPDATE invoicing.e_invoicing_keys SET encrypted = (SELECT encrypted FROM invoicing.e_invoicing_keys WHERE tenant_id = @value) WHERE tenant_id = @tenant", company, other);
+        await AttemptAsync(host, maxAttempts: 2);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Pending", "the folder with the encryption keys may only be missing for a moment");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1), maxAttempts: 2);
+
+        var waiting = await ReadAsync(company, invoice);
+        waiting.Status.ShouldBe("WaitingForApiKey");
+        waiting.Attempts.Select(attempt => attempt.Outcome).ShouldBe(["NotSent", "NotSent"]);
+        sef.RequestIds.ShouldBeEmpty();
+
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        await ChangeAsync(admin, KeyUrl, new { apiKey = "again" });
+        (await SubmitAsync(admin, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        sef.ApiKeys.ShouldBe(["again"]);
+    }
+
+    [Fact]
+    public async Task BR27_two_people_who_start_one_invoice_at_once_start_it_once()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        var invoice = await PostAsync(company);
+        await EnterKeyAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => SubmitAsync(finance, invoice)));
+
+        answers.Count(answer => answer.StatusCode == HttpStatusCode.NoContent).ShouldBe(1);
+        answers.Count(answer => answer.StatusCode == HttpStatusCode.Conflict).ShouldBe(7);
+        await AttemptAsync(host);
+        sef.RequestIds.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR27_the_document_says_what_the_posted_invoice_says()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        await using var host = Host(sef);
+        var (company, seller) = await CreateSellerAsync("Šraf & <Sinovi>");
+        await EnterKeyAsync(company);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Bank", accountNo = BankAccountTests.First }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 10.05m, "Standard");
+        var bread = await _invoices.CreateItemAsync(company, "BREAD", 50m, "Reduced");
+        var land = await _invoices.CreateItemAsync(company, "LAND", 100m, "Exempt");
+        var field = await _invoices.CreateItemAsync(company, "FIELD", 7m, "Exempt",
+            vatExemptionReasonId: await VatExemptionReasonTests.CreateReasonAsync(admin, "PDV-RS-24-1-2", "Z"));
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 2.5m), (bread, 1m), (land, 3m), (field, 1m));
+        var posted = await InvoiceAsync(admin, order, null, order.Lines.Select(line => (line.Id, line.Quantity)).ToArray());
+        var invoice = await posted.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        // The company pays to another account from now on; the invoice was issued with this one.
+        var second = await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Other", accountNo = BankAccountTests.Second }, Ct);
+        (await admin.PostAsync($"{second.Headers.Location}/make-main", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await AttemptAsync(host);
+
+        var ubl = sef.Documents.ShouldHaveSingleItem();
+        var date = invoice.GetProperty("postingDate").GetString()!;
+        ubl.Elements().Select(element => element.Name.LocalName).ShouldBe(
+        [
+            "CustomizationID", "ID", "IssueDate", "DueDate", "InvoiceTypeCode", "DocumentCurrencyCode", "InvoicePeriod", "AccountingSupplierParty",
+            "AccountingCustomerParty", "Delivery", "PaymentMeans", "TaxTotal", "LegalMonetaryTotal", "InvoiceLine", "InvoiceLine", "InvoiceLine", "InvoiceLine",
+        ]);
+        Texts(ubl, "ID", "IssueDate", "DueDate", "InvoiceTypeCode", "DocumentCurrencyCode", "InvoicePeriod/DescriptionCode", "Delivery/ActualDeliveryDate")
+            .ShouldBe([invoice.GetProperty("no").GetString()!, date, date, "380", "RSD", "35", date]);
+        Texts(ubl, "PaymentMeans/PaymentMeansCode", "PaymentMeans/PayeeFinancialAccount/ID").ShouldBe(["30", BankAccountTests.First]);
+
+        var supplier = ubl.Element(Cac + "AccountingSupplierParty")!.Element(Cac + "Party")!;
+        supplier.Element(Cbc + "EndpointID")!.Attribute("schemeID")!.Value.ShouldBe("9948");
+        Texts(supplier, "EndpointID", "PartyName/Name", "PostalAddress/StreetName", "PostalAddress/CityName", "PostalAddress/PostalZone", "PostalAddress/Country/IdentificationCode",
+                "PartyTaxScheme/CompanyID", "PartyLegalEntity/RegistrationName", "PartyLegalEntity/CompanyID")
+            .ShouldBe([seller, "Šraf & <Sinovi>", "Ulica 2", "Novi Sad", "21000", "RS", $"RS{seller}", "Šraf & <Sinovi>", "17162543"]);
+        Texts(ubl.Element(Cac + "AccountingCustomerParty")!.Element(Cac + "Party")!, "EndpointID", "PartyLegalEntity/CompanyID")
+            .ShouldBe([invoice.GetProperty("customerTaxId").GetString()!, invoice.GetProperty("customerRegistrationNo").GetString()!]);
+
+        // 2.5 x 10.05 = 25.13 with 5.03 VAT, 50.00 with 5.00, and 300.00 and 7.00 without.
+        Texts(ubl, "TaxTotal/TaxAmount", "LegalMonetaryTotal/LineExtensionAmount", "LegalMonetaryTotal/TaxExclusiveAmount", "LegalMonetaryTotal/TaxInclusiveAmount", "LegalMonetaryTotal/PayableAmount")
+            .ShouldBe(["10.03", "382.13", "382.13", "392.16", "392.16"]);
+        ubl.Descendants(Cac + "TaxSubtotal").Select(subtotal => string.Join('|', Texts(subtotal, "TaxableAmount", "TaxAmount", "TaxCategory/ID", "TaxCategory/Percent",
+                "TaxCategory/TaxExemptionReasonCode", "TaxCategory/TaxExemptionReason", "TaxCategory/TaxScheme/ID")))
+            .ShouldBe(["25.13|5.03|S|20|||VAT", "50.00|5.00|S|10|||VAT", "300.00|0.00|E|0|PDV-RS-LAND|Tekst|VAT", "7.00|0.00|Z|0|PDV-RS-24-1-2|Tekst|VAT"]);
+        ubl.Elements(Cac + "InvoiceLine").Select(line => string.Join('|', Texts(line, "ID", "InvoicedQuantity", "LineExtensionAmount", "Item/Name",
+                "Item/SellersItemIdentification/ID", "Item/ClassifiedTaxCategory/ID", "Item/ClassifiedTaxCategory/Percent", "Price/PriceAmount")))
+            .ShouldBe(["1|2.5|25.13|Item BOLT|BOLT|S|20|10.05", "2|1|50.00|Item BREAD|BREAD|S|10|50.00", "3|3|300.00|Item LAND|LAND|E|0|100.00", "4|1|7.00|Item FIELD|FIELD|Z|0|7.00"]);
+        ubl.Descendants(Cbc + "InvoicedQuantity").ShouldAllBe(quantity => quantity.Attribute("unitCode")!.Value == "H87");
+        ubl.Descendants().Where(element => element.Name.LocalName.EndsWith("Amount", StringComparison.Ordinal)).ShouldAllBe(amount => amount.Attribute("currencyID")!.Value == "RSD");
+        sef.Paths.ShouldHaveSingleItem().ShouldBe("/api/publicApi/sales-invoice/ubl");
+        sef.ApiKeys.ShouldBe(["key"]);
+    }
+
+    /// <summary>SEF refuses the date on which VAT is due when there is no VAT, and an account without a number.</summary>
+    [Fact]
+    public async Task BR27_the_document_leaves_out_what_the_invoice_does_not_have_and_delivers_on_the_last_shipment()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var land = await _invoices.CreateItemAsync(company, "LAND", 100m, "Exempt");
+        var order = await _orders.CreateReleasedOrderAsync(company, (land, 3m));
+        order = await _invoices.ShipLineAsync(company, order, 1m);
+        order = await _invoices.ShipLineAsync(company, order, 2m);
+        var noon = new DateTimeOffset(DateTime.UtcNow.Date.AddHours(12), TimeSpan.Zero);
+        await _invoices.MoveShipmentAsync(company, "SHIP-00001", noon.AddDays(-5));
+        await _invoices.MoveShipmentAsync(company, "SHIP-00002", noon.AddDays(-2));
+        (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 3m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        await AttemptAsync(host);
+
+        var ubl = sef.Documents.ShouldHaveSingleItem();
+        ubl.Element(Cac + "InvoicePeriod").ShouldBeNull();
+        ubl.Element(Cac + "PaymentMeans").ShouldBeNull();
+        Texts(ubl, "Delivery/ActualDeliveryDate").ShouldBe([noon.AddDays(-2).ToString("yyyy-MM-dd")]);
+    }
+
+    /// <summary>One reason whose text was corrected between two lines is one reason (BR-26), and an e-invoice has one place for its text.</summary>
+    [Fact]
+    public async Task BR26_the_document_has_the_latest_text_of_a_reason_that_was_corrected_between_two_lines()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var reason = await VatExemptionReasonTests.CreateReasonAsync(admin, "PDV-RS-25-2-2");
+        var land = await _invoices.CreateItemAsync(company, "LAND", 1m, "Exempt", vatExemptionReasonId: reason);
+        var field = await _invoices.CreateItemAsync(company, "FIELD", 1m, "Exempt", vatExemptionReasonId: reason);
+        var order = await _invoices.ShippedOrderAsync(company, (land, 1m), (field, 1m));
+        await _invoices.ExecuteAsOwnerAsync("UPDATE sales.sales_order_lines SET vat_exemption_text_sr = 'Ispravljen' WHERE id = @id AND tenant_id = @tenant", order.Lines[1].Id, company);
+        (await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m), (order.Lines[1].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        await AttemptAsync(host);
+
+        var category = sef.Documents.ShouldHaveSingleItem().Descendants(Cac + "TaxCategory").ShouldHaveSingleItem();
+        Texts(category, "TaxExemptionReasonCode", "TaxExemptionReason").ShouldBe(["PDV-RS-25-2-2", "Ispravljen"]);
+    }
+
+    [Fact]
+    public async Task The_list_is_filtered_by_status_and_paged_from_the_newest_invoice()
+    {
+        var (company, _) = await CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var waiting = new[] { await PostAsync(company, bolt), await PostAsync(company, bolt), await PostAsync(company, bolt) };
+        await EnterKeyAsync(company);
+        var pending = await PostAsync(company, bolt);
+        using var sales = api.CreateClientFor(company.Tenant, "Sales");
+
+        var first = (await sales.GetFromJsonAsync<Page>($"{ListUrl}?status=WaitingForApiKey&limit=2", Ct))!;
+        var second = (await sales.GetFromJsonAsync<Page>($"{ListUrl}?status=WaitingForApiKey&limit=2&after={first.Next}", Ct))!;
+
+        first.EInvoices.Select(e => e.InvoiceId).ShouldBe([waiting[2], waiting[1]]);
+        (second.EInvoices.ShouldHaveSingleItem().InvoiceId, second.Next).ShouldBe((waiting[0], null));
+        (await sales.GetFromJsonAsync<Page>(ListUrl, Ct))!.EInvoices.Select(e => e.InvoiceId).ShouldBe([pending, waiting[2], waiting[1], waiting[0]]);
+        (await SubmitAsync(sales, waiting[0])).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR13_another_tenants_e_invoice_and_api_key_are_not_found_on_any_endpoint()
+    {
+        var (company, _) = await CreateSellerAsync();
+        var invoice = await PostAsync(company);
+        await EnterKeyAsync(company);
+        using var intruder = api.CreateClientFor(Guid.NewGuid(), "Admin");
+
+        (await intruder.GetAsync($"/api/invoicing/invoices/{invoice}/e-invoice", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await SubmitAsync(intruder, invoice)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await intruder.GetFromJsonAsync<Page>(ListUrl, Ct))!.EInvoices.ShouldBeEmpty();
+        (await intruder.GetAsync(KeyUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await intruder.PutAsJsonAsync(KeyUrl, new { apiKey = "own" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("WaitingForApiKey");
+    }
+
+    /// <summary>The API key is in every request, so it never goes unencrypted to another computer.</summary>
+    [Theory]
+    [InlineData("EInvoicing:BaseUrl", "")]
+    [InlineData("EInvoicing:BaseUrl", "sef")]
+    [InlineData("EInvoicing:BaseUrl", "http://efaktura.example")]
+    [InlineData("EInvoicing:Timeout", "15")]
+    [InlineData("EInvoicing:Timeout", "00:00:00")]
+    public void The_api_does_not_start_with_a_wrong_setting(string setting, string value)
+    {
+        using var misconfigured = api.WithWebHostBuilder(builder => builder.UseSetting(setting, value));
+
+        Should.Throw<OptionsValidationException>(() => misconfigured.Server);
+    }
+
+    /// <summary>Without a folder the keys would be lost with the container, and every API key with them.</summary>
+    [Fact]
+    public void The_api_does_not_start_outside_development_without_a_folder_for_the_encryption_keys()
+    {
+        using var misconfigured = api.WithWebHostBuilder(builder => builder.UseEnvironment("Production")
+            .UseSetting("Authentication:Jwt:Authority", "https://identity.example")
+            .UseSetting("DataProtection:KeyDirectory", ""));
+
+        Should.Throw<InvalidOperationException>(() => misconfigured.Server).Message.ShouldContain("DataProtection:KeyDirectory");
+    }
+
+    private SimulatorFactory Simulator(params (string Name, string Value)[] settings) =>
+        new(api.SimulatorConnectionString, TimeProvider.System, Random.Shared, settings);
+
+    /// <summary>The API with <paramref name="sef"/> at the other end of its connection to SEF.</summary>
+    private WebApplicationFactory<Program> Host(HttpMessageHandler sef, params (string Name, string Value)[] settings) =>
+        api.WithWebHostBuilder(builder =>
+        {
+            foreach (var (name, value) in settings)
+            {
+                builder.UseSetting(name, value);
+            }
+
+            builder.ConfigureTestServices(services => services.AddHttpClient("SefClient").ConfigurePrimaryHttpMessageHandler(() => sef));
+        });
+
+    /// <summary>One attempt for every message that is due so much later than now.</summary>
+    private static async Task AttemptAsync(WebApplicationFactory<Program> host, TimeSpan after = default, int maxAttempts = 8, TimeSpan? handlerTimeout = null)
+    {
+        var processor = new OutboxProcessor(
+            host.Services.GetRequiredService<IServiceScopeFactory>(),
+            host.Services.GetServices<OutboxHandlerRegistration>(),
+            new FixedTimeProvider(DateTimeOffset.UtcNow + after),
+            Options.Create(new OutboxOptions { MaxAttempts = maxAttempts, HandlerTimeout = handlerTimeout ?? TimeSpan.FromSeconds(30) }),
+            NullLogger<OutboxProcessor>.Instance);
+        while (await processor.ProcessNextAsync(Ct))
+        {
+        }
+    }
+
+    /// <summary>A company with its own PIB, because the simulator, like SEF, takes a number once from every seller.</summary>
+    private async Task<(Company Company, string Pib)> CreateSellerAsync(string name = "Prodavac d.o.o.")
+    {
+        var company = await _orders.CreateCompanyAsync();
+        string pib;
+        do
+        {
+            pib = Random.Shared.Next(100_000_010, 1_000_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        while (!SerbianCompanyIds.IsValidTaxId(pib) || !Sellers.TryAdd(pib, true));
+
+        await _invoices.EnterSellerAsync(company, new { name, taxId = pib, registrationNo = "17162543", address = "Ulica 2", postalCode = "21000", city = "Novi Sad" });
+        return (company, pib);
+    }
+
+    private async Task EnterKeyAsync(Company company)
+    {
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PutAsJsonAsync(KeyUrl, new { apiKey = "key" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private async Task<Guid> PostAsync(Company company, Guid? itemId = null)
+    {
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        var order = await _invoices.ShippedOrderAsync(company, (itemId ?? await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard"), 1m));
+        var posted = await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m));
+        posted.StatusCode.ShouldBe(HttpStatusCode.Created);
+        return (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    private async Task<EInvoice> ReadAsync(Company company, Guid invoiceId)
+    {
+        using var client = api.CreateClientFor(company.Tenant, "Warehouse");
+        return (await client.GetFromJsonAsync<EInvoice>($"/api/invoicing/invoices/{invoiceId}/e-invoice", Ct))!;
+    }
+
+    private static Task<HttpResponseMessage> SubmitAsync(HttpClient client, Guid invoiceId) =>
+        client.PostAsync($"/api/invoicing/invoices/{invoiceId}/e-invoice/submit", null, Ct);
+
+    private static async Task<List<JsonElement>> ReceivedAsync(SimulatorFactory simulator, string sellerPib)
+    {
+        using var control = simulator.CreateClient();
+        return (await control.GetFromJsonAsync<List<JsonElement>>($"/simulator/invoices?sellerPib={sellerPib}", Ct))!;
+    }
+
+    /// <summary>Takes the message that is still waiting out of the way of the other tests.</summary>
+    private Task FinishAsync(Company company) =>
+        ExecuteAsync("UPDATE platform.outbox_messages SET processed_at = now() WHERE tenant_id = @tenant AND @value::uuid IS NULL AND processed_at IS NULL", company, null);
+
+    private async Task ExecuteAsync(string sql, Company company, Guid? value)
+    {
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        await using var command = owner.CreateCommand(sql);
+        command.Parameters.AddWithValue("tenant", company.Tenant);
+        command.Parameters.AddWithValue("value", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)value ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private async Task<string> EncryptedKeyAsync(Guid tenant)
+    {
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        await using var command = owner.CreateCommand("SELECT encrypted FROM invoicing.e_invoicing_keys WHERE tenant_id = @tenant");
+        command.Parameters.AddWithValue("tenant", tenant);
+        return (string)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>The text at every path, e.g. <c>Item/Name</c>; empty where there is nothing.</summary>
+    private static string[] Texts(XElement element, params string[] paths) =>
+        paths.Select(path => path.Split('/')
+                .Aggregate((XElement?)element, (current, name) => current?.Elements().FirstOrDefault(child => child.Name.LocalName == name))?.Value ?? string.Empty)
+            .ToArray();
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static HttpResponseMessage Accepted(long salesInvoiceId) =>
+        Json(HttpStatusCode.OK, $$"""{"InvoiceId":1000001,"PurchaseInvoiceId":1000001,"SalesInvoiceId":{{salesInvoiceId}}}""");
+
+    /// <summary>Answers what the test says and keeps what it was sent by <see cref="Sellers"/>.</summary>
+    private sealed class FakeSef(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        private readonly ConcurrentQueue<(Uri Url, string ApiKey, XElement Document)> _requests = new();
+
+        public Func<HttpRequestMessage, HttpResponseMessage> Answer { get; set; } = answer;
+
+        public TimeSpan Delay { get; set; }
+
+        public IReadOnlyList<Guid> RequestIds => _requests.Select(request => Guid.Parse(System.Web.HttpUtility.ParseQueryString(request.Url.Query)["requestId"]!)).ToList();
+
+        public IEnumerable<string> Paths => _requests.Select(request => request.Url.AbsolutePath);
+
+        public IEnumerable<string> ApiKeys => _requests.Select(request => request.ApiKey);
+
+        public IEnumerable<XElement> Documents => _requests.Select(request => request.Document);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var document = XElement.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (!Sellers.ContainsKey(document.Element(Cac + "AccountingSupplierParty")!.Element(Cac + "Party")!.Element(Cbc + "EndpointID")!.Value))
+            {
+                return Json(HttpStatusCode.BadRequest, "{}");
+            }
+
+            _requests.Enqueue((request.RequestUri!, request.Headers.GetValues("ApiKey").Single(), document));
+            await Task.Delay(Delay, cancellationToken);
+            return Answer(request);
+        }
+    }
+}

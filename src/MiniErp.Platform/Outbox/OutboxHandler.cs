@@ -17,7 +17,8 @@ public interface IOutboxHandler
 }
 
 /// <summary>What a handler gets. The id is the same at every attempt.</summary>
-public sealed record OutboxDelivery(Guid MessageId, string Payload);
+/// <param name="IsLastAttempt">When this attempt fails, the message is failed and waits for someone to restart it.</param>
+public sealed record OutboxDelivery(Guid MessageId, string Payload, bool IsLastAttempt);
 
 /// <summary>Which handler takes a type of message.</summary>
 internal sealed record OutboxHandlerRegistration(string Type, Func<IServiceProvider, IOutboxHandler> Create);

@@ -20,7 +20,7 @@ public interface IOwnCompany
 
     /// <summary>
     /// The account the company is paid to now, or null when none is entered (BR-21). For printing, like the logo: a
-    /// document does not copy it.
+    /// document does not copy it. Only the submission of an e-invoice keeps it (ADR-0021).
     /// </summary>
     Task<OwnBankAccount?> FindMainBankAccountAsync(CancellationToken cancellationToken);
 }
