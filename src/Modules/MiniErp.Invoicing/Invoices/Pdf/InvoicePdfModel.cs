@@ -14,6 +14,7 @@ internal sealed record InvoicePdfModel(
     string No,
     string IssueDate,
     string DueDate,
+    string PlaceOfIssue, // the seller's city; empty, like every other part of an address, on invoices from before BR-22
     string OrderNo,
     InvoicePdfSeller Seller,
     string BankAccount, // number and bank; empty when the seller has none
@@ -32,10 +33,11 @@ internal sealed record InvoicePdfModel(
         invoice.No,
         Date(invoice.PostingDate, labels),
         Date(invoice.DueDate, labels),
+        invoice.SellerCity,
         invoice.SalesOrderNo,
-        new InvoicePdfSeller(invoice.SellerName, invoice.SellerAddress, invoice.SellerTaxId, invoice.SellerRegistrationNo),
+        new InvoicePdfSeller(invoice.SellerName, invoice.SellerAddress, $"{invoice.SellerPostalCode} {invoice.SellerCity}".Trim(), invoice.SellerTaxId, invoice.SellerRegistrationNo),
         bankAccount is null ? string.Empty : $"{bankAccount.AccountNo}, {bankAccount.BankName}",
-        new InvoicePdfCustomer(invoice.CustomerName, invoice.CustomerAddress, invoice.CustomerTaxId),
+        new InvoicePdfCustomer(invoice.CustomerName, invoice.CustomerAddress, $"{invoice.CustomerPostalCode} {invoice.CustomerCity}".Trim(), invoice.CustomerTaxId, invoice.CustomerRegistrationNo),
         invoice.Lines
             .OrderBy(line => line.LineNo)
             .Select(line => new InvoicePdfLine(
@@ -65,9 +67,9 @@ internal sealed record InvoicePdfModel(
     private static string Date(DateOnly date, InvoicePdfLabels labels) => date.ToString(labels.DateFormat, CultureInfo.InvariantCulture);
 }
 
-internal sealed record InvoicePdfSeller(string Name, string Address, string TaxId, string RegistrationNo);
+internal sealed record InvoicePdfSeller(string Name, string Address, string City, string TaxId, string RegistrationNo);
 
-internal sealed record InvoicePdfCustomer(string Name, string Address, string TaxId);
+internal sealed record InvoicePdfCustomer(string Name, string Address, string City, string TaxId, string RegistrationNo);
 
 internal sealed record InvoicePdfLine(
     int LineNo, string Sku, string ItemName, string Quantity, string UnitPrice, string VatPercent, string NetAmount);

@@ -21,7 +21,7 @@ public class CompanyLogoTests(ApiFactory api)
     private const string CompanyUrl = "/api/platform/company";
     private const string Url = "/api/platform/company/logo";
 
-    private static readonly object Details = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd" };
+    private static readonly object Details = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Invoicing.Invoices;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Printing;
 using MiniErp.Platform.Security;
@@ -30,10 +31,15 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             invoice.Property(i => i.SellerName).HasMaxLength(PostedInvoice.MaxCompanyNameLength);
             invoice.Property(i => i.SellerTaxId).HasMaxLength(9).IsFixedLength();
             invoice.Property(i => i.SellerRegistrationNo).HasMaxLength(8).IsFixedLength();
-            invoice.Property(i => i.SellerAddress).HasMaxLength(PostedInvoice.MaxAddressLength);
+            invoice.Property(i => i.SellerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            invoice.Property(i => i.SellerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            invoice.Property(i => i.SellerCity).HasMaxLength(SerbianAddress.MaxCityLength);
             invoice.Property(i => i.CustomerName).HasMaxLength(PostedInvoice.MaxCompanyNameLength);
             invoice.Property(i => i.CustomerTaxId).HasMaxLength(9).IsFixedLength();
-            invoice.Property(i => i.CustomerAddress).HasMaxLength(PostedInvoice.MaxAddressLength);
+            invoice.Property(i => i.CustomerRegistrationNo).HasMaxLength(8);
+            invoice.Property(i => i.CustomerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            invoice.Property(i => i.CustomerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            invoice.Property(i => i.CustomerCity).HasMaxLength(SerbianAddress.MaxCityLength);
             invoice.Property(i => i.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
             invoice.Property(i => i.PaymentTermsCode).HasMaxLength(PostedInvoice.MaxPaymentTermsCodeLength);
             invoice.Property(i => i.NetAmount).HasPrecision(18, 2);

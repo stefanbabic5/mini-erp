@@ -23,7 +23,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
     private const string Orders = SalesOrderTestData.OrdersUrl;
 
     private static readonly object CustomerBody =
-        new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd" };
+        new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" };
 
     private readonly SalesOrderTestData _orders = new(api);
 
@@ -171,7 +171,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
         using var client = api.CreateClientFor(company.Tenant, "Admin");
 
         // Without the key all but one would be refused: a duplicate PIB, an old version, a released order.
-        await InParallelAsync(client, Customers, null, new { name = "Beta d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2, Novi Sad" });
+        await InParallelAsync(client, Customers, null, new { name = "Beta d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2", postalCode = "21000", city = "Novi Sad" });
         etag = await InParallelAsync(client, $"{Orders}/{orderId}/lines", etag, new { itemId = bolt, quantity = 4m });
         etag = await InParallelAsync(client, $"{Orders}/{orderId}/release", etag, null);
 

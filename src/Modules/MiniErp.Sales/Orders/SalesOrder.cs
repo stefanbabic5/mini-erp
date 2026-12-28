@@ -47,7 +47,10 @@ internal sealed class SalesOrder : ITenantOwned
         No = string.Empty;
         CustomerName = string.Empty;
         CustomerTaxId = string.Empty;
+        CustomerRegistrationNo = string.Empty;
         CustomerAddress = string.Empty;
+        CustomerPostalCode = string.Empty;
+        CustomerCity = string.Empty;
     }
 
     /// <param name="paymentTerms">The customer's own payment terms, or null when it has none.</param>
@@ -58,7 +61,10 @@ internal sealed class SalesOrder : ITenantOwned
         CustomerId = customer.Id;
         CustomerName = customer.Name;
         CustomerTaxId = customer.TaxId;
+        CustomerRegistrationNo = customer.RegistrationNo;
         CustomerAddress = customer.Address;
+        CustomerPostalCode = customer.PostalCode;
+        CustomerCity = customer.City;
         CustomerLanguage = customer.Language;
         PaymentTermsCode = paymentTerms?.Code;
         PaymentDueDays = paymentTerms?.DueDays ?? 0;
@@ -83,7 +89,13 @@ internal sealed class SalesOrder : ITenantOwned
 
     public string CustomerTaxId { get; private set; }
 
+    public string CustomerRegistrationNo { get; private set; }
+
     public string CustomerAddress { get; private set; }
+
+    public string CustomerPostalCode { get; private set; }
+
+    public string CustomerCity { get; private set; }
 
     /// <summary>The language the invoice will be printed in; none means the default one.</summary>
     public string? CustomerLanguage { get; private set; }

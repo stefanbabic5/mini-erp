@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Printing;
 using MiniErp.Platform.Security;
@@ -38,7 +39,9 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             customer.Property(c => c.Name).HasMaxLength(Customer.MaxNameLength);
             customer.Property(c => c.TaxId).HasMaxLength(9).IsFixedLength();
             customer.Property(c => c.RegistrationNo).HasMaxLength(8).IsFixedLength();
-            customer.Property(c => c.Address).HasMaxLength(Customer.MaxAddressLength);
+            customer.Property(c => c.Address).HasMaxLength(SerbianAddress.MaxAddressLength);
+            customer.Property(c => c.PostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            customer.Property(c => c.City).HasMaxLength(SerbianAddress.MaxCityLength);
             customer.Property(c => c.Email).HasMaxLength(Customer.MaxEmailLength);
             customer.Property(c => c.Language).HasMaxLength(DocumentLanguages.MaxLength);
             customer.HasOne<PaymentTerms>().WithMany().HasForeignKey(c => c.PaymentTermsId).OnDelete(DeleteBehavior.Restrict);
@@ -64,7 +67,10 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             order.Property(o => o.No).HasMaxLength(SalesOrder.MaxNoLength);
             order.Property(o => o.CustomerName).HasMaxLength(Customer.MaxNameLength);
             order.Property(o => o.CustomerTaxId).HasMaxLength(9).IsFixedLength();
-            order.Property(o => o.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
+            order.Property(o => o.CustomerRegistrationNo).HasMaxLength(8);
+            order.Property(o => o.CustomerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            order.Property(o => o.CustomerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            order.Property(o => o.CustomerCity).HasMaxLength(SerbianAddress.MaxCityLength);
             order.Property(o => o.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
             order.Property(o => o.PaymentTermsCode).HasMaxLength(Payments.PaymentTerms.MaxCodeLength);
             order.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
@@ -121,7 +127,9 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             shipment.Property(s => s.SalesOrderNo).HasMaxLength(SalesOrder.MaxNoLength);
             shipment.Property(s => s.CustomerName).HasMaxLength(Customer.MaxNameLength);
             shipment.Property(s => s.CustomerTaxId).HasMaxLength(9).IsFixedLength();
-            shipment.Property(s => s.CustomerAddress).HasMaxLength(Customer.MaxAddressLength);
+            shipment.Property(s => s.CustomerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            shipment.Property(s => s.CustomerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            shipment.Property(s => s.CustomerCity).HasMaxLength(SerbianAddress.MaxCityLength);
             shipment.Property(s => s.PostedBy).HasMaxLength(PostedShipment.MaxPostedByLength);
             shipment.HasMany(s => s.Lines).WithOne().HasForeignKey(l => l.ShipmentId).OnDelete(DeleteBehavior.Restrict);
             shipment.Navigation(s => s.Lines).HasField("_lines");

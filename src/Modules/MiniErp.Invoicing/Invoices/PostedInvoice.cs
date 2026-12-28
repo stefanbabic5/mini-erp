@@ -15,7 +15,6 @@ internal sealed class PostedInvoice : ITenantOwned
     public const int MaxNoLength = 35; // the longest prefix, "yy-" and the longest counter
     public const int MaxSalesOrderNoLength = 20;
     public const int MaxCompanyNameLength = 100;
-    public const int MaxAddressLength = 200;
     public const int MaxPaymentTermsCodeLength = 10;
     public const int MaxPostedByLength = 255; // Keycloak allows user names up to 255 characters
 
@@ -31,9 +30,14 @@ internal sealed class PostedInvoice : ITenantOwned
         SellerTaxId = string.Empty;
         SellerRegistrationNo = string.Empty;
         SellerAddress = string.Empty;
+        SellerPostalCode = string.Empty;
+        SellerCity = string.Empty;
         CustomerName = string.Empty;
         CustomerTaxId = string.Empty;
+        CustomerRegistrationNo = string.Empty;
         CustomerAddress = string.Empty;
+        CustomerPostalCode = string.Empty;
+        CustomerCity = string.Empty;
         PostedBy = string.Empty;
     }
 
@@ -51,10 +55,15 @@ internal sealed class PostedInvoice : ITenantOwned
         SellerTaxId = seller.TaxId;
         SellerRegistrationNo = seller.RegistrationNo;
         SellerAddress = seller.Address;
+        SellerPostalCode = seller.PostalCode;
+        SellerCity = seller.City;
         CustomerId = order.CustomerId;
         CustomerName = order.CustomerName;
         CustomerTaxId = order.CustomerTaxId;
+        CustomerRegistrationNo = order.CustomerRegistrationNo;
         CustomerAddress = order.CustomerAddress;
+        CustomerPostalCode = order.CustomerPostalCode;
+        CustomerCity = order.CustomerCity;
         CustomerLanguage = order.CustomerLanguage;
         PaymentTermsCode = order.PaymentTermsCode;
         DueDate = postingDate.AddDays(order.PaymentDueDays);
@@ -101,13 +110,23 @@ internal sealed class PostedInvoice : ITenantOwned
 
     public string SellerAddress { get; private set; }
 
+    public string SellerPostalCode { get; private set; }
+
+    public string SellerCity { get; private set; }
+
     public Guid CustomerId { get; private set; }
 
     public string CustomerName { get; private set; }
 
     public string CustomerTaxId { get; private set; }
 
+    public string CustomerRegistrationNo { get; private set; }
+
     public string CustomerAddress { get; private set; }
+
+    public string CustomerPostalCode { get; private set; }
+
+    public string CustomerCity { get; private set; }
 
     /// <summary>The language the invoice is printed in; none means the default one.</summary>
     public string? CustomerLanguage { get; private set; }

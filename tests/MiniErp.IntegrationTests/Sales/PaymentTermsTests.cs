@@ -254,7 +254,7 @@ public class PaymentTermsTests(ApiFactory api)
     }
 
     private static object CustomerWith(Guid? paymentTermsId, string taxId = "100002887") =>
-        new { name = "Alfa d.o.o.", taxId, registrationNo = "07023014", address = "Bulevar 1, Beograd", paymentTermsId };
+        new { name = "Alfa d.o.o.", taxId, registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd", paymentTermsId };
 
     private static async Task<HttpResponseMessage> PutCustomerAsync(HttpClient client, Guid customerId, Guid? paymentTermsId)
     {

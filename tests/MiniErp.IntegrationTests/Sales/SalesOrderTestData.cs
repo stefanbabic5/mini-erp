@@ -41,7 +41,7 @@ internal sealed class SalesOrderTestData(ApiFactory api)
         using var admin = api.CreateClientFor(tenant, "Admin");
         var customer = await admin.PostAsJsonAsync(
             "/api/sales/customers",
-            new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd" },
+            new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" },
             Ct);
         customer.StatusCode.ShouldBe(HttpStatusCode.Created);
         var customerId = (await customer.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;

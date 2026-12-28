@@ -26,7 +26,7 @@ public interface IOwnCompany
 }
 
 /// <summary>What a document says about the company that issues it.</summary>
-public sealed record OwnCompany(string Name, string TaxId, string RegistrationNo, string Address);
+public sealed record OwnCompany(string Name, string TaxId, string RegistrationNo, string Address, string PostalCode, string City);
 
 /// <summary>The number as it is printed, e.g. 840-0000714112843-10.</summary>
 public sealed record OwnBankAccount(string BankName, string AccountNo);
@@ -39,7 +39,7 @@ internal sealed class OwnCompanyReader(PlatformDbContext db, CrossModuleTransact
 
         // The tenant query filter leaves only the current tenant's row.
         return await db.CompanyInformation
-            .Select(company => new OwnCompany(company.Name, company.TaxId, company.RegistrationNo, company.Address))
+            .Select(company => new OwnCompany(company.Name, company.TaxId, company.RegistrationNo, company.Address, company.PostalCode, company.City))
             .SingleOrDefaultAsync(cancellationToken);
     }
 

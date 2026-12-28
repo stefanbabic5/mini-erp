@@ -127,7 +127,7 @@ are the goals in specification §1.
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
 | "Complete ERP" or "e-invoicing" as existing features | what exists ends with posted invoices and their PDF | phase 3 |
-| The invoice PDF "meets the VAT law" or "has everything an invoice needs" | the place of issue and the reason for an exemption are missing (specification §5) | the pull requests that add them |
+| The invoice PDF "meets the VAT law" or "has everything an invoice needs" | the reason for an exemption is missing (specification §5) | the pull request that adds it |
 | "A Business Central clone/replacement" | it is modelled on how BC posts documents; it is not compatible with BC | never; say "modelled on" |
 
 ## 4. Wording a claim

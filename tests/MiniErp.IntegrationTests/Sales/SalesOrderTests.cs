@@ -31,7 +31,10 @@ public class SalesOrderTests(ApiFactory api)
         Guid CustomerId,
         string CustomerName,
         string CustomerTaxId,
+        string CustomerRegistrationNo,
         string CustomerAddress,
+        string CustomerPostalCode,
+        string CustomerCity,
         Guid WarehouseId,
         string Status,
         DateOnly OrderDate);
@@ -56,7 +59,7 @@ public class SalesOrderTests(ApiFactory api)
         order.ShouldNotBeNull();
         response.Headers.Location!.ToString().ShouldBe($"{OrdersUrl}/{order.Id}");
         order.ShouldBe(new Order(
-            order.Id, "SO-00001", customerId, "Alfa d.o.o.", Pib, "Bulevar 1, Beograd", warehouseId, "Draft",
+            order.Id, "SO-00001", customerId, "Alfa d.o.o.", Pib, "07023014", "Bulevar 1", "11000", "Beograd", warehouseId, "Draft",
             new DateOnly(2026, 12, 23)));
 
         var read = await sales.GetAsync($"{OrdersUrl}/{order.Id}", Ct);
@@ -162,14 +165,41 @@ public class SalesOrderTests(ApiFactory api)
         var customer = await sales.GetAsync($"/api/sales/customers/{customerId}", Ct);
         using var update = new HttpRequestMessage(HttpMethod.Put, $"/api/sales/customers/{customerId}")
         {
-            Content = JsonContent.Create(new { name = "Renamed d.o.o.", taxId = Pib, registrationNo = "07023014", address = "Nova 2, Novi Sad" }),
+            Content = JsonContent.Create(new { name = "Renamed d.o.o.", taxId = Pib, registrationNo = "07023014", address = "Nova 2", postalCode = "21000", city = "Novi Sad" }),
         };
         update.Headers.IfMatch.Add(customer.Headers.ETag!);
         (await sales.SendAsync(update, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var read = await sales.GetFromJsonAsync<Order>($"{OrdersUrl}/{order.Id}", Ct);
         read!.CustomerName.ShouldBe("Alfa d.o.o.");
-        read.CustomerAddress.ShouldBe("Bulevar 1, Beograd");
+        (read.CustomerRegistrationNo, read.CustomerAddress, read.CustomerPostalCode, read.CustomerCity)
+            .ShouldBe(("07023014", "Bulevar 1", "11000", "Beograd"));
+    }
+
+    /// <summary>
+    /// A customer entered when the address was one text has no postal code and city. The order would copy that, and
+    /// after it is shipped nobody could invoice it.
+    /// </summary>
+    [Fact]
+    public async Task BR22_a_customer_without_a_complete_address_gets_no_order_until_it_is_completed()
+    {
+        var tenant = Guid.NewGuid();
+        var customerId = await CreateCustomerAsync(tenant);
+        var warehouseId = await _stock.CreateWarehouseAsync(tenant, "MAIN");
+        using var sales = api.CreateClientFor(tenant, "Sales");
+        await using (var old = await new SalesOrderTestData(api).OpenTransactionAsync(
+            "UPDATE sales.customers SET postal_code = '', city = '' WHERE id = @id AND tenant_id = @tenant", customerId, tenant))
+        {
+            await old.CommitAsync(Ct);
+        }
+
+        await SalesOrderTestData.ShouldBeConflictAsync(await sales.PostAsJsonAsync(OrdersUrl, new { customerId, warehouseId }, Ct), "sales.customer_incomplete");
+
+        var url = $"/api/sales/customers/{customerId}";
+        var body = new { name = "Alfa d.o.o.", taxId = Pib, registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" };
+        var etag = (await sales.GetAsync(url, Ct)).Headers.ETag!.Tag;
+        (await SalesOrderTestData.SendAsync(sales, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await sales.PostAsJsonAsync(OrdersUrl, new { customerId, warehouseId }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
     [Theory]
@@ -339,6 +369,9 @@ public class SalesOrderTests(ApiFactory api)
         var last = await sales.GetFromJsonAsync<OrderPage>($"{OrdersUrl}?limit=2&after={second.Next}", Ct);
         last!.Orders.Select(o => o.No).ShouldBe(["SO-00001"]);
         last.Next.ShouldBeNull();
+
+        // A row of the list says the same as the order itself.
+        last.Orders[0].ShouldBe(await sales.GetFromJsonAsync<Order>($"{OrdersUrl}/{last.Orders[0].Id}", Ct));
     }
 
     private async Task<Guid> CreateCustomerAsync(Guid tenant)
@@ -346,7 +379,7 @@ public class SalesOrderTests(ApiFactory api)
         using var admin = api.CreateClientFor(tenant, "Admin");
         var response = await admin.PostAsJsonAsync(
             "/api/sales/customers",
-            new { name = "Alfa d.o.o.", taxId = Pib, registrationNo = "07023014", address = "Bulevar 1, Beograd" },
+            new { name = "Alfa d.o.o.", taxId = Pib, registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" },
             Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<Order>(Ct))!.Id;

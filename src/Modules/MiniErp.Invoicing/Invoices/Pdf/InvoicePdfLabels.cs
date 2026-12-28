@@ -20,6 +20,8 @@ internal sealed record InvoicePdfLabels
 
     public required string DueDate { get; init; }
 
+    public required string PlaceOfIssue { get; init; }
+
     public required string Order { get; init; }
 
     public required string Seller { get; init; }
@@ -78,6 +80,7 @@ internal sealed record InvoicePdfLabels
         Invoice = "Faktura",
         IssueDate = "Datum izdavanja",
         DueDate = "Datum dospeća",
+        PlaceOfIssue = "Mesto izdavanja",
         Order = "Nalog",
         Seller = "Prodavac",
         Customer = "Kupac",
@@ -109,6 +112,7 @@ internal sealed record InvoicePdfLabels
         Invoice = "Invoice",
         IssueDate = "Issue date",
         DueDate = "Due date",
+        PlaceOfIssue = "Place of issue",
         Order = "Order",
         Seller = "Seller",
         Customer = "Customer",
