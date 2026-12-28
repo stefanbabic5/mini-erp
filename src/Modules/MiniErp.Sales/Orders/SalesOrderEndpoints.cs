@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Inventory.Contracts;
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
 using MiniErp.Platform.Idempotency;
@@ -152,6 +153,11 @@ internal static class SalesOrderEndpoints
         if (customer!.IsBlocked)
         {
             return Conflict("sales.customer_blocked", "The customer is blocked.", "A blocked customer gets no new orders (BR-11).");
+        }
+
+        if (!SerbianAddress.IsComplete(customer.PostalCode, customer.City))
+        {
+            return Conflict("sales.customer_incomplete", "The customer's address is incomplete.", "The customer has no postal code or city. Change the customer first, because the order copies them for its invoices (BR-22).");
         }
 
         if (warehouse!.IsBlocked)

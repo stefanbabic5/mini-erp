@@ -24,7 +24,7 @@ public class ShipmentTests(ApiFactory api)
 
     private sealed record Shipment(
         Guid Id, string No, Guid SalesOrderId, string SalesOrderNo, Guid CustomerId, string CustomerName, string CustomerTaxId,
-        string CustomerAddress, Guid WarehouseId, DateTimeOffset PostedAt, string PostedBy, ShipmentLine[] Lines);
+        string CustomerAddress, string CustomerPostalCode, string CustomerCity, Guid WarehouseId, DateTimeOffset PostedAt, string PostedBy, ShipmentLine[] Lines);
 
     private sealed record ShipmentLine(int LineNo, Guid SalesOrderLineId, Guid ItemId, string Sku, string ItemName, decimal Quantity);
 
@@ -47,7 +47,8 @@ public class ShipmentTests(ApiFactory api)
         shipment.SalesOrderId.ShouldBe(order.Id);
         shipment.SalesOrderNo.ShouldBe("SO-00001");
         shipment.CustomerId.ShouldBe(company.CustomerId);
-        (shipment.CustomerName, shipment.CustomerTaxId, shipment.CustomerAddress).ShouldBe(("Alfa d.o.o.", "100002887", "Bulevar 1, Beograd"));
+        (shipment.CustomerName, shipment.CustomerTaxId, shipment.CustomerAddress, shipment.CustomerPostalCode, shipment.CustomerCity)
+            .ShouldBe(("Alfa d.o.o.", "100002887", "Bulevar 1", "11000", "Beograd"));
         shipment.WarehouseId.ShouldBe(company.WarehouseId);
         shipment.PostedBy.ShouldNotBeEmpty();
         shipment.Lines.ShouldBe(
@@ -300,7 +301,7 @@ public class ShipmentTests(ApiFactory api)
         var before = await admin.GetStringAsync(posted.Headers.Location, Ct);
 
         await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}",
-            new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address" });
+            new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address", postalCode = "21000", city = "Novi Sad" });
         await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard" });
 
         (await admin.GetStringAsync(posted.Headers.Location, Ct)).ShouldBe(before);
@@ -314,14 +315,14 @@ public class ShipmentTests(ApiFactory api)
         var order = await _orders.CreateReleasedOrderAsync(company, (bolt, 4m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}",
-            new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address" });
+            new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address", postalCode = "21000", city = "Novi Sad" });
         await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard" });
 
         var response = await ShipAsync(admin, order, (order.Lines[0].Id, 4m));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var shipment = (await response.Content.ReadFromJsonAsync<Shipment>(Ct))!;
-        (shipment.CustomerName, shipment.CustomerAddress).ShouldBe(("Alfa d.o.o.", "Bulevar 1, Beograd"));
+        (shipment.CustomerName, shipment.CustomerAddress, shipment.CustomerCity).ShouldBe(("Alfa d.o.o.", "Bulevar 1", "Beograd"));
         shipment.Lines.ShouldHaveSingleItem().ItemName.ShouldBe("Item");
     }
 

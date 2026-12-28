@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MiniErp.IntegrationTests.Sales;
 using MiniErp.Platform.Printing;
+using Npgsql;
 using Shouldly;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
@@ -48,11 +49,13 @@ public class InvoicePdfTests(ApiFactory api)
         page.ShouldContain($"Datum dospeća: {date}");
         page.ShouldContain("Nalog: SO-00001");
         page.ShouldContain("Prodavac d.o.o.");
-        page.ShouldContain("Ulica 2, Novi Sad");
+        page.ShouldContain("Mesto izdavanja: Novi Sad");
+        page.ShouldContain("Ulica 2 21000 Novi Sad");
         page.ShouldContain("PIB: 101134702");
         page.ShouldContain("Matični broj: 17162543");
         page.ShouldContain("Alfa d.o.o.");
-        page.ShouldContain("Bulevar 1, Beograd");
+        page.ShouldContain("Bulevar 1 11000 Beograd");
+        page.ShouldContain("Matični broj: 07023014");
         page.ShouldContain("PIB: 100002887");
         page.ShouldContain("1 BOLT Item BOLT 3 1.000,03 20% 3.000,09");
         page.ShouldContain("2 BREAD Item BREAD 2,5 50,00 10% 125,00");
@@ -79,6 +82,7 @@ public class InvoicePdfTests(ApiFactory api)
         page.ShouldContain("Invoice INV-26-00001");
         page.ShouldContain("Issue date: 5 Jun 2026");
         page.ShouldContain("Due date: 5 Jul 2026");
+        page.ShouldContain("Place of issue: Novi Sad");
         page.ShouldContain("Registration no.: 17162543");
         page.ShouldContain("1 BOLT Šraf 2.5 1,000.03 20% 2,500.08");
         page.ShouldContain("Total 2,500.08 500.02");
@@ -276,6 +280,34 @@ public class InvoicePdfTests(ApiFactory api)
         }
     }
 
+    /// <summary>An invoice posted when the address was one text has no parts of it, and it cannot get them any more (BR-06).</summary>
+    [Fact]
+    public async Task An_invoice_from_before_the_parts_of_an_address_is_printed_without_them()
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var posted = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
+        await using (var owner = NpgsqlDataSource.Create(api.OwnerConnectionString))
+        {
+            await using var command = owner.CreateCommand("""
+                UPDATE invoicing.posted_invoices
+                SET seller_postal_code = '', seller_city = '', customer_postal_code = '', customer_city = '', customer_registration_no = ''
+                WHERE tenant_id = @tenant
+                """);
+            command.Parameters.AddWithValue("tenant", company.Tenant);
+            (await command.ExecuteNonQueryAsync(Ct)).ShouldBe(1);
+        }
+
+        var page = (await ReadPagesAsync(await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct)))[0];
+
+        page.ShouldNotContain("Mesto izdavanja");
+        page.Split("Matični broj").Length.ShouldBe(2, "only the seller's registration number");
+        page.ShouldContain("Ulica 2");
+        page.ShouldContain("Bulevar 1");
+    }
+
     [Fact]
     public async Task BR13_the_pdf_of_another_tenants_invoice_is_not_found()
     {
@@ -330,7 +362,7 @@ public class InvoicePdfTests(ApiFactory api)
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         var url = $"/api/sales/customers/{company.CustomerId}";
         var etag = (await admin.GetAsync(url, Ct)).Headers.ETag!.Tag;
-        var body = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1, Beograd", language, paymentTermsId };
+        var body = new { name = "Alfa d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd", language, paymentTermsId };
         (await SendAsync(admin, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

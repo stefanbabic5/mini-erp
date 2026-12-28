@@ -134,6 +134,12 @@ internal static class InvoiceEndpoints
             return ExceedsShipped(exceeding, quantities);
         }
 
+        // The order's copy is as old as the order (BR-08), so completing the customer does not help here.
+        if (order.CustomerRegistrationNo.Length == 0 || !SerbianAddress.IsComplete(order.CustomerPostalCode, order.CustomerCity))
+        {
+            return Incomplete("customer", "The order was created before the customer's registration number, postal code and city were copied to it.");
+        }
+
         var postingDate = request.PostingDate ?? today;
         var postedAt = clock.GetUtcNow();
         var postedBy = user.Identity?.Name ?? string.Empty;
@@ -151,6 +157,12 @@ internal static class InvoiceEndpoints
             if (seller is null)
             {
                 refusal = CompanyInformationMissing();
+                return false;
+            }
+
+            if (!SerbianAddress.IsComplete(seller.PostalCode, seller.City))
+            {
+                refusal = Incomplete("company_information", "The company has no postal code or city. An Admin enters them with PUT /api/platform/company.");
                 return false;
             }
 
@@ -209,6 +221,14 @@ internal static class InvoiceEndpoints
             title: "The company information is missing.",
             detail: "An invoice names the company that issues it. An Admin enters it with PUT /api/platform/company. Nothing was invoiced.",
             extensions: new Dictionary<string, object?> { ["code"] = "invoicing.company_information_missing" });
+
+    /// <summary>A posted invoice cannot be completed later, so it is not posted without what it must say (BR-22).</summary>
+    private static ProblemHttpResult Incomplete(string party, string detail) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The seller or the customer is incomplete.",
+            detail: $"{detail} Nothing was invoiced (BR-22).",
+            extensions: new Dictionary<string, object?> { ["code"] = $"invoicing.{party}_incomplete" });
 
     /// <summary>The invoice would be older than goods it charges (BR-19).</summary>
     private static ProblemHttpResult DatedBeforeShipment(DateOnly earliestPostingDate) =>

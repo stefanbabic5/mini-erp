@@ -15,7 +15,7 @@ internal sealed class InvoiceTestData(ApiFactory api)
 {
     public const string CompanyUrl = "/api/platform/company";
 
-    public static readonly object Seller = new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2, Novi Sad" };
+    public static readonly object Seller = new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2", postalCode = "21000", city = "Novi Sad" };
 
     private readonly StockTestData _stock = new(api);
 

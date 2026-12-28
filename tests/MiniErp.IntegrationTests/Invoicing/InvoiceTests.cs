@@ -28,8 +28,8 @@ public class InvoiceTests(ApiFactory api)
 
     private sealed record Invoice(
         Guid Id, string No, Guid SalesOrderId, string SalesOrderNo, DateOnly PostingDate,
-        string SellerName, string SellerTaxId, string SellerRegistrationNo, string SellerAddress,
-        Guid CustomerId, string CustomerName, string CustomerTaxId, string CustomerAddress,
+        string SellerName, string SellerTaxId, string SellerRegistrationNo, string SellerAddress, string SellerPostalCode, string SellerCity,
+        Guid CustomerId, string CustomerName, string CustomerTaxId, string CustomerRegistrationNo, string CustomerAddress, string CustomerPostalCode, string CustomerCity,
         decimal NetAmount, decimal VatAmount, decimal GrossAmount, DateTimeOffset PostedAt, string PostedBy,
         InvoiceLine[] Lines, InvoiceVat[] VatAmounts);
 
@@ -67,10 +67,11 @@ public class InvoiceTests(ApiFactory api)
         invoice.No.ShouldBe($"INV-{Today.Year % 100:D2}-00001");
         invoice.PostingDate.ShouldBe(Today);
         (invoice.SalesOrderId, invoice.SalesOrderNo).ShouldBe((order.Id, "SO-00001"));
-        (invoice.SellerName, invoice.SellerTaxId, invoice.SellerRegistrationNo, invoice.SellerAddress)
-            .ShouldBe(("Prodavac d.o.o.", "101134702", "17162543", "Ulica 2, Novi Sad"));
-        (invoice.CustomerId, invoice.CustomerName, invoice.CustomerTaxId, invoice.CustomerAddress)
-            .ShouldBe((company.CustomerId, "Alfa d.o.o.", "100002887", "Bulevar 1, Beograd"));
+        (invoice.SellerName, invoice.SellerTaxId, invoice.SellerRegistrationNo, invoice.SellerAddress, invoice.SellerPostalCode, invoice.SellerCity)
+            .ShouldBe(("Prodavac d.o.o.", "101134702", "17162543", "Ulica 2", "21000", "Novi Sad"));
+        (invoice.CustomerId, invoice.CustomerName, invoice.CustomerTaxId, invoice.CustomerRegistrationNo)
+            .ShouldBe((company.CustomerId, "Alfa d.o.o.", "100002887", "07023014"));
+        (invoice.CustomerAddress, invoice.CustomerPostalCode, invoice.CustomerCity).ShouldBe(("Bulevar 1", "11000", "Beograd"));
         invoice.PostedBy.ShouldNotBeEmpty();
         invoice.Lines.Select(line => line with { Shipments = [] }).ShouldBe(
             [
@@ -386,6 +387,37 @@ public class InvoiceTests(ApiFactory api)
         (invoice.PostingDate, invoice.No).ShouldBe((DateOnly.Parse(date, CultureInfo.InvariantCulture), no));
     }
 
+    /// <summary>
+    /// Rows from the time when the address was one text. An invoice cannot be corrected, so it is refused before it
+    /// gets a number.
+    /// </summary>
+    [Theory]
+    [InlineData("UPDATE platform.company_information SET city = '' WHERE tenant_id = @tenant OR tenant_id = @id", "invoicing.company_information_incomplete")]
+    [InlineData("UPDATE platform.company_information SET postal_code = '' WHERE tenant_id = @tenant OR tenant_id = @id", "invoicing.company_information_incomplete")]
+    [InlineData("UPDATE sales.sales_orders SET customer_city = '' WHERE id = @id AND tenant_id = @tenant", "invoicing.customer_incomplete")]
+    [InlineData("UPDATE sales.sales_orders SET customer_postal_code = '' WHERE id = @id AND tenant_id = @tenant", "invoicing.customer_incomplete")]
+    [InlineData("UPDATE sales.sales_orders SET customer_registration_no = '' WHERE id = @id AND tenant_id = @tenant", "invoicing.customer_incomplete")]
+    public async Task BR22_an_invoice_without_a_complete_seller_or_customer_is_refused_and_takes_no_number(string sql, string code)
+    {
+        var company = await _invoices.CreateSellerAsync();
+        var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        await using (var old = await _orders.OpenTransactionAsync(sql, order.Id, company.Tenant))
+        {
+            await old.CommitAsync(Ct);
+        }
+
+        order = await _orders.ReadOrderAsync(company, order.Id);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+
+        await ShouldBeConflictAsync(await InvoiceAsync(finance, order, null, (order.Lines[0].Id, 1m)), code);
+
+        var other = await _invoices.ShippedOrderAsync(company, (bolt, 1m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        await ChangeAsync(admin, CompanyUrl, Seller);
+        (await ReadAsync(await InvoiceAsync(admin, other, null, (other.Lines[0].Id, 1m)))).No.ShouldEndWith("-00001");
+    }
+
     [Fact]
     public async Task Without_company_information_the_answer_is_409_and_no_number_is_taken()
     {
@@ -422,20 +454,20 @@ public class InvoiceTests(ApiFactory api)
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         var first = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
-        await ChangeAsync(admin, CompanyUrl, new { name = "Novo ime d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Nova 3, Subotica" });
-        await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}", new { name = "Drugi kupac d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Druga 4, Nis" });
+        await ChangeAsync(admin, CompanyUrl, new { name = "Novo ime d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Nova 3", postalCode = "24000", city = "Subotica" });
+        await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}", new { name = "Drugi kupac d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Druga 4", postalCode = "18000", city = "Nis" });
         await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { sku = "BOLT", name = "Renamed", unitPrice = 99m, vatRate = "Reduced" });
         order = await _orders.ReadOrderAsync(company, order.Id);
         var second = await ReadAsync(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m)));
 
         var firstNow = (await admin.GetFromJsonAsync<Invoice>(first.Headers.Location, Ct))!;
-        (firstNow.SellerName, firstNow.SellerAddress).ShouldBe(("Prodavac d.o.o.", "Ulica 2, Novi Sad"));
-        (second.SellerName, second.SellerAddress).ShouldBe(("Novo ime d.o.o.", "Nova 3, Subotica"));
+        (firstNow.SellerName, firstNow.SellerAddress, firstNow.SellerCity).ShouldBe(("Prodavac d.o.o.", "Ulica 2", "Novi Sad"));
+        (second.SellerName, second.SellerAddress, second.SellerCity).ShouldBe(("Novo ime d.o.o.", "Nova 3", "Subotica"));
 
         // The customer, the item and the price were agreed on the order, so also the later invoice has them.
         foreach (var invoice in new[] { firstNow, second })
         {
-            (invoice.CustomerName, invoice.CustomerAddress).ShouldBe(("Alfa d.o.o.", "Bulevar 1, Beograd"));
+            (invoice.CustomerName, invoice.CustomerAddress, invoice.CustomerCity).ShouldBe(("Alfa d.o.o.", "Bulevar 1", "Beograd"));
             var line = invoice.Lines.Single();
             (line.ItemName, line.UnitPrice, line.VatRate, line.VatPercent).ShouldBe(("Item BOLT", 1m, "Standard", 20m));
         }

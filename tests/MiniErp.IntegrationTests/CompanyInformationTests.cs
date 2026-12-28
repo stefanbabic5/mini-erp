@@ -17,7 +17,7 @@ public class CompanyInformationTests(ApiFactory api)
     private const string PibA = "100002887";
     private const string PibB = "104052135";
 
-    private sealed record Company(string Name, string TaxId, string RegistrationNo, string Address);
+    private sealed record Company(string Name, string TaxId, string RegistrationNo, string Address, string PostalCode, string City);
 
     private readonly SalesOrderTestData _database = new(api);
 
@@ -36,7 +36,7 @@ public class CompanyInformationTests(ApiFactory api)
         read.StatusCode.ShouldBe(HttpStatusCode.OK);
         read.Headers.ETag.ShouldBe(response.Headers.ETag);
         (await read.Content.ReadFromJsonAsync<Company>(Ct))
-            .ShouldBe(new Company("Alfa d.o.o.", PibA, "07023014", "Bulevar 1, Beograd"));
+            .ShouldBe(new Company("Alfa d.o.o.", PibA, "07023014", "Bulevar 1", "11000", "Beograd"));
     }
 
     [Theory]
@@ -70,10 +70,17 @@ public class CompanyInformationTests(ApiFactory api)
 
     public static TheoryData<string, object> InvalidCompanies => new()
     {
-        { "name", new { name = " ", taxId = PibA, registrationNo = "07023014", address = "A" } },
-        { "name", new { name = new string('x', 101), taxId = PibA, registrationNo = "07023014", address = "A" } },
-        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014" } },
-        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014", address = new string('x', 201) } },
+        { "name", new { name = " ", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd" } },
+        { "name", new { name = new string('x', 101), taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd" } },
+        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014", postalCode = "11000", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "1100", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "110000", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "1100O", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "١١٠٠٠", city = "Beograd" } },
+        { "city", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = " " } },
+        { "city", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = new string('x', 101) } },
+        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014", address = new string('x', 201), postalCode = "11000", city = "Beograd" } },
     };
 
     [Theory]
@@ -86,7 +93,7 @@ public class CompanyInformationTests(ApiFactory api)
     [InlineData("registrationNo", PibA, "0702301")]
     [InlineData("registrationNo", PibA, null)]
     public Task BR15_the_company_needs_a_valid_pib_and_registration_number(string field, string? taxId, string? registrationNo) =>
-        ShouldBeRefusedAsync(field, new { name = "X", taxId, registrationNo, address = "A" });
+        ShouldBeRefusedAsync(field, new { name = "X", taxId, registrationNo, address = "A", postalCode = "11000", city = "Beograd" });
 
     [Fact]
     public async Task BR13_every_tenant_has_its_own_company()
@@ -111,12 +118,12 @@ public class CompanyInformationTests(ApiFactory api)
         var etag = await EnterAsync(tenant);
         using var admin = api.CreateClientFor(tenant, "Admin");
 
-        var response = await PutAsync(admin, etag, new { name = "Alfa Group d.o.o.", taxId = PibB, registrationNo = "17123456", address = "Nova 2, Novi Sad" });
+        var response = await PutAsync(admin, etag, new { name = "Alfa Group d.o.o.", taxId = PibB, registrationNo = "17123456", address = "Nova 2", postalCode = "21000", city = "Novi Sad" });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.ETag!.Tag.ShouldNotBe(etag);
         (await admin.GetFromJsonAsync<Company>(Url, Ct))
-            .ShouldBe(new Company("Alfa Group d.o.o.", PibB, "17123456", "Nova 2, Novi Sad"));
+            .ShouldBe(new Company("Alfa Group d.o.o.", PibB, "17123456", "Nova 2", "21000", "Novi Sad"));
     }
 
     [Fact]
@@ -178,7 +185,7 @@ public class CompanyInformationTests(ApiFactory api)
     }
 
     private static object NewCompany(string name = "Alfa d.o.o.", string taxId = PibA) =>
-        new { name, taxId, registrationNo = "07023014", address = "Bulevar 1, Beograd" };
+        new { name, taxId, registrationNo = "07023014", address = "Bulevar 1", postalCode = "11000", city = "Beograd" };
 
     /// <summary>Enters the tenant's company for the first time and returns its ETag.</summary>
     private async Task<string> EnterAsync(Guid tenant)

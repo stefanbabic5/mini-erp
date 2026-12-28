@@ -23,6 +23,8 @@ internal sealed class PostedShipment : ITenantOwned
         CustomerName = string.Empty;
         CustomerTaxId = string.Empty;
         CustomerAddress = string.Empty;
+        CustomerPostalCode = string.Empty;
+        CustomerCity = string.Empty;
         PostedBy = string.Empty;
     }
 
@@ -36,6 +38,8 @@ internal sealed class PostedShipment : ITenantOwned
         CustomerName = order.CustomerName;
         CustomerTaxId = order.CustomerTaxId;
         CustomerAddress = order.CustomerAddress;
+        CustomerPostalCode = order.CustomerPostalCode;
+        CustomerCity = order.CustomerCity;
         WarehouseId = order.WarehouseId;
         PostedAt = postedAt;
         PostedBy = postedBy;
@@ -60,6 +64,10 @@ internal sealed class PostedShipment : ITenantOwned
     public string CustomerTaxId { get; private set; }
 
     public string CustomerAddress { get; private set; }
+
+    public string CustomerPostalCode { get; private set; }
+
+    public string CustomerCity { get; private set; }
 
     /// <summary>The warehouse the goods left. It lives in Inventory.</summary>
     public Guid WarehouseId { get; private set; }

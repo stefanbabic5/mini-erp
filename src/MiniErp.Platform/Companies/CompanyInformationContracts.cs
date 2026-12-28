@@ -3,13 +3,15 @@ namespace MiniErp.Platform.Companies;
 // Request and response shapes of /api/platform/company. Nullable request fields let validation report a
 // missing value as a field error instead of a deserialisation failure.
 
-internal sealed record CompanyInformationRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address);
+internal sealed record CompanyInformationRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? PostalCode, string? City);
 
 internal sealed record CompanyInformationResponse(
     string Name,
     string TaxId,
     string RegistrationNo,
     string Address,
+    string PostalCode,
+    string City,
     bool HasLogo,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -19,6 +21,8 @@ internal sealed record CompanyInformationResponse(
         company.TaxId,
         company.RegistrationNo,
         company.Address,
+        company.PostalCode,
+        company.City,
         company.Logo is not null,
         company.CreatedAt,
         company.UpdatedAt);
@@ -54,15 +58,7 @@ internal static class CompanyInformationValidation
             errors["registrationNo"] = ["Registration number (matični broj) must be 8 digits (BR-15)."];
         }
 
-        var address = request.Address?.Trim();
-        if (string.IsNullOrEmpty(address))
-        {
-            errors["address"] = ["Address is required."];
-        }
-        else if (address.Length > CompanyInformation.MaxAddressLength)
-        {
-            errors["address"] = [$"Address must be at most {CompanyInformation.MaxAddressLength} characters."];
-        }
+        var address = SerbianAddress.Validate(request.Address, request.PostalCode, request.City, errors);
 
         return errors.Count > 0
             ? (null, errors)

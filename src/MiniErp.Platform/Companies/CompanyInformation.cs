@@ -9,7 +9,6 @@ namespace MiniErp.Platform.Companies;
 internal sealed class CompanyInformation : ITenantOwned
 {
     public const int MaxNameLength = 100;
-    public const int MaxAddressLength = 200;
 
     // For EF Core, which materialises rows through this constructor and private setters.
     private CompanyInformation()
@@ -18,6 +17,8 @@ internal sealed class CompanyInformation : ITenantOwned
         TaxId = string.Empty;
         RegistrationNo = string.Empty;
         Address = string.Empty;
+        PostalCode = string.Empty;
+        City = string.Empty;
     }
 
     public CompanyInformation(CompanyDetails details)
@@ -25,7 +26,9 @@ internal sealed class CompanyInformation : ITenantOwned
         Name = details.Name;
         TaxId = details.TaxId;
         RegistrationNo = details.RegistrationNo;
-        Address = details.Address;
+        Address = details.Address.Street;
+        PostalCode = details.Address.PostalCode;
+        City = details.Address.City;
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -40,7 +43,12 @@ internal sealed class CompanyInformation : ITenantOwned
     /// <summary>Matični broj: 8 digits (BR-15).</summary>
     public string RegistrationNo { get; private set; }
 
+    /// <summary>Street and number (BR-22).</summary>
     public string Address { get; private set; }
+
+    public string PostalCode { get; private set; }
+
+    public string City { get; private set; }
 
     /// <summary>
     /// The picture printed on the company's documents, a PNG (<see cref="CompanyLogo"/>). None is allowed. Documents
@@ -60,7 +68,9 @@ internal sealed class CompanyInformation : ITenantOwned
         Name = details.Name;
         TaxId = details.TaxId;
         RegistrationNo = details.RegistrationNo;
-        Address = details.Address;
+        Address = details.Address.Street;
+        PostalCode = details.Address.PostalCode;
+        City = details.Address.City;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -73,4 +83,4 @@ internal sealed class CompanyInformation : ITenantOwned
 }
 
 /// <summary>The fields of the company, already validated and trimmed.</summary>
-internal sealed record CompanyDetails(string Name, string TaxId, string RegistrationNo, string Address);
+internal sealed record CompanyDetails(string Name, string TaxId, string RegistrationNo, SerbianAddress Address);

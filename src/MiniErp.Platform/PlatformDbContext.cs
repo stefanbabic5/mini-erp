@@ -53,7 +53,9 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             company.Property(c => c.Name).HasMaxLength(Companies.CompanyInformation.MaxNameLength);
             company.Property(c => c.TaxId).HasMaxLength(9);
             company.Property(c => c.RegistrationNo).HasMaxLength(8);
-            company.Property(c => c.Address).HasMaxLength(Companies.CompanyInformation.MaxAddressLength);
+            company.Property(c => c.Address).HasMaxLength(SerbianAddress.MaxAddressLength);
+            company.Property(c => c.PostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            company.Property(c => c.City).HasMaxLength(SerbianAddress.MaxCityLength);
             company.Property(c => c.Version).IsRowVersion();
         });
 

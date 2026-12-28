@@ -36,6 +36,12 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_address");
 
+                    b.Property<string>("CustomerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_city");
+
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
@@ -50,6 +56,18 @@ namespace MiniErp.Invoicing.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("customer_postal_code");
+
+                    b.Property<string>("CustomerRegistrationNo")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("customer_registration_no");
 
                     b.Property<string>("CustomerTaxId")
                         .IsRequired()
@@ -113,11 +131,23 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("seller_address");
 
+                    b.Property<string>("SellerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("seller_city");
+
                     b.Property<string>("SellerName")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("seller_name");
+
+                    b.Property<string>("SellerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("seller_postal_code");
 
                     b.Property<string>("SellerRegistrationNo")
                         .IsRequired()

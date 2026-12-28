@@ -20,7 +20,7 @@ public class CustomerEndpointTests(ApiFactory api)
     private const string PibB = "104052135";
 
     internal sealed record Customer(
-        Guid Id, string No, string Name, string TaxId, string RegistrationNo, string Address, string? Email, bool IsBlocked, string? Language = null);
+        Guid Id, string No, string Name, string TaxId, string RegistrationNo, string Address, string PostalCode, string City, string? Email, bool IsBlocked, string? Language = null);
 
     internal sealed record CustomerPage(Customer[] Customers, int Skip, int Take, int Total);
 
@@ -38,7 +38,7 @@ public class CustomerEndpointTests(ApiFactory api)
         first.Headers.ETag.ShouldNotBeNull();
         var created = await first.Content.ReadFromJsonAsync<Customer>(Ct);
         created.ShouldNotBeNull();
-        created.ShouldBe(new Customer(created.Id, "CUST-00001", "Alfa d.o.o.", PibA, "07023014", "Bulevar 1, Beograd", "office@alfa.test", false));
+        created.ShouldBe(new Customer(created.Id, "CUST-00001", "Alfa d.o.o.", PibA, "07023014", "Bulevar 1", "11000", "Beograd", "office@alfa.test", false));
         first.Headers.Location!.ToString().ShouldBe($"{Url}/{created.Id}");
 
         (await second.Content.ReadFromJsonAsync<Customer>(Ct))!.No.ShouldBe("CUST-00002");
@@ -90,11 +90,18 @@ public class CustomerEndpointTests(ApiFactory api)
 
     public static TheoryData<string, object> InvalidCustomers => new()
     {
-        { "name", new { name = " ", taxId = PibA, registrationNo = "07023014", address = "A" } },
-        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014" } },
-        { "email", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", email = "not-an-email" } },
-        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", language = "de" } },
-        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", language = "en\n1" } },
+        { "name", new { name = " ", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd" } },
+        { "address", new { name = "X", taxId = PibA, registrationNo = "07023014", postalCode = "11000", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "1100", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "110000", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "1100O", city = "Beograd" } },
+        { "postalCode", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "١١٠٠٠", city = "Beograd" } },
+        { "city", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = " " } },
+        { "city", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = new string('x', 101) } },
+        { "email", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd", email = "not-an-email" } },
+        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd", language = "de" } },
+        { "language", new { name = "X", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd", language = "en\n1" } },
     };
 
     [Theory]
@@ -114,7 +121,7 @@ public class CustomerEndpointTests(ApiFactory api)
         using var sales = api.CreateClientFor(Guid.NewGuid(), "Sales");
 
         var response = await sales.PostAsJsonAsync(
-            Url, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", language = "en" }, Ct);
+            Url, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd", language = "en" }, Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         (await response.Content.ReadFromJsonAsync<Customer>(Ct))!.Language.ShouldBe("en");
@@ -136,7 +143,7 @@ public class CustomerEndpointTests(ApiFactory api)
         using var sales = api.CreateClientFor(tenant, "Sales");
 
         var response = await PutAsync(
-            sales, customer.Id, etag, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", language = sent });
+            sales, customer.Id, etag, new { name = "Alfa d.o.o.", taxId = PibA, registrationNo = "07023014", address = "A", postalCode = "11000", city = "Beograd", language = sent });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await sales.GetFromJsonAsync<Customer>($"{Url}/{customer.Id}", Ct))!.Language.ShouldBe(stored);
@@ -206,14 +213,14 @@ public class CustomerEndpointTests(ApiFactory api)
         using var sales = api.CreateClientFor(tenant, "Sales");
 
         var response = await PutAsync(sales, customer.Id, etag,
-            new { name = "Alfa Group d.o.o.", taxId = PibB, registrationNo = "17123456", address = "Nova 2, Novi Sad", email = (string?)null });
+            new { name = "Alfa Group d.o.o.", taxId = PibB, registrationNo = "17123456", address = "Nova 2", postalCode = "21000", city = "Novi Sad", email = (string?)null });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.ETag!.Tag.ShouldNotBe(etag);
         var updated = await response.Content.ReadFromJsonAsync<Customer>(Ct);
         updated.ShouldBe(customer with
         {
-            Name = "Alfa Group d.o.o.", TaxId = PibB, RegistrationNo = "17123456", Address = "Nova 2, Novi Sad", Email = null,
+            Name = "Alfa Group d.o.o.", TaxId = PibB, RegistrationNo = "17123456", Address = "Nova 2", PostalCode = "21000", City = "Novi Sad", Email = null,
         });
     }
 
@@ -311,9 +318,9 @@ public class CustomerEndpointTests(ApiFactory api)
         string taxId,
         string name = "Alfa d.o.o.",
         string registrationNo = "07023014",
-        string address = "Bulevar 1, Beograd",
+        string address = "Bulevar 1",
         string? email = "office@alfa.test") =>
-        new { name, taxId, registrationNo, address, email };
+        new { name, taxId, registrationNo, address, postalCode = " 11000 ", city = " Beograd ", email };
 
     private async Task<Customer> CreateAsync(Guid tenant, string taxId, string name = "Alfa d.o.o.") =>
         (await CreateWithETagAsync(tenant, taxId, name)).Customer;

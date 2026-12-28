@@ -7,7 +7,7 @@ namespace MiniErp.Sales.Customers;
 // Request and response shapes of /api/sales/customers. Create and update take the same fields;
 // the number is assigned by the server from the tenant's CUST series.
 
-internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? Email, string? Language, Guid? PaymentTermsId);
+internal sealed record CustomerRequest(string? Name, string? TaxId, string? RegistrationNo, string? Address, string? PostalCode, string? City, string? Email, string? Language, Guid? PaymentTermsId);
 
 internal sealed record CustomerResponse(
     Guid Id,
@@ -16,6 +16,8 @@ internal sealed record CustomerResponse(
     string TaxId,
     string RegistrationNo,
     string Address,
+    string PostalCode,
+    string City,
     string? Email,
     string? Language,
     Guid? PaymentTermsId,
@@ -30,6 +32,8 @@ internal sealed record CustomerResponse(
         customer.TaxId,
         customer.RegistrationNo,
         customer.Address,
+        customer.PostalCode,
+        customer.City,
         customer.Email,
         customer.Language,
         customer.PaymentTermsId,
@@ -70,15 +74,7 @@ internal static class CustomerValidation
             errors["registrationNo"] = ["Registration number (matični broj) must be 8 digits (BR-15)."];
         }
 
-        var address = request.Address?.Trim();
-        if (string.IsNullOrEmpty(address))
-        {
-            errors["address"] = ["Address is required."];
-        }
-        else if (address.Length > Customer.MaxAddressLength)
-        {
-            errors["address"] = [$"Address must be at most {Customer.MaxAddressLength} characters."];
-        }
+        var address = SerbianAddress.Validate(request.Address, request.PostalCode, request.City, errors);
 
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
         if (email is not null && (email.Length > Customer.MaxEmailLength || !MailAddress.TryCreate(email, out _)))

@@ -212,7 +212,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         (await admin.PutAsJsonAsync(
             "/api/platform/company",
-            new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2, Novi Sad" },
+            new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2", postalCode = "21000", city = "Novi Sad" },
             Ct)).IsSuccessStatusCode.ShouldBeTrue();
         (await SalesOrderTestData.SendAsync(
             admin, HttpMethod.Post, $"{SalesOrderTestData.OrdersUrl}/{order.Id}/invoices", order.ETag,

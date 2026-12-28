@@ -40,6 +40,7 @@
   <h1>{{ Labels.Invoice }} {{ No }}</h1>
   <p>{{ Labels.IssueDate }}: {{ IssueDate }}</p>
   <p>{{ Labels.DueDate }}: {{ DueDate }}</p>
+  {% if PlaceOfIssue != "" %}<p>{{ Labels.PlaceOfIssue }}: {{ PlaceOfIssue }}</p>{% endif %}
   <p>{{ Labels.Order }}: {{ OrderNo }}</p>
 
   <table class="parties">
@@ -48,6 +49,7 @@
         <h2>{{ Labels.Seller }}</h2>
         <p class="name">{{ Seller.Name }}</p>
         <p>{{ Seller.Address }}</p>
+        {% if Seller.City != "" %}<p>{{ Seller.City }}</p>{% endif %}
         <p>{{ Labels.TaxId }}: {{ Seller.TaxId }}</p>
         <p>{{ Labels.RegistrationNo }}: {{ Seller.RegistrationNo }}</p>
         {% if BankAccount != "" %}<p>{{ Labels.BankAccount }}: {{ BankAccount }}</p>{% endif %}
@@ -56,7 +58,9 @@
         <h2>{{ Labels.Customer }}</h2>
         <p class="name">{{ Customer.Name }}</p>
         <p>{{ Customer.Address }}</p>
+        {% if Customer.City != "" %}<p>{{ Customer.City }}</p>{% endif %}
         <p>{{ Labels.TaxId }}: {{ Customer.TaxId }}</p>
+        {% if Customer.RegistrationNo != "" %}<p>{{ Labels.RegistrationNo }}: {{ Customer.RegistrationNo }}</p>{% endif %}
       </td>
     </tr>
   </table>

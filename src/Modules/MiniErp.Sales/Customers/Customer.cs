@@ -1,3 +1,4 @@
+using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 
 namespace MiniErp.Sales.Customers;
@@ -10,7 +11,6 @@ internal sealed class Customer : ITenantOwned
 {
     public const int MaxNoLength = 20;
     public const int MaxNameLength = 100;
-    public const int MaxAddressLength = 200;
     public const int MaxEmailLength = 254;
 
     // For EF Core, which materialises rows through this constructor and private setters.
@@ -21,6 +21,8 @@ internal sealed class Customer : ITenantOwned
         TaxId = string.Empty;
         RegistrationNo = string.Empty;
         Address = string.Empty;
+        PostalCode = string.Empty;
+        City = string.Empty;
     }
 
     public Customer(string no, CustomerDetails details)
@@ -30,7 +32,9 @@ internal sealed class Customer : ITenantOwned
         Name = details.Name;
         TaxId = details.TaxId;
         RegistrationNo = details.RegistrationNo;
-        Address = details.Address;
+        Address = details.Address.Street;
+        PostalCode = details.Address.PostalCode;
+        City = details.Address.City;
         Email = details.Email;
         Language = details.Language;
         PaymentTermsId = details.PaymentTermsId;
@@ -53,7 +57,12 @@ internal sealed class Customer : ITenantOwned
     /// <summary>Matični broj: 8 digits (BR-15).</summary>
     public string RegistrationNo { get; private set; }
 
+    /// <summary>Street and number (BR-22).</summary>
     public string Address { get; private set; }
+
+    public string PostalCode { get; private set; }
+
+    public string City { get; private set; }
 
     public string? Email { get; private set; }
 
@@ -78,7 +87,9 @@ internal sealed class Customer : ITenantOwned
         Name = details.Name;
         TaxId = details.TaxId;
         RegistrationNo = details.RegistrationNo;
-        Address = details.Address;
+        Address = details.Address.Street;
+        PostalCode = details.Address.PostalCode;
+        City = details.Address.City;
         Email = details.Email;
         Language = details.Language;
         PaymentTermsId = details.PaymentTermsId;
@@ -99,4 +110,4 @@ internal sealed class Customer : ITenantOwned
 }
 
 /// <summary>The editable fields of a customer, already validated and normalised.</summary>
-internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, string Address, string? Email, string? Language, Guid? PaymentTermsId);
+internal sealed record CustomerDetails(string Name, string TaxId, string RegistrationNo, SerbianAddress Address, string? Email, string? Language, Guid? PaymentTermsId);

@@ -194,7 +194,7 @@ change (tests, specification), not as configuration.
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
 | Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
-| Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs` | SKU 20, item name 100; customer name 100, address 200, email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; adjustment reason 200; document number 20, posted by 255 |
+| Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs` | SKU 20, item name 100; customer name 100, address 200, postal code 5, city 100 (`SerbianAddress.cs`), email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; adjustment reason 200; document number 20, posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
 | Telemetry service name | `ObservabilityRegistration.ServiceName` | `mini-erp-api` |

@@ -36,6 +36,12 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("address");
 
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("city");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -69,6 +75,12 @@ namespace MiniErp.Sales.Migrations
                     b.Property<Guid?>("PaymentTermsId")
                         .HasColumnType("uuid")
                         .HasColumnName("payment_terms_id");
+
+                    b.Property<string>("PostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("postal_code");
 
                     b.Property<string>("RegistrationNo")
                         .IsRequired()
@@ -132,6 +144,12 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_address");
 
+                    b.Property<string>("CustomerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_city");
+
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
@@ -146,6 +164,18 @@ namespace MiniErp.Sales.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("customer_postal_code");
+
+                    b.Property<string>("CustomerRegistrationNo")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("customer_registration_no");
 
                     b.Property<string>("CustomerTaxId")
                         .IsRequired()
@@ -393,6 +423,12 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_address");
 
+                    b.Property<string>("CustomerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_city");
+
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
@@ -402,6 +438,12 @@ namespace MiniErp.Sales.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("customer_postal_code");
 
                     b.Property<string>("CustomerTaxId")
                         .IsRequired()
