@@ -7,6 +7,8 @@ using MiniErp.IntegrationTests.Inventory;
 using MiniErp.IntegrationTests.Sales;
 using Npgsql;
 using Shouldly;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using static MiniErp.IntegrationTests.Sales.SalesOrderTestData;
 
 namespace MiniErp.IntegrationTests.Invoicing;
@@ -60,6 +62,29 @@ internal sealed class InvoiceTestData(ApiFactory api)
         (await command.ExecuteNonQueryAsync(Ct)).ShouldBe(1);
     }
 
+    /// <summary>Makes one row look as it did before a rule existed, which the API no longer allows. The owner may also change a posted invoice (BR-06).</summary>
+    public async Task ExecuteAsOwnerAsync(string sql, Guid id, Company company)
+    {
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        await using var command = owner.CreateCommand(sql);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("tenant", company.Tenant);
+        (await command.ExecuteNonQueryAsync(Ct)).ShouldBe(1);
+    }
+
+    public static async Task ChangeAsync(HttpClient admin, string url, object body)
+    {
+        var etag = (await admin.GetAsync(url, Ct)).Headers.ETag!.Tag;
+        (await SendAsync(admin, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    /// <summary>The text of an invoice printed on one page, with single spaces.</summary>
+    public static async Task<string> PrintedTextAsync(HttpClient client, HttpResponseMessage posted)
+    {
+        using var pdf = PdfDocument.Open(await client.GetByteArrayAsync($"{posted.Headers.Location}/pdf", Ct));
+        return string.Join(' ', ContentOrderTextExtractor.GetText(pdf.GetPages().Single()).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>A tenant with a customer, a warehouse and its own company information, so it can issue invoices.</summary>
     public async Task<Company> CreateSellerAsync()
     {
@@ -84,7 +109,8 @@ internal sealed class InvoiceTestData(ApiFactory api)
             vatExemptionReasonId ??= await VatExemptionReasonTests.CreateReasonAsync(admin, $"PDV-RS-{sku}");
         }
 
-        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name = name ?? $"Item {sku}", unitPrice, vatRate, vatExemptionReasonId }, Ct);
+        var unitOfMeasureId = await UnitOfMeasureTests.PieceAsync(admin);
+        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name = name ?? $"Item {sku}", unitPrice, vatRate, vatExemptionReasonId, unitOfMeasureId }, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var itemId = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         await _stock.ReceiveAsync(company.Tenant, company.WarehouseId, (itemId, 100m));

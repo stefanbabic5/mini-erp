@@ -15,7 +15,7 @@ public class VatExemptionReasonTests(ApiFactory api)
     private const string Url = "/api/catalog/vat-exemption-reasons";
     private const string ItemsUrl = "/api/catalog/items";
 
-    private sealed record Reason(Guid Id, string Code, string TextSr, string TextEn);
+    private sealed record Reason(Guid Id, string Code, string Category, string TextSr, string TextEn);
 
     private sealed record ReasonPage(Reason[] VatExemptionReasons, int Skip, int Take, int Total);
 
@@ -24,9 +24,9 @@ public class VatExemptionReasonTests(ApiFactory api)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>For tests that only need an exempt item.</summary>
-    public static async Task<Guid> CreateReasonAsync(HttpClient client, string code)
+    public static async Task<Guid> CreateReasonAsync(HttpClient client, string code, string category = "E")
     {
-        var response = await client.PostAsJsonAsync(Url, Body(code), Ct);
+        var response = await client.PostAsJsonAsync(Url, Body(code, category), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<Reason>(Ct))!.Id;
     }
@@ -37,12 +37,12 @@ public class VatExemptionReasonTests(ApiFactory api)
         var tenant = Guid.NewGuid();
         using var finance = api.CreateClientFor(tenant, "Finance");
 
-        var response = await finance.PostAsJsonAsync(Url, new { code = " PDV-RS-25-2-3a ", textSr = " Član 25. stav 2. tačka 3a) ", textEn = " Article 25 " }, Ct);
+        var response = await finance.PostAsJsonAsync(Url, new { code = " PDV-RS-25-2-3a ", category = "Z", textSr = " Član 25. stav 2. tačka 3a) ", textEn = " Article 25 " }, Ct);
         await CreateReasonAsync(finance, "PDV-RS-24-1-2");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var created = (await response.Content.ReadFromJsonAsync<Reason>(Ct))!;
-        created.ShouldBe(new Reason(created.Id, "PDV-RS-25-2-3a", "Član 25. stav 2. tačka 3a)", "Article 25"));
+        created.ShouldBe(new Reason(created.Id, "PDV-RS-25-2-3a", "Z", "Član 25. stav 2. tačka 3a)", "Article 25"));
         response.Headers.Location!.ToString().ShouldBe($"{Url}/{created.Id}");
         foreach (var role in new[] { "Admin", "Sales", "Warehouse", "Finance" })
         {
@@ -81,10 +81,14 @@ public class VatExemptionReasonTests(ApiFactory api)
         { "code", Body("PDV-RS-25-2-2\n1") },
         { "code", Body("PDV-RS-36б-4") }, // a Cyrillic letter
         { "code", Body("PDV-RS-" + new string('1', 24)) },
-        { "textSr", new { code = "PDV-RS-25-2-2", textEn = "X" } },
-        { "textSr", new { code = "PDV-RS-25-2-2", textSr = new string('x', 501), textEn = "X" } },
-        { "textEn", new { code = "PDV-RS-25-2-2", textSr = "X", textEn = " " } },
-        { "textEn", new { code = "PDV-RS-25-2-2", textSr = "X", textEn = new string('x', 501) } },
+        { "category", Body("PDV-RS-25-2-2", null) },
+        { "category", Body("PDV-RS-25-2-2", "e") },
+        { "category", Body("PDV-RS-25-2-2", "S") }, // with VAT
+        { "category", Body("PDV-RS-25-2-2", "AE20") }, // the customer owes the VAT, at a rate an exempt item does not have
+        { "textSr", new { code = "PDV-RS-25-2-2", category = "E", textEn = "X" } },
+        { "textSr", new { code = "PDV-RS-25-2-2", category = "E", textSr = new string('x', 501), textEn = "X" } },
+        { "textEn", new { code = "PDV-RS-25-2-2", category = "E", textSr = "X", textEn = " " } },
+        { "textEn", new { code = "PDV-RS-25-2-2", category = "E", textSr = "X", textEn = new string('x', 501) } },
     };
 
     [Theory]
@@ -94,6 +98,21 @@ public class VatExemptionReasonTests(ApiFactory api)
         using var finance = api.CreateClientFor(Guid.NewGuid(), "Finance");
 
         await ShouldBeRefusedOnAsync(await finance.PostAsJsonAsync(Url, body, Ct), field);
+    }
+
+    [Theory]
+    [InlineData("Z")]
+    [InlineData("E")]
+    [InlineData("R")]
+    [InlineData("O")]
+    [InlineData("OE")]
+    [InlineData("SS")]
+    public async Task BR23_every_official_category_without_VAT_is_accepted(string category)
+    {
+        using var finance = api.CreateClientFor(Guid.NewGuid(), "Finance");
+        var id = await CreateReasonAsync(finance, "PDV-RS-25-2-2", category);
+
+        (await finance.GetFromJsonAsync<Reason>($"{Url}/{id}", Ct))!.Category.ShouldBe(category);
     }
 
     [Fact]
@@ -106,21 +125,21 @@ public class VatExemptionReasonTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task An_update_changes_the_texts_but_not_the_code_and_needs_the_current_etag()
+    public async Task An_update_changes_the_category_and_the_texts_but_not_the_code_and_needs_the_current_etag()
     {
         using var finance = api.CreateClientFor(Guid.NewGuid(), "Finance");
         var url = $"{Url}/{await CreateReasonAsync(finance, "PDV-RS-25-2-2")}";
         var etag = (await finance.GetAsync(url, Ct)).Headers.ETag!.Tag;
-        var body = new { code = "PDV-RS-25-2-1", textSr = "Novi", textEn = "New" };
+        var body = new { code = "PDV-RS-25-2-1", category = "O", textSr = "Novi", textEn = "New" };
 
         (await SendAsync(finance, HttpMethod.Put, url, null, body)).StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
         var updated = await SendAsync(finance, HttpMethod.Put, url, etag, body);
 
         updated.StatusCode.ShouldBe(HttpStatusCode.OK);
         var read = (await finance.GetFromJsonAsync<Reason>(url, Ct))!;
-        read.ShouldBe(new Reason(read.Id, "PDV-RS-25-2-2", "Novi", "New"));
+        read.ShouldBe(new Reason(read.Id, "PDV-RS-25-2-2", "O", "Novi", "New"));
         (await SendAsync(finance, HttpMethod.Put, url, etag, body)).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
-        await ShouldBeRefusedOnAsync(await SendAsync(finance, HttpMethod.Put, url, updated.Headers.ETag!.Tag, new { textSr = "Novi" }), "textEn");
+        await ShouldBeRefusedOnAsync(await SendAsync(finance, HttpMethod.Put, url, updated.Headers.ETag!.Tag, new { category = "O", textSr = "Novi" }), "textEn");
         (await finance.DeleteAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
     }
 
@@ -129,11 +148,12 @@ public class VatExemptionReasonTests(ApiFactory api)
     {
         using var admin = api.CreateClientFor(Guid.NewGuid(), "Admin");
         var reasonId = await CreateReasonAsync(admin, "PDV-RS-25-2-2");
+        var unit = await UnitOfMeasureTests.PieceAsync(admin);
 
-        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody("Exempt", null), Ct), "vatExemptionReasonId");
-        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody("Exempt", Guid.NewGuid()), Ct), "vatExemptionReasonId");
-        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody("Standard", reasonId), Ct), "vatExemptionReasonId");
-        var created = await admin.PostAsJsonAsync(ItemsUrl, ItemBody("Exempt", reasonId), Ct);
+        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Exempt", null), Ct), "vatExemptionReasonId");
+        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Exempt", Guid.NewGuid()), Ct), "vatExemptionReasonId");
+        await ShouldBeRefusedOnAsync(await admin.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Standard", reasonId), Ct), "vatExemptionReasonId");
+        var created = await admin.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Exempt", reasonId), Ct);
 
         created.StatusCode.ShouldBe(HttpStatusCode.Created);
         var url = created.Headers.Location!.ToString();
@@ -141,14 +161,14 @@ public class VatExemptionReasonTests(ApiFactory api)
 
         // The same on a change, both ways.
         var etag = created.Headers.ETag!.Tag;
-        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody("Exempt", null)), "vatExemptionReasonId");
-        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody("Exempt", Guid.NewGuid())), "vatExemptionReasonId");
-        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody("Reduced", reasonId)), "vatExemptionReasonId");
-        etag = (await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody("Reduced", null))).Headers.ETag!.Tag;
+        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody(unit, "Exempt", null)), "vatExemptionReasonId");
+        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody(unit, "Exempt", Guid.NewGuid())), "vatExemptionReasonId");
+        await ShouldBeRefusedOnAsync(await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody(unit, "Reduced", reasonId)), "vatExemptionReasonId");
+        etag = (await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody(unit, "Reduced", null))).Headers.ETag!.Tag;
         (await admin.GetFromJsonAsync<Item>(url, Ct))!.ShouldSatisfyAllConditions(
             item => item.VatRate.ShouldBe("Reduced"),
             item => item.VatExemptionReasonId.ShouldBeNull());
-        (await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody("Exempt", reasonId))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await SendAsync(admin, HttpMethod.Put, url, etag, ItemBody(unit, "Exempt", reasonId))).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.GetFromJsonAsync<Item>(url, Ct))!.VatExemptionReasonId.ShouldBe(reasonId);
     }
 
@@ -159,24 +179,25 @@ public class VatExemptionReasonTests(ApiFactory api)
         var id = await CreateReasonAsync(owner, "PDV-RS-25-2-2");
         var etag = (await owner.GetAsync($"{Url}/{id}", Ct)).Headers.ETag!.Tag;
         using var intruder = api.CreateClientFor(Guid.NewGuid(), "Admin");
+        var unit = await UnitOfMeasureTests.PieceAsync(intruder);
 
         (await intruder.GetAsync($"{Url}/{id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await SendAsync(intruder, HttpMethod.Put, $"{Url}/{id}", etag, Body(null))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await intruder.GetFromJsonAsync<ReasonPage>(Url, Ct))!.Total.ShouldBe(0);
-        await ShouldBeRefusedOnAsync(await intruder.PostAsJsonAsync(ItemsUrl, ItemBody("Exempt", id), Ct), "vatExemptionReasonId");
-        var ownItem = await intruder.PostAsJsonAsync(ItemsUrl, ItemBody("Standard", null), Ct);
+        await ShouldBeRefusedOnAsync(await intruder.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Exempt", id), Ct), "vatExemptionReasonId");
+        var ownItem = await intruder.PostAsJsonAsync(ItemsUrl, ItemBody(unit, "Standard", null), Ct);
         await ShouldBeRefusedOnAsync(
-            await SendAsync(intruder, HttpMethod.Put, ownItem.Headers.Location!.ToString(), ownItem.Headers.ETag!.Tag, ItemBody("Exempt", id)), "vatExemptionReasonId");
+            await SendAsync(intruder, HttpMethod.Put, ownItem.Headers.Location!.ToString(), ownItem.Headers.ETag!.Tag, ItemBody(unit, "Exempt", id)), "vatExemptionReasonId");
 
         // The same code in another tenant is no duplicate.
         await CreateReasonAsync(intruder, "PDV-RS-25-2-2");
         (await owner.GetFromJsonAsync<Reason>($"{Url}/{id}", Ct))!.TextSr.ShouldBe("Tekst");
     }
 
-    private static object Body(string? code) => new { code, textSr = "Tekst", textEn = "Text" };
+    private static object Body(string? code, string? category = "E") => new { code, category, textSr = "Tekst", textEn = "Text" };
 
-    private static object ItemBody(string vatRate, Guid? vatExemptionReasonId) =>
-        new { sku = "LAND", name = "Land", unitPrice = 5m, vatRate, vatExemptionReasonId };
+    private static object ItemBody(Guid unitOfMeasureId, string vatRate, Guid? vatExemptionReasonId) =>
+        new { sku = "LAND", name = "Land", unitPrice = 5m, vatRate, vatExemptionReasonId, unitOfMeasureId };
 
     private static async Task ShouldBeRefusedOnAsync(HttpResponseMessage response, string field)
     {

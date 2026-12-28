@@ -52,11 +52,12 @@ public class IdempotentEndpointsTests(ApiFactory api)
         var tenant = Guid.NewGuid();
         using var client = api.CreateClientFor(tenant, "Admin");
 
-        var itemId = await RepeatAsync(client, $"{Items}/", Items, null, new { sku = "BOLT", name = "Bolt", unitPrice = 1m, vatRate = "Standard" });
+        var unitId = await RepeatAsync(client, "/api/catalog/units-of-measure/", "/api/catalog/units-of-measure", null, new { code = "kom", officialCode = "H87" });
+        var itemId = await RepeatAsync(client, $"{Items}/", Items, null, new { sku = "BOLT", name = "Bolt", unitPrice = 1m, vatRate = "Standard", unitOfMeasureId = unitId });
         var warehouseId = await RepeatAsync(client, $"{Warehouses}/", Warehouses, null, new { code = "MAIN", name = "Main" });
         var customerId = await RepeatAsync(client, $"{Customers}/", Customers, null, CustomerBody);
         await RepeatAsync(client, "/api/sales/payment-terms/", "/api/sales/payment-terms", null, new { code = "NET30", name = "30 days", dueDays = 30 });
-        await RepeatAsync(client, "/api/catalog/vat-exemption-reasons/", "/api/catalog/vat-exemption-reasons", null, new { code = "PDV-RS-25-2-2", textSr = "Tekst", textEn = "Text" });
+        await RepeatAsync(client, "/api/catalog/vat-exemption-reasons/", "/api/catalog/vat-exemption-reasons", null, new { code = "PDV-RS-25-2-2", category = "E", textSr = "Tekst", textEn = "Text" });
         var bankAccountId = await RepeatAsync(client, $"{BankAccountTests.Url}/", BankAccountTests.Url, null, new { bankName = "Bank", accountNo = BankAccountTests.First });
         await RepeatAsync(client, $"{BankAccountTests.Url}/{{id:guid}}/make-main", $"{BankAccountTests.Url}/{bankAccountId}/make-main", null, null);
         foreach (var (url, id) in new[] { (Items, itemId), (Warehouses, warehouseId), (Customers, customerId) })
@@ -250,7 +251,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
     {
         object body = url switch
         {
-            Items => new { sku = "BOLT", name = "Bolt", unitPrice = 1m, vatRate = "Standard" },
+            Items => new { sku = "BOLT", name = "Bolt", unitPrice = 1m, vatRate = "Standard", unitOfMeasureId = await Catalog.UnitOfMeasureTests.PieceAsync(client) },
             Warehouses => new { code = "MAIN", name = "Main" },
             _ => CustomerBody,
         };

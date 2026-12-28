@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.Catalog.Contracts;
 using MiniErp.Catalog.Items;
+using MiniErp.Catalog.Units;
 using MiniErp.Catalog.VatExemptions;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
@@ -28,6 +29,7 @@ public static class CatalogModule
     {
         endpoints.MapModuleGroup(Name)
             .MapItemEndpoints()
+            .MapUnitOfMeasureEndpoints()
             .MapVatExemptionReasonEndpoints();
 
         return endpoints;

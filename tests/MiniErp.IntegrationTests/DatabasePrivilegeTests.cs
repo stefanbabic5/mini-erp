@@ -42,6 +42,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
     private static readonly SortedDictionary<string, string> ExpectedTablePrivileges = new()
     {
         ["catalog.__ef_migrations_history"] = "",
+        ["catalog.units_of_measure"] = "SELECT, INSERT, UPDATE",
         ["catalog.vat_exemption_reasons"] = "SELECT, INSERT, UPDATE",
         ["catalog.items"] = "SELECT, INSERT, UPDATE, DELETE",
         ["inventory.__ef_migrations_history"] = "",

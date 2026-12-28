@@ -302,7 +302,7 @@ public class ShipmentTests(ApiFactory api)
 
         await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}",
             new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address", postalCode = "21000", city = "Novi Sad" });
-        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard" });
+        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard", unitOfMeasureId = await Catalog.UnitOfMeasureTests.PieceAsync(admin) });
 
         (await admin.GetStringAsync(posted.Headers.Location, Ct)).ShouldBe(before);
     }
@@ -316,7 +316,7 @@ public class ShipmentTests(ApiFactory api)
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}",
             new { name = "New name", taxId = "100002887", registrationNo = "07023014", address = "New address", postalCode = "21000", city = "Novi Sad" });
-        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard" });
+        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { name = "New name", unitPrice = 2m, vatRate = "Standard", unitOfMeasureId = await Catalog.UnitOfMeasureTests.PieceAsync(admin) });
 
         var response = await ShipAsync(admin, order, (order.Lines[0].Id, 4m));
 

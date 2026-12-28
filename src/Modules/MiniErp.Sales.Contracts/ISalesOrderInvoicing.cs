@@ -11,12 +11,13 @@ public interface ISalesOrderInvoicing
 
     /// <summary>
     /// Records that the given quantities, by order line id, are invoiced, and finishes the order when nothing is
-    /// left to ship or to invoice. It must be called inside a cross-module transaction (ADR-0013), together with
+    /// left to ship or to invoice. An invoiced line that lacked its unit or VAT exemption keeps the one in
+    /// <paramref name="toInvoice"/>, so every later invoice says the same (BR-23, BR-25). It must be called inside a cross-module transaction (ADR-0013), together with
     /// the posting of the invoice, and throws outside one. False, with nothing changed, when the order is no
-    /// longer at <paramref name="version"/>. The caller has checked that no line invoices more than its
+    /// longer at the version of <paramref name="toInvoice"/>. The caller has checked that no line invoices more than its
     /// <see cref="OrderLineToInvoice.QuantityToInvoice"/> at that version (BR-05).
     /// </summary>
-    Task<bool> TryInvoiceAsync(Guid orderId, uint version, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken);
+    Task<bool> TryInvoiceAsync(OrderToInvoice toInvoice, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken);
 }
 
 /// <summary>The order's number, version (its ETag), its copy of the customer (BR-08) and its payment terms, with all of its lines.</summary>
@@ -36,7 +37,10 @@ public sealed record OrderToInvoice(
     int PaymentDueDays,
     IReadOnlyList<OrderLineToInvoice> Lines);
 
-/// <summary>An order line with its copy of the item and price (BR-08), and everything that was shipped of it, the oldest shipment first.</summary>
+/// <summary>
+/// An order line with its copy of the item and price (BR-08), and everything that was shipped of it, the oldest shipment
+/// first. <paramref name="UnitOfMeasure"/> is null only when neither the line nor its item has one (BR-25).
+/// </summary>
 public sealed record OrderLineToInvoice(
     Guid Id,
     int LineNo,
@@ -47,11 +51,18 @@ public sealed record OrderLineToInvoice(
     string VatRate,
     decimal VatPercent,
     OrderLineVatExemption? VatExemption,
+    OrderLineUnitOfMeasure? UnitOfMeasure,
     decimal QuantityToInvoice,
     IReadOnlyList<ShippedQuantity> Shipments);
 
-/// <summary>Why a line has no VAT, as it was agreed on the order (BR-23): the official code and the text in both languages.</summary>
-public sealed record OrderLineVatExemption(string Code, string TextSr, string TextEn);
+/// <summary>
+/// Why a line has no VAT, as it was agreed on the order (BR-23): the official code and VAT category and the text in both
+/// languages. The category is null only when neither the line nor its item's same reason has one.
+/// </summary>
+public sealed record OrderLineVatExemption(string Code, string? Category, string TextSr, string TextEn);
+
+/// <summary>What a line's quantity is in: the tenant's own code (e.g. kom) and the official one for e-invoices (e.g. H87).</summary>
+public sealed record OrderLineUnitOfMeasure(string Code, string OfficialCode);
 
 /// <summary>How much of an order line one posted shipment took.</summary>
 public sealed record ShippedQuantity(Guid ShipmentId, string ShipmentNo, DateTimeOffset ShippedAt, decimal Quantity);

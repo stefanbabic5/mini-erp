@@ -541,7 +541,7 @@ public class SalesOrderLineTests(ApiFactory api)
         using var admin = api.CreateClientFor(tenant, "Admin");
         var itemUrl = $"{ItemsUrl}/{lines[0].ItemId}";
         var itemETag = (await admin.GetAsync(itemUrl, Ct)).Headers.ETag!.Tag;
-        (await SendAsync(admin, HttpMethod.Put, itemUrl, itemETag, new { name = "Renamed", unitPrice = 500m, vatRate = "Reduced" }))
+        (await SendAsync(admin, HttpMethod.Put, itemUrl, itemETag, new { name = "Renamed", unitPrice = 500m, vatRate = "Reduced", unitOfMeasureId = await UnitOfMeasureTests.PieceAsync(admin) }))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         (await GetAsync(admin, orderId)).Lines.ShouldBe(lines);
@@ -660,7 +660,7 @@ public class SalesOrderLineTests(ApiFactory api)
     {
         using var admin = api.CreateClientFor(tenant, "Admin");
         Guid? vatExemptionReasonId = vatRate == "Exempt" ? await VatExemptionReasonTests.CreateReasonAsync(admin, $"PDV-RS-{sku}") : null;
-        var response = await admin.PostAsJsonAsync(ItemsUrl, new { sku, name, unitPrice, vatRate, vatExemptionReasonId }, Ct);
+        var response = await admin.PostAsJsonAsync(ItemsUrl, new { sku, name, unitPrice, vatRate, vatExemptionReasonId, unitOfMeasureId = await UnitOfMeasureTests.PieceAsync(admin) }, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
     }

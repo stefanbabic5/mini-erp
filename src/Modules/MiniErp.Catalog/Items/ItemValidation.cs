@@ -9,7 +9,7 @@ internal static partial class ItemValidation
 
     public static Dictionary<string, string[]> Validate(CreateItemRequest request)
     {
-        var errors = Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId);
+        var errors = Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId, request.UnitOfMeasureId);
 
         // Checked before upper-casing: ToUpperInvariant turns some non-ASCII letters into ASCII
         // ones (the long s "ſ" becomes "S"), which must not slip through as a valid SKU.
@@ -26,9 +26,9 @@ internal static partial class ItemValidation
     }
 
     public static Dictionary<string, string[]> Validate(UpdateItemRequest request) =>
-        Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId);
+        Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId, request.UnitOfMeasureId);
 
-    private static Dictionary<string, string[]> Validate(string? name, decimal? unitPrice, VatRate? vatRate, Guid? vatExemptionReasonId)
+    private static Dictionary<string, string[]> Validate(string? name, decimal? unitPrice, VatRate? vatRate, Guid? vatExemptionReasonId, Guid? unitOfMeasureId)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -65,6 +65,11 @@ internal static partial class ItemValidation
         else if (vatRate != VatRate.Exempt && vatExemptionReasonId is not null)
         {
             errors["vatExemptionReasonId"] = ["Only an exempt item has a reason for an exemption (BR-23)."];
+        }
+
+        if (unitOfMeasureId is null)
+        {
+            errors["unitOfMeasureId"] = ["Unit of measure is required (BR-25)."];
         }
 
         return errors;

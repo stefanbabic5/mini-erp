@@ -108,7 +108,7 @@ How they work, so failures make sense:
 - Response shapes are records **declared inside the test class** (`internal` or
   `private`), not the module's internal types. The test then checks the JSON contract a client sees (enum as
   `"Standard"`, property names), and modules stay closed to the test project.
-- Request bodies are anonymous objects (`new { sku, name, unitPrice, vatRate }`), which
+- Request bodies are anonymous objects (`new { sku, name, unitPrice, vatRate, unitOfMeasureId }`), which
   also lets a test omit a field.
 - Small private helpers at the bottom of the class: `NewItem(...)`, `CreateAsync(...)`,
   `CreateWithETagAsync(...)`, `PutAsync(client, id, etag, body)`.
@@ -195,10 +195,10 @@ public async Task Update_with_a_stale_etag_answers_412_and_keeps_the_other_chang
     var (item, staleETag) = await CreateWithETagAsync(tenant, "RACE-1");
     using var warehouse = api.CreateClientFor(tenant, "Warehouse");
 
-    (await PutAsync(warehouse, item.Id, staleETag, new { name = "First change", unitPrice = 1m, vatRate = "Standard" }))
+    (await PutAsync(warehouse, item.Id, staleETag, new { name = "First change", unitPrice = 1m, vatRate = "Standard", unitOfMeasureId = item.UnitOfMeasureId }))
         .StatusCode.ShouldBe(HttpStatusCode.OK);
 
-    var response = await PutAsync(warehouse, item.Id, staleETag, new { name = "Lost update", unitPrice = 2m, vatRate = "Standard" });
+    var response = await PutAsync(warehouse, item.Id, staleETag, new { name = "Lost update", unitPrice = 2m, vatRate = "Standard", unitOfMeasureId = item.UnitOfMeasureId });
 
     response.StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
     (await warehouse.GetFromJsonAsync<Item>($"{Url}/{item.Id}", Ct))!.Name.ShouldBe("First change");
@@ -318,7 +318,7 @@ From the test names on 2026-12-27 (`dotnet test --no-build --list-tests`):
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
 | BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment` | complete |
 | BR-08 | `BR08_an_order_and_its_invoice_keep_the_language_the_customer_had`, `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes`, `BR08_a_shipment_keeps_its_copies_when_the_customer_and_the_item_change`, `BR08_a_shipment_copies_the_customer_and_the_items_from_the_order_not_from_the_master_data` | sales orders, shipments and invoices (`BR08_an_invoice_keeps_its_copies_when_the_seller_the_customer_and_the_item_change`) |
-| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, invoices, number series, company information and its logo, payment terms, bank accounts, VAT exemption reasons | per feature; a new entity is unproven until its own test exists |
+| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, invoices, number series, company information and its logo, payment terms, bank accounts, units of measure, VAT exemption reasons | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits`, `BR15_the_company_needs_a_valid_pib_and_registration_number` | complete: customers and the tenant's own company |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_vat_of_an_order_is_calculated_from_the_sum_of_its_lines_not_line_by_line`, `BR10_every_vat_rate_is_rounded_on_its_own_also_after_a_change_and_a_removal`, `BR10_orders_stored_before_the_rule_changed_get_their_vat_per_rate_in_every_tenant`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders, and invoices: `BR10_vat_of_an_invoice_is_calculated_per_rate_from_the_sum_of_its_lines`, `BR10_every_invoice_calculates_its_vat_from_its_own_lines`, `BR10_a_line_invoiced_in_parts_rounds_the_net_amount_of_every_part` |
 | BR-18 | `BR18_an_item_already_on_the_order_answers_409_and_changes_nothing`, `BR18_the_database_refuses_a_second_line_for_the_same_item` | complete |
@@ -326,8 +326,10 @@ From the test names on 2026-12-27 (`dotnet test --no-build --list-tests`):
 | BR-20 | `BR20_without_payment_terms_an_invoice_is_due_on_its_posting_date`, `BR20_the_due_date_is_the_posting_date_and_the_days_the_order_has_at_that_moment`, `BR20_invoices_posted_before_payment_terms_existed_are_due_on_their_posting_date_in_every_tenant` | complete |
 | BR-21 | the `BR21_` tests in `BankAccountTests`: the number, one main account also when two requests meet, and the unique index; `BR21_the_pdf_has_the_current_main_bank_account_also_on_an_older_invoice` | complete |
 | BR-22 | `BR22_a_customer_without_a_complete_address_gets_no_order_until_it_is_completed`, `BR22_an_invoice_without_a_complete_seller_or_customer_is_refused_and_takes_no_number`; the fields in `Invalid_customer_answers_400_naming_the_field` and `Invalid_company_answers_400_naming_the_field` | complete |
-| BR-23 | `BR23_an_exempt_item_needs_a_reason_and_any_other_item_has_none` and the `BR23_` tests in `VatExemptionOnInvoiceTests`: the copies, an old item without a reason, the refusal without a number, the PDF in both languages; the form of the code in `An_invalid_reason_answers_400_naming_the_field` | complete |
+| BR-23 | `BR23_an_exempt_item_needs_a_reason_and_any_other_item_has_none` and the `BR23_` tests in `VatExemptionOnInvoiceTests`: the copies, an old item or line without a reason or a category, the refusal without a number, the PDF in both languages; the form of the code in `An_invalid_reason_answers_400_naming_the_field` | complete |
 | BR-24 | the `BR24_` tests in `OutboxTests` (saved with the work, once per message with 12 dispatchers in parallel, the pauses, a dispatcher that dies, a late attempt, error texts, the running API) and in `OutboxEndpointTests` (the list and the restart) | the handlers are the tests' own: nothing in the application sends a message yet |
+| BR-25 | the `BR25_` tests in `UnitOfMeasureTests` (an item needs a unit) and `UnitOfMeasureOnInvoiceTests` (the copies, an old item or line without a unit, the PDF); the form of the codes in `An_invalid_unit_answers_400_naming_the_field` | complete |
+| BR-26 | `BR26_two_reasons_of_one_category_are_refused_on_one_invoice_and_posted_on_two`; `BR26_the_pdf_prints_both_texts_of_one_code_when_it_was_changed_between_two_lines`; `BR26_a_reason_whose_category_was_corrected_between_two_lines_stands_under_both` | complete |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
 | BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments; reserved stock counts as gone (`BR03_reserved_stock_cannot_be_adjusted_away`); shipments: `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` |
 | BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments` | receipts, adjustments, shipments and invoices (`BR06_the_database_refuses_to_update_or_delete_posted_invoices`); credit memos are not built |

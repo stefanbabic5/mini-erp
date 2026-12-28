@@ -54,6 +54,10 @@ namespace MiniErp.Catalog.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<Guid?>("UnitOfMeasureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_of_measure_id");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -82,6 +86,9 @@ namespace MiniErp.Catalog.Migrations
                     b.HasKey("Id")
                         .HasName("pk_items");
 
+                    b.HasIndex("UnitOfMeasureId")
+                        .HasDatabaseName("ix_items_unit_of_measure_id");
+
                     b.HasIndex("VatExemptionReasonId")
                         .HasDatabaseName("ix_items_vat_exemption_reason_id");
 
@@ -92,12 +99,64 @@ namespace MiniErp.Catalog.Migrations
                     b.ToTable("items", "catalog");
                 });
 
+            modelBuilder.Entity("MiniErp.Catalog.Units.UnitOfMeasure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("OfficialCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("official_code");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_units_of_measure");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_units_of_measure_tenant_id_code");
+
+                    b.ToTable("units_of_measure", "catalog");
+                });
+
             modelBuilder.Entity("MiniErp.Catalog.VatExemptions.VatExemptionReason", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("category");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -147,6 +206,12 @@ namespace MiniErp.Catalog.Migrations
 
             modelBuilder.Entity("MiniErp.Catalog.Items.Item", b =>
                 {
+                    b.HasOne("MiniErp.Catalog.Units.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_units_of_measure_unit_of_measure_id");
+
                     b.HasOne("MiniErp.Catalog.VatExemptions.VatExemptionReason", null)
                         .WithMany()
                         .HasForeignKey("VatExemptionReasonId")

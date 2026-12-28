@@ -43,7 +43,7 @@ internal static class VatExemptionReasonEndpoints
         reasons.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.VatExemptionReasonsWrite)
             .WithName("UpdateVatExemptionReason")
-            .WithSummary("Changes the texts. The code is fixed, and existing order lines keep their copy. Requires If-Match with the reason's ETag.");
+            .WithSummary("Changes the category and the texts. The code is fixed, and existing order lines keep their copy. Requires If-Match with the reason's ETag.");
 
         return catalog;
     }
@@ -106,7 +106,7 @@ internal static class VatExemptionReasonEndpoints
         }
 
         var code = request.Code!.Trim();
-        var reason = new VatExemptionReason(code, request.TextSr!.Trim(), request.TextEn!.Trim());
+        var reason = new VatExemptionReason(code, request.Category!, request.TextSr!.Trim(), request.TextEn!.Trim());
         Created<VatExemptionReasonResponse> created = null!;
 
         try
@@ -171,7 +171,7 @@ internal static class VatExemptionReasonEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        reason.Update(request.TextSr!.Trim(), request.TextEn!.Trim());
+        reason.Update(request.Category!, request.TextSr!.Trim(), request.TextEn!.Trim());
 
         try
         {
