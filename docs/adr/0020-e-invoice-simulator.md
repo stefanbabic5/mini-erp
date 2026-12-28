@@ -1,6 +1,6 @@
 # ADR-0020: The e-invoice simulator is a separate service that follows the API of SEF
 
-**Status:** Proposed · **Date:** 2026-12-28
+**Status:** Accepted · **Date:** 2026-12-28
 
 ## Context
 E-invoices go to SEF, the e-invoice system of the Serbian tax administration. What has to be proven is that no invoice is lost or sent twice when that system is slow, refuses requests or loses its answers. SEF has a demo environment, but it cannot be told to fail, it needs an account and an API key, and so neither CI nor a fresh clone could use it.
