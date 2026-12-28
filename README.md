@@ -8,7 +8,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 
 ## What is built in
 
-- **Tenant isolation you can't forget:** several companies share one database. The tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
+- **Tenant isolation you can't forget:** several companies share one database. In a request the tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
 - **Secure by default:** every endpoint requires an authenticated user with a tenant unless it explicitly opts out; endpoints require *permissions*, and roles map to permissions in one place.
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
 - **Correct under concurrency:** numbers from a number series (customers, orders, receipts, adjustments) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers. Invoices take their number in the posting's transaction: of 16 parallel postings 8 are rolled back, and the other 8 get exactly the numbers 1 to 8 ([ADR-0009](docs/adr/0009-document-numbering.md)).
@@ -17,6 +17,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 - **No overselling:** releasing a sales order reserves its stock, all lines or none. A test releases 20 orders at the same moment against stock for 8: exactly 8 succeed, the rest answer 409, and what is available never goes below zero ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). The order's status and the reservations live in two modules and are saved in one transaction; when the stock falls short, a test finds the order still a draft and nothing reserved ([ADR-0013](docs/adr/0013-cross-module-transactions.md)).
 - **Shipments that move everything at once:** posting a shipment writes the document, the ledger entries, the balances, the reservations and the order's shipped quantities in one transaction across two modules. A test sends the same partial shipment 10 times in parallel: exactly one is posted, the rest answer 412.
 - **Requests that are safe to repeat:** a client that got no answer sends the same `POST` again with the same `Idempotency-Key` and gets the original response, while the work is done once. The key is saved in the same transaction as the work. A test sends one receipt 10 times in parallel under one key: it is posted once and all 10 get the same answer; another repeats every `POST` of the API ([ADR-0015](docs/adr/0015-idempotency-keys.md)).
+- **Background work that is not lost:** work for after a commit, such as a call to another system, is saved as a message in the same transaction, and a dispatcher inside the API does it at least once, with growing pauses after a failure. In a test 12 dispatchers empty an outbox of 60 messages at the same moment and process each message once; in others the dispatcher dies in the middle and the message is taken again ([ADR-0005](docs/adr/0005-transactional-outbox.md), [ADR-0019](docs/adr/0019-outbox-messages-are-leased.md)). Nothing in the application uses it yet: the first will be the submission of e-invoices.
 - **History the application cannot rewrite:** the API connects as a database role that may only read and insert ledger entries and posted documents; tests show PostgreSQL refusing an `UPDATE` or `DELETE` on them, and list the role's privileges on every table. Migrations run as the owner in a separate migrator, so the API never holds the owner's password ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)).
 - **Real infrastructure in tests:** integration tests run the real API against PostgreSQL in Docker (Testcontainers), with tokens signed by the tests, so CI needs nothing but Docker.
 
@@ -77,6 +78,7 @@ dotnet test
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
 | **Warehouses** | `/api/inventory/warehouses`: list, get, create, update, block, unblock | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12); a blocked warehouse refuses stock receipts with 409 `inventory.warehouse_blocked` but still takes adjustments (BR-17) |
+| **Failed background work** | `GET /api/platform/outbox/failed`, `POST /api/platform/outbox/{id}/restart` (Finance, Admin) | messages of the outbox that failed at all 8 attempts, with the last error; a restart gives one all its attempts again (BR-24). Empty for now, because nothing sends messages yet |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
 
 Every `POST` that changes something accepts an optional `Idempotency-Key` header: a repeat with the same key and body returns the original response and does the work once; the same key with another request answers 422 (BR-14).
@@ -136,7 +138,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | eighteen ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | nineteen ADRs, each with the rejected alternatives |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
 ## Roadmap
@@ -145,7 +147,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
-| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, VAT exemption reasons and the invoice PDF done |
+| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, VAT exemption reasons, the invoice PDF and the outbox with its dispatcher done |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 
 ## License

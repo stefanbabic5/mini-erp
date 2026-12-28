@@ -24,6 +24,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0016](0016-shared-transaction-for-several-writes.md) | Every operation with more than one write uses the shared transaction | Accepted |
 | [0017](0017-invoice-pdf-from-an-html-layout.md) | The invoice PDF is made on request from an HTML layout | Accepted |
 | [0018](0018-invoices-print-the-current-logo-and-main-bank-account.md) | Invoices are printed with the current logo and main bank account | Accepted |
+| [0019](0019-outbox-messages-are-leased.md) | Outbox messages are leased, and one class reads them for every tenant | Accepted |
 
 ## Template
 

@@ -4,6 +4,7 @@ using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Outbox;
 using MiniErp.Platform.Security;
 
 namespace MiniErp.Platform;
@@ -23,6 +24,8 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
     public DbSet<CompanyInformation> CompanyInformation => Set<CompanyInformation>();
 
     public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -69,6 +72,20 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             account.Property(a => a.BankName).HasMaxLength(BankAccount.MaxBankNameLength);
             account.Property(a => a.AccountNo).HasMaxLength(SerbianBankAccountNo.Length);
             account.Property(a => a.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<OutboxMessage>(message =>
+        {
+            message.ToTable("outbox_messages");
+            message.HasKey(m => m.Id);
+            // The dispatcher looks for due messages of all tenants every few seconds, among open ones only (ADR-0019).
+            message.HasIndex(m => m.NextAttemptAt).HasFilter("processed_at IS NULL AND failed_at IS NULL").HasDatabaseName("ix_outbox_messages_open");
+            // The list of a tenant's failed messages.
+            message.HasIndex(m => new { m.TenantId, m.Id }).HasFilter("failed_at IS NOT NULL").HasDatabaseName("ix_outbox_messages_failed");
+            message.Property(m => m.Type).HasMaxLength(OutboxMessage.MaxTypeLength);
+            message.Property(m => m.Payload).HasColumnType("jsonb");
+            message.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
+            message.Property(m => m.Version).IsRowVersion();
         });
     }
 }

@@ -49,7 +49,8 @@ public class IdempotentEndpointsTests(ApiFactory api)
     [Fact]
     public async Task BR14_every_post_can_be_repeated_and_does_its_work_once()
     {
-        using var client = api.CreateClientFor(Guid.NewGuid(), "Admin");
+        var tenant = Guid.NewGuid();
+        using var client = api.CreateClientFor(tenant, "Admin");
 
         var itemId = await RepeatAsync(client, $"{Items}/", Items, null, new { sku = "BOLT", name = "Bolt", unitPrice = 1m, vatRate = "Standard" });
         var warehouseId = await RepeatAsync(client, $"{Warehouses}/", Warehouses, null, new { code = "MAIN", name = "Main" });
@@ -80,6 +81,10 @@ public class IdempotentEndpointsTests(ApiFactory api)
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);
+
+        // Without the stored key the repeat would answer 409: the message is no longer failed.
+        var failedId = await OutboxEndpointTests.AddFailedAsync(api, tenant, "Test");
+        await RepeatAsync(client, $"{OutboxEndpointTests.Url}/{{id:guid}}/restart", $"{OutboxEndpointTests.Url}/{failedId}/restart", null, null);
 
         _repeated.Order(StringComparer.Ordinal).ShouldBe(Posts.Select(endpoint => endpoint.RoutePattern.RawText!).Order(StringComparer.Ordinal));
 

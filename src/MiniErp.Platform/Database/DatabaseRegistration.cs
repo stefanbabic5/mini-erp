@@ -2,11 +2,13 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Outbox;
 using Npgsql;
 
 namespace MiniErp.Platform.Database;
@@ -51,6 +53,9 @@ public static class DatabaseRegistration
         services.AddScoped<INumberSeriesService, NumberSeriesService>();
         services.AddScoped<IGaplessNumberSeries, GaplessNumberSeries>();
         services.AddScoped<IOwnCompany, OwnCompanyReader>();
+        // The migrator registers no clock of its own, and the container checks every constructor in Development.
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IOutbox, Outbox.Outbox>();
         services.AddScoped(provider => new IdempotentResponse(
             provider.GetRequiredService<PlatformDbContext>(),
             provider.GetRequiredService<CrossModuleTransaction>(),
