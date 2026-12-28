@@ -1,6 +1,6 @@
 # ADR-0021: E-invoices are submitted through the outbox, with every attempt recorded
 
-**Status:** Proposed · **Date:** 2026-12-28
+**Status:** Accepted · **Date:** 2026-12-28
 
 ## Context
 A posted invoice has to reach SEF, which can be slow, refuse the invoice, or take it and lose the answer. The outbox ([ADR-0005](0005-transactional-outbox.md), [ADR-0019](0019-outbox-messages-are-leased.md)) does work after a commit at least once, so the submission must stand being repeated. SEF makes that possible: it answers a repeated `requestId` as it did the first time ([ADR-0020](0020-e-invoice-simulator.md)).
