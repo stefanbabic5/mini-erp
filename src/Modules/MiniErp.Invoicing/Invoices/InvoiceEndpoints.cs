@@ -140,10 +140,35 @@ internal static class InvoiceEndpoints
             return Incomplete("customer", "The order was created before the customer's registration number, postal code and city were copied to it.");
         }
 
-        var withoutReason = order.Lines.Where(line => quantities.ContainsKey(line.Id) && line.VatPercent == 0 && line.VatExemption is null).ToList();
+        var invoiced = order.Lines.Where(line => quantities.ContainsKey(line.Id)).ToList();
+        var withoutReason = invoiced.Where(line => line.VatPercent == 0 && line.VatExemption is null).ToList();
         if (withoutReason.Count > 0)
         {
             return VatExemptionReasonMissing(withoutReason);
+        }
+
+        var withoutCategory = invoiced.Where(line => line.VatExemption is { Category: null }).ToList();
+        if (withoutCategory.Count > 0)
+        {
+            return VatCategoryMissing(withoutCategory);
+        }
+
+        // An e-invoice has one place for the reason of a category. A reason is known by its code, also when its text was corrected.
+        var competing = invoiced
+            .Where(line => line.VatExemption is not null)
+            .GroupBy(line => line.VatExemption!.Category)
+            .Where(category => category.Select(line => line.VatExemption!.Code).Distinct().Count() > 1)
+            .SelectMany(category => category)
+            .ToList();
+        if (competing.Count > 0)
+        {
+            return SeveralVatExemptionReasons(competing);
+        }
+
+        var withoutUnit = invoiced.Where(line => line.UnitOfMeasure is null).ToList();
+        if (withoutUnit.Count > 0)
+        {
+            return UnitOfMeasureMissing(withoutUnit);
         }
 
         var postingDate = request.PostingDate ?? today;
@@ -172,7 +197,7 @@ internal static class InvoiceEndpoints
                 return false;
             }
 
-            if (!await orders.TryInvoiceAsync(id, order.Version, quantities, cancellationToken))
+            if (!await orders.TryInvoiceAsync(order, quantities, cancellationToken))
             {
                 return false;
             }
@@ -236,15 +261,54 @@ internal static class InvoiceEndpoints
             detail: $"{detail} Nothing was invoiced (BR-22).",
             extensions: new Dictionary<string, object?> { ["code"] = $"invoicing.{party}_incomplete" });
 
-    /// <summary>Only a line added before items had a reason can lack it (BR-23).</summary>
+    /// <summary>Only a line added before items had a reason can lack it, and only while its item has none either (BR-23).</summary>
     private static ProblemHttpResult VatExemptionReasonMissing(IReadOnlyList<OrderLineToInvoice> lines) =>
         TypedResults.Problem(
             statusCode: StatusCodes.Status409Conflict,
             title: "The reason for a VAT exemption is missing.",
-            detail: "An invoice has to say why a line has no VAT, and it cannot be completed later. Nothing was invoiced (BR-23).",
+            detail: "An invoice has to say why a line has no VAT, and it cannot be completed later. Give the items of these lines a VAT exemption reason. Nothing was invoiced (BR-23).",
             extensions: new Dictionary<string, object?>
             {
                 ["code"] = "invoicing.vat_exemption_reason_missing",
+                ["lines"] = lines.Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId }).ToList(),
+            });
+
+    /// <summary>Only a line added before reasons had a category can lack it (BR-23).</summary>
+    private static ProblemHttpResult VatCategoryMissing(IReadOnlyList<OrderLineToInvoice> lines) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The VAT category is missing.",
+            detail: "These lines have a VAT exemption reason without its official VAT category. Finance enters the category of the reason, "
+                + "and the item of the line must still have that reason. Nothing was invoiced (BR-23).",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.vat_category_missing",
+                ["lines"] = lines.Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId, vatExemptionCode = line.VatExemption!.Code }).ToList(),
+            });
+
+    /// <summary>Two reasons share a VAT category (BR-26). The whole invoice is refused; which lines go together is for finance to say.</summary>
+    private static ProblemHttpResult SeveralVatExemptionReasons(IReadOnlyList<OrderLineToInvoice> lines) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Several VAT exemption reasons of one category.",
+            detail: "An invoice has at most one VAT exemption reason for every VAT category. Post one invoice for each reason. Nothing was invoiced (BR-26).",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.several_vat_exemption_reasons",
+                ["lines"] = lines
+                    .Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId, category = line.VatExemption!.Category, vatExemptionCode = line.VatExemption.Code })
+                    .ToList(),
+            });
+
+    /// <summary>Only a line added before items had a unit can lack it, and only while its item has none either (BR-25).</summary>
+    private static ProblemHttpResult UnitOfMeasureMissing(IReadOnlyList<OrderLineToInvoice> lines) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The unit of measure is missing.",
+            detail: "An invoice has to say what a quantity is in. Give the items of these lines a unit of measure. Nothing was invoiced (BR-25).",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.unit_of_measure_missing",
                 ["lines"] = lines.Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId }).ToList(),
             });
 

@@ -57,8 +57,8 @@ public class InvoicePdfTests(ApiFactory api)
         page.ShouldContain("Bulevar 1 11000 Beograd");
         page.ShouldContain("Matični broj: 07023014");
         page.ShouldContain("PIB: 100002887");
-        page.ShouldContain("1 BOLT Item BOLT 3 1.000,03 20% 3.000,09");
-        page.ShouldContain("2 BREAD Item BREAD 2,5 50,00 10% 125,00");
+        page.ShouldContain("1 BOLT Item BOLT 3 kom 1.000,03 20% 3.000,09");
+        page.ShouldContain("2 BREAD Item BREAD 2,5 kom 50,00 10% 125,00");
         page.ShouldContain("20% 3.000,09 600,02");
         page.ShouldContain("10% 125,00 12,50");
         page.ShouldContain("Ukupno 3.125,09 612,52");
@@ -84,7 +84,7 @@ public class InvoicePdfTests(ApiFactory api)
         page.ShouldContain("Due date: 5 Jul 2026");
         page.ShouldContain("Place of issue: Novi Sad");
         page.ShouldContain("Registration no.: 17162543");
-        page.ShouldContain("1 BOLT Šraf 2.5 1,000.03 20% 2,500.08");
+        page.ShouldContain("1 BOLT Šraf 2.5 kom 1,000.03 20% 2,500.08");
         page.ShouldContain("Total 2,500.08 500.02");
         page.ShouldContain("Amount due (RSD): 3,000.10");
         page.ShouldContain("Shipment Date of supply SHIP-00001 1 Jun 2026");
@@ -219,7 +219,7 @@ public class InvoicePdfTests(ApiFactory api)
         pages[^1].ShouldContain($"Strana {pages.Count} od {pages.Count}");
         pages[^1].ShouldContain("Stopa PDV Osnovica Iznos PDV 20% 56,00 11,20 Ukupno 56,00 11,20");
         pages[^1].ShouldContain("Za uplatu (RSD): 67,20");
-        string.Join(' ', pages).ShouldContain("56 ITEM56 Item ITEM56 1 1,00 20% 1,00");
+        string.Join(' ', pages).ShouldContain("56 ITEM56 Item ITEM56 1 kom 1,00 20% 1,00");
     }
 
     /// <summary>A prefix may contain a slash, which cannot be in a file name.</summary>

@@ -12,7 +12,7 @@ internal enum VatRate
 
 /// <summary>
 /// Something a tenant sells. BC equivalent: Item. The SKU (BC: No.) is fixed once created,
-/// because documents copy it (BR-08); name, price and VAT rate can change.
+/// because documents copy it (BR-08); name, price, VAT rate and unit of measure can change.
 /// </summary>
 internal sealed class Item : ITenantOwned
 {
@@ -26,7 +26,7 @@ internal sealed class Item : ITenantOwned
         Name = string.Empty;
     }
 
-    public Item(string sku, string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId)
+    public Item(string sku, string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId, Guid unitOfMeasureId)
     {
         Id = Guid.CreateVersion7();
         Sku = sku;
@@ -34,6 +34,7 @@ internal sealed class Item : ITenantOwned
         UnitPrice = unitPrice;
         VatRate = vatRate;
         VatExemptionReasonId = vatExemptionReasonId;
+        UnitOfMeasureId = unitOfMeasureId;
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -54,6 +55,12 @@ internal sealed class Item : ITenantOwned
     /// <summary>Why an exempt item has no VAT; every other item has none (BR-23). BC: VAT Clause Code.</summary>
     public Guid? VatExemptionReasonId { get; private set; }
 
+    /// <summary>
+    /// What the item's quantities and price are in (BR-25). Null only on an item from before units existed; it gets on
+    /// no order until it has one. BC: Base Unit of Measure.
+    /// </summary>
+    public Guid? UnitOfMeasureId { get; private set; }
+
     /// <summary>A blocked item cannot be added to an order, and a draft with it cannot be released (BR-11). Items are blocked rather than deleted; one with ledger entries can never be deleted (BR-12).</summary>
     public bool IsBlocked { get; private set; }
 
@@ -64,12 +71,13 @@ internal sealed class Item : ITenantOwned
     /// <summary>PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002).</summary>
     public uint Version { get; private set; }
 
-    public void Update(string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId)
+    public void Update(string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId, Guid unitOfMeasureId)
     {
         Name = name;
         UnitPrice = unitPrice;
         VatRate = vatRate;
         VatExemptionReasonId = vatExemptionReasonId;
+        UnitOfMeasureId = unitOfMeasureId;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

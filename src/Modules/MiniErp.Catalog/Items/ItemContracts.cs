@@ -3,9 +3,9 @@ namespace MiniErp.Catalog.Items;
 // Request and response shapes of /api/catalog/items. Nullable request fields let validation
 // report a missing value as a field error instead of a deserialisation failure.
 
-internal sealed record CreateItemRequest(string? Sku, string? Name, decimal? UnitPrice, VatRate? VatRate, Guid? VatExemptionReasonId);
+internal sealed record CreateItemRequest(string? Sku, string? Name, decimal? UnitPrice, VatRate? VatRate, Guid? VatExemptionReasonId, Guid? UnitOfMeasureId);
 
-internal sealed record UpdateItemRequest(string? Name, decimal? UnitPrice, VatRate? VatRate, Guid? VatExemptionReasonId);
+internal sealed record UpdateItemRequest(string? Name, decimal? UnitPrice, VatRate? VatRate, Guid? VatExemptionReasonId, Guid? UnitOfMeasureId);
 
 internal sealed record ItemResponse(
     Guid Id,
@@ -15,6 +15,7 @@ internal sealed record ItemResponse(
     VatRate VatRate,
     int VatPercent,
     Guid? VatExemptionReasonId,
+    Guid? UnitOfMeasureId,
     bool IsBlocked,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -27,6 +28,7 @@ internal sealed record ItemResponse(
         item.VatRate,
         (int)item.VatRate,
         item.VatExemptionReasonId,
+        item.UnitOfMeasureId,
         item.IsBlocked,
         item.CreatedAt,
         item.UpdatedAt);

@@ -32,7 +32,7 @@ internal sealed class StockTestData(ApiFactory api)
     public async Task<Guid> CreateItemAsync(Guid tenant, string sku, string name = "Item")
     {
         using var admin = api.CreateClientFor(tenant, "Admin");
-        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name, unitPrice = 1m, vatRate = "Standard" }, Ct);
+        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name, unitPrice = 1m, vatRate = "Standard", unitOfMeasureId = await Catalog.UnitOfMeasureTests.PieceAsync(admin) }, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
     }

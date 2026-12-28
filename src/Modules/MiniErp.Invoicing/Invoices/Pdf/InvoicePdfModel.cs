@@ -42,13 +42,13 @@ internal sealed record InvoicePdfModel(
         invoice.Lines
             .OrderBy(line => line.LineNo)
             .Select(line => new InvoicePdfLine(
-                line.LineNo, line.Sku, line.ItemName, Quantity(line.Quantity, labels), Amount(line.UnitPrice, labels), Percent(line.VatPercent, labels), Amount(line.NetAmount, labels)))
+                line.LineNo, line.Sku, line.ItemName, $"{Quantity(line.Quantity, labels)} {line.UnitOfMeasureCode}".Trim(), Amount(line.UnitPrice, labels), Percent(line.VatPercent, labels), Amount(line.NetAmount, labels)))
             .ToList(),
         invoice.VatAmounts
             .OrderByDescending(rate => rate.VatPercent)
             .Select(rate => new InvoicePdfVatAmount(Percent(rate.VatPercent, labels), Amount(rate.NetAmount, labels), Amount(rate.VatAmount, labels)))
             .ToList(),
-        // One reason is printed once, with the numbers of all its lines. Two texts under one code are two reasons: the
+        // One reason is printed once, with the numbers of all its lines. Two texts under one code are both printed: the
         // text was changed after the first line was added.
         invoice.Lines
             .Where(line => line.VatExemptionCode is not null)
@@ -80,6 +80,7 @@ internal sealed record InvoicePdfSeller(string Name, string Address, string City
 
 internal sealed record InvoicePdfCustomer(string Name, string Address, string City, string TaxId, string RegistrationNo);
 
+/// <param name="Quantity">With its unit, e.g. "7 kom"; invoices from before units existed have none.</param>
 internal sealed record InvoicePdfLine(
     int LineNo, string Sku, string ItemName, string Quantity, string UnitPrice, string VatPercent, string NetAmount);
 

@@ -42,7 +42,7 @@ internal static class ItemEndpoints
         items.MapPut("/{id:guid}", UpdateAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
             .WithName("UpdateItem")
-            .WithSummary("Changes name, price and VAT rate. Requires If-Match with the item's ETag.");
+            .WithSummary("Changes name, price, VAT rate and unit of measure. Requires If-Match with the item's ETag.");
 
         items.MapPost("/{id:guid}/block", BlockAsync)
             .RequireAuthorization(Permissions.CatalogWrite)
@@ -117,16 +117,16 @@ internal static class ItemEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        // Another tenant's reason is not found either (BR-13).
-        if (request.VatExemptionReasonId is { } reasonId && !await db.VatExemptionReasons.AnyAsync(r => r.Id == reasonId, cancellationToken))
+        errors = await FindUnknownAsync(db, request.UnitOfMeasureId!.Value, request.VatExemptionReasonId, cancellationToken);
+        if (errors.Count > 0)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["vatExemptionReasonId"] = ["VAT exemption reason not found."] });
+            return TypedResults.ValidationProblem(errors);
         }
 
         // Like a Code field in Business Central: "bolt-m8" is stored as "BOLT-M8", so SKUs that
         // differ only in case are the same SKU (and the unique index sees them as duplicates).
         var sku = request.Sku!.ToUpperInvariant();
-        var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId);
+        var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId, request.UnitOfMeasureId!.Value);
         Created<ItemResponse> created = null!;
 
         try
@@ -187,13 +187,13 @@ internal static class ItemEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        // Another tenant's reason is not found either (BR-13).
-        if (request.VatExemptionReasonId is { } reasonId && !await db.VatExemptionReasons.AnyAsync(r => r.Id == reasonId, cancellationToken))
+        errors = await FindUnknownAsync(db, request.UnitOfMeasureId!.Value, request.VatExemptionReasonId, cancellationToken);
+        if (errors.Count > 0)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["vatExemptionReasonId"] = ["VAT exemption reason not found."] });
+            return TypedResults.ValidationProblem(errors);
         }
 
-        item.Update(request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId);
+        item.Update(request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId, request.UnitOfMeasureId!.Value);
 
         try
         {
@@ -208,6 +208,24 @@ internal static class ItemEndpoints
 
         ConcurrencyHeaders.SetETag(response, item.Version);
         return TypedResults.Ok(ItemResponse.From(item));
+    }
+
+    /// <summary>What the item refers to and the tenant does not have, keyed by field. Another tenant's rows are not found either (BR-13).</summary>
+    private static async Task<Dictionary<string, string[]>> FindUnknownAsync(
+        CatalogDbContext db, Guid unitOfMeasureId, Guid? vatExemptionReasonId, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (!await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitOfMeasureId, cancellationToken))
+        {
+            errors["unitOfMeasureId"] = ["Unit of measure not found."];
+        }
+
+        if (vatExemptionReasonId is { } reasonId && !await db.VatExemptionReasons.AnyAsync(r => r.Id == reasonId, cancellationToken))
+        {
+            errors["vatExemptionReasonId"] = ["VAT exemption reason not found."];
+        }
+
+        return errors;
     }
 
     private static Task<Results<NoContent, NotFound, ProblemHttpResult>> BlockAsync(

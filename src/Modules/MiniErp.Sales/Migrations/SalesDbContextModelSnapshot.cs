@@ -319,6 +319,16 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("UnitOfMeasureCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("unit_of_measure_code");
+
+                    b.Property<string>("UnitOfMeasureOfficialCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("unit_of_measure_official_code");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -328,6 +338,11 @@ namespace MiniErp.Sales.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("vat_amount");
+
+                    b.Property<string>("VatExemptionCategory")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("vat_exemption_category");
 
                     b.Property<string>("VatExemptionCode")
                         .HasMaxLength(30)

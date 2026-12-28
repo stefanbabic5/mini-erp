@@ -81,12 +81,26 @@ internal static class SalesOrderLineEndpoints
             return SalesOrderProblems.Conflict("catalog.item_blocked", "The item is blocked.", "A blocked item cannot be added to an order (BR-11).");
         }
 
-        // An item entered before items had a reason. The line keeps its copy, so the order could never be invoiced.
+        // An item entered before items had a reason. A new line has to be complete; an invoice completes only lines from before BR-23.
         if (item.VatPercent == 0 && item.VatExemption is null)
         {
             return SalesOrderProblems.Conflict(
                 "sales.vat_exemption_reason_missing", "The item has no reason for its VAT exemption.",
                 "Give the item a VAT exemption reason first; an invoice has to name it (BR-23).");
+        }
+
+        if (item.VatExemption is { Category: null })
+        {
+            return SalesOrderProblems.Conflict(
+                "sales.vat_category_missing", "The item's VAT exemption reason has no VAT category.",
+                $"Finance enters the category of reason {item.VatExemption.Code} first; an e-invoice has to name it (BR-23).");
+        }
+
+        // An item entered before items had a unit.
+        if (item.UnitOfMeasure is null)
+        {
+            return SalesOrderProblems.Conflict(
+                "sales.unit_of_measure_missing", "The item has no unit of measure.", "Give the item a unit of measure first; an invoice has to name it (BR-25).");
         }
 
         if (draft.Lines.Any(line => line.ItemId == item.Id))

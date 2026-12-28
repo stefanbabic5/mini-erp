@@ -1,11 +1,12 @@
 using MiniErp.Catalog.Contracts;
 using MiniErp.Platform.Database;
+using MiniErp.Sales.Contracts;
 
 namespace MiniErp.Sales.Orders;
 
 /// <summary>
 /// One line of a sales order: an item, how much of it and at what price. BC: Sales Line. The SKU,
-/// name, price, VAT rate and exemption are copied when the line is added, so later catalog changes do not change
+/// name, price, unit, VAT rate and exemption are copied when the line is added, so later catalog changes do not change
 /// the order (BR-08). The price starts as the item's and can be agreed per order, like Unit Price in BC.
 /// Change it only through <see cref="SalesOrder"/>, which keeps the order's totals in step.
 /// </summary>
@@ -15,7 +16,10 @@ internal sealed class SalesOrderLine : ITenantOwned
     public const int MaxItemNameLength = 100;
     public const int MaxVatRateLength = 20;
     public const int MaxVatExemptionCodeLength = 30;
+    public const int MaxVatExemptionCategoryLength = 2;
     public const int MaxVatExemptionTextLength = 500;
+    public const int MaxUnitOfMeasureCodeLength = 10;
+    public const int MaxUnitOfMeasureOfficialCodeLength = 3;
 
     /// <summary>The database's own guard for BR-04 and BR-16, whatever the code does: never more shipped and closed than ordered.</summary>
     public const string ShippedAndClosedWithinQuantityConstraint = "ck_sales_order_lines_shipped_and_closed_within_quantity";
@@ -42,8 +46,11 @@ internal sealed class SalesOrderLine : ITenantOwned
         VatRate = item.VatRate;
         VatPercent = item.VatPercent;
         VatExemptionCode = item.VatExemption?.Code;
+        VatExemptionCategory = item.VatExemption?.Category;
         VatExemptionTextSr = item.VatExemption?.TextSr;
         VatExemptionTextEn = item.VatExemption?.TextEn;
+        UnitOfMeasureCode = item.UnitOfMeasure?.Code;
+        UnitOfMeasureOfficialCode = item.UnitOfMeasure?.OfficialCode;
         Change(quantity, unitPrice, amounts);
     }
 
@@ -64,6 +71,11 @@ internal sealed class SalesOrderLine : ITenantOwned
     public string ItemName { get; private set; }
 
     public decimal Quantity { get; private set; }
+
+    /// <summary>What the quantities are in, by the tenant's own code; null only on a line from before units existed (BR-25).</summary>
+    public string? UnitOfMeasureCode { get; private set; }
+
+    public string? UnitOfMeasureOfficialCode { get; private set; }
 
     /// <summary>How much of <see cref="Quantity"/> has left the warehouse, over all shipments.</summary>
     public decimal QuantityShipped { get; private set; }
@@ -92,6 +104,9 @@ internal sealed class SalesOrderLine : ITenantOwned
     /// <summary>Official code of the reason why the line has no VAT; null for a line with VAT (BR-23).</summary>
     public string? VatExemptionCode { get; private set; }
 
+    /// <summary>The official VAT category of the reason, e.g. E. Null also on an exempt line from before categories existed.</summary>
+    public string? VatExemptionCategory { get; private set; }
+
     public string? VatExemptionTextSr { get; private set; }
 
     public string? VatExemptionTextEn { get; private set; }
@@ -114,6 +129,25 @@ internal sealed class SalesOrderLine : ITenantOwned
     public void Ship(decimal quantity) => QuantityShipped += quantity;
 
     public void Invoice(decimal quantity) => QuantityInvoiced += quantity;
+
+    /// <summary>Fills in what a line from before BR-23 or BR-25 lacks. What it already has stays.</summary>
+    public void Complete(OrderLineUnitOfMeasure? unitOfMeasure, OrderLineVatExemption? vatExemption)
+    {
+        if (UnitOfMeasureCode is null)
+        {
+            UnitOfMeasureCode = unitOfMeasure?.Code;
+            UnitOfMeasureOfficialCode = unitOfMeasure?.OfficialCode;
+        }
+
+        if (VatExemptionCode is null)
+        {
+            VatExemptionCode = vatExemption?.Code;
+            VatExemptionTextSr = vatExemption?.TextSr;
+            VatExemptionTextEn = vatExemption?.TextEn;
+        }
+
+        VatExemptionCategory ??= vatExemption?.Category;
+    }
 
     /// <summary>Gives up what is still to be shipped.</summary>
     public void Close() => QuantityClosed += QuantityOutstanding;

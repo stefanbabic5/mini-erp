@@ -41,7 +41,10 @@ internal sealed record AddSalesOrderLineRequest(Guid? ItemId, decimal? Quantity,
 internal sealed record UpdateSalesOrderLineRequest(decimal? Quantity, decimal? UnitPrice);
 
 /// <summary>Why a line has no VAT (BR-23).</summary>
-internal sealed record SalesOrderLineVatExemptionResponse(string Code, string TextSr, string TextEn);
+internal sealed record SalesOrderLineVatExemptionResponse(string Code, string? Category, string TextSr, string TextEn);
+
+/// <summary>What the quantities of a line are in (BR-25).</summary>
+internal sealed record SalesOrderLineUnitOfMeasureResponse(string Code, string OfficialCode);
 
 internal sealed record SalesOrderLineResponse(
     Guid Id,
@@ -49,6 +52,7 @@ internal sealed record SalesOrderLineResponse(
     Guid ItemId,
     string Sku,
     string ItemName,
+    SalesOrderLineUnitOfMeasureResponse? UnitOfMeasure,
     decimal Quantity,
     decimal QuantityShipped,
     decimal QuantityClosed,
@@ -69,6 +73,7 @@ internal sealed record SalesOrderLineResponse(
         line.ItemId,
         line.Sku,
         line.ItemName,
+        line.UnitOfMeasureCode is null ? null : new SalesOrderLineUnitOfMeasureResponse(line.UnitOfMeasureCode, line.UnitOfMeasureOfficialCode!),
         line.Quantity,
         line.QuantityShipped,
         line.QuantityClosed,
@@ -78,7 +83,9 @@ internal sealed record SalesOrderLineResponse(
         line.UnitPrice,
         line.VatRate,
         line.VatPercent,
-        line.VatExemptionCode is null ? null : new SalesOrderLineVatExemptionResponse(line.VatExemptionCode, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
+        line.VatExemptionCode is null
+            ? null
+            : new SalesOrderLineVatExemptionResponse(line.VatExemptionCode, line.VatExemptionCategory, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
         line.NetAmount,
         line.VatAmount,
         line.GrossAmount);

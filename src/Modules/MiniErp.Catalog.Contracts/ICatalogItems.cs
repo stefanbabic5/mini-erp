@@ -24,9 +24,24 @@ public interface ICatalogItems
 /// <paramref name="VatRate"/> is the category's name (e.g. <c>Standard</c>) and
 /// <paramref name="VatPercent"/> what it means today (20); a document copies both (BR-08).
 /// <paramref name="VatExemption"/> is set for an exempt item, and a document copies it too (BR-23).
+/// <paramref name="UnitOfMeasure"/> is null only for an item from before units existed; a document copies it (BR-25).
 /// </summary>
 public sealed record CatalogItem(
-    Guid Id, string Sku, string Name, bool IsBlocked, decimal UnitPrice, string VatRate, decimal VatPercent, CatalogVatExemption? VatExemption);
+    Guid Id,
+    string Sku,
+    string Name,
+    bool IsBlocked,
+    decimal UnitPrice,
+    string VatRate,
+    decimal VatPercent,
+    CatalogVatExemption? VatExemption,
+    CatalogUnitOfMeasure? UnitOfMeasure);
 
-/// <summary>Why an item has no VAT: the official code and the text for an invoice in Serbian and in English.</summary>
-public sealed record CatalogVatExemption(string Code, string TextSr, string TextEn);
+/// <summary>What an item is counted in: the tenant's own code (e.g. kom) and the official one for e-invoices (e.g. H87).</summary>
+public sealed record CatalogUnitOfMeasure(string Code, string OfficialCode);
+
+/// <summary>
+/// Why an item has no VAT: the official code, the official VAT category (e.g. <c>E</c>; null only while a reason from
+/// before categories existed has none) and the text for an invoice in Serbian and in English.
+/// </summary>
+public sealed record CatalogVatExemption(string Code, string? Category, string TextSr, string TextEn);

@@ -14,7 +14,10 @@ internal sealed record PostInvoiceLineRequest(Guid? SalesOrderLineId, decimal? Q
 internal sealed record InvoiceLineShipmentResponse(Guid ShipmentId, string ShipmentNo, DateTimeOffset ShippedAt, decimal Quantity);
 
 /// <summary>Why a line has no VAT (BR-23).</summary>
-internal sealed record InvoiceLineVatExemptionResponse(string Code, string TextSr, string TextEn);
+internal sealed record InvoiceLineVatExemptionResponse(string Code, string? Category, string TextSr, string TextEn);
+
+/// <summary>What the quantity of a line is in (BR-25).</summary>
+internal sealed record InvoiceLineUnitOfMeasureResponse(string Code, string OfficialCode);
 
 internal sealed record InvoiceLineResponse(
     int LineNo,
@@ -23,6 +26,7 @@ internal sealed record InvoiceLineResponse(
     string Sku,
     string ItemName,
     decimal Quantity,
+    InvoiceLineUnitOfMeasureResponse? UnitOfMeasure,
     decimal UnitPrice,
     string VatRate,
     decimal VatPercent,
@@ -99,10 +103,13 @@ internal sealed record InvoiceResponse(
                 line.Sku,
                 line.ItemName,
                 line.Quantity,
+                line.UnitOfMeasureCode is null ? null : new InvoiceLineUnitOfMeasureResponse(line.UnitOfMeasureCode, line.UnitOfMeasureOfficialCode!),
                 line.UnitPrice,
                 line.VatRate,
                 line.VatPercent,
-                line.VatExemptionCode is null ? null : new InvoiceLineVatExemptionResponse(line.VatExemptionCode, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
+                line.VatExemptionCode is null
+                    ? null
+                    : new InvoiceLineVatExemptionResponse(line.VatExemptionCode, line.VatExemptionCategory, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
                 line.NetAmount,
                 line.Shipments
                     .OrderBy(shipment => shipment.ShippedAt).ThenBy(shipment => shipment.ShipmentId)

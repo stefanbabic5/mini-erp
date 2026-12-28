@@ -163,7 +163,10 @@ internal sealed class PostedInvoiceLine : ITenantOwned
     public const int MaxItemNameLength = 100;
     public const int MaxVatRateLength = 20;
     public const int MaxVatExemptionCodeLength = 30;
+    public const int MaxVatExemptionCategoryLength = 2;
     public const int MaxVatExemptionTextLength = 500;
+    public const int MaxUnitOfMeasureCodeLength = 10;
+    public const int MaxUnitOfMeasureOfficialCodeLength = 3;
 
     private readonly List<PostedInvoiceLineShipment> _shipments = [];
 
@@ -185,10 +188,13 @@ internal sealed class PostedInvoiceLine : ITenantOwned
         Sku = orderLine.Sku;
         ItemName = orderLine.ItemName;
         Quantity = charged.Sum(shipment => shipment.Quantity);
+        UnitOfMeasureCode = orderLine.UnitOfMeasure?.Code;
+        UnitOfMeasureOfficialCode = orderLine.UnitOfMeasure?.OfficialCode;
         UnitPrice = orderLine.UnitPrice;
         VatRate = orderLine.VatRate;
         VatPercent = orderLine.VatPercent;
         VatExemptionCode = orderLine.VatExemption?.Code;
+        VatExemptionCategory = orderLine.VatExemption?.Category;
         VatExemptionTextSr = orderLine.VatExemption?.TextSr;
         VatExemptionTextEn = orderLine.VatExemption?.TextEn;
 
@@ -216,6 +222,11 @@ internal sealed class PostedInvoiceLine : ITenantOwned
 
     public decimal Quantity { get; private set; }
 
+    /// <summary>What the quantity is in, by the tenant's own code; null only on an invoice from before units existed (BR-25).</summary>
+    public string? UnitOfMeasureCode { get; private set; }
+
+    public string? UnitOfMeasureOfficialCode { get; private set; }
+
     public decimal UnitPrice { get; private set; }
 
     /// <summary>The name of the VAT category, e.g. Standard.</summary>
@@ -225,6 +236,9 @@ internal sealed class PostedInvoiceLine : ITenantOwned
 
     /// <summary>Official code of the reason why the line has no VAT; null for a line with VAT (BR-23).</summary>
     public string? VatExemptionCode { get; private set; }
+
+    /// <summary>The official VAT category of the reason, e.g. E. Null also on an exempt line from before categories existed.</summary>
+    public string? VatExemptionCategory { get; private set; }
 
     public string? VatExemptionTextSr { get; private set; }
 

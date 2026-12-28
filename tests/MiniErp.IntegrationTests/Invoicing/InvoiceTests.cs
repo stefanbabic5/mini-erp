@@ -456,7 +456,7 @@ public class InvoiceTests(ApiFactory api)
 
         await ChangeAsync(admin, CompanyUrl, new { name = "Novo ime d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Nova 3", postalCode = "24000", city = "Subotica" });
         await ChangeAsync(admin, $"/api/sales/customers/{company.CustomerId}", new { name = "Drugi kupac d.o.o.", taxId = "100002887", registrationNo = "07023014", address = "Druga 4", postalCode = "18000", city = "Nis" });
-        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { sku = "BOLT", name = "Renamed", unitPrice = 99m, vatRate = "Reduced" });
+        await ChangeAsync(admin, $"/api/catalog/items/{bolt}", new { sku = "BOLT", name = "Renamed", unitPrice = 99m, vatRate = "Reduced", unitOfMeasureId = await Catalog.UnitOfMeasureTests.PieceAsync(admin) });
         order = await _orders.ReadOrderAsync(company, order.Id);
         var second = await ReadAsync(await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m)));
 
@@ -599,12 +599,6 @@ public class InvoiceTests(ApiFactory api)
 
         await _orders.ShouldBeUnchangedAsync(owner, order);
         (await ReadAsync(await InvoiceAsync(intruderClient, own, null, (own.Lines[0].Id, 1m)))).No.ShouldBe(Number(1));
-    }
-
-    private static async Task ChangeAsync(HttpClient client, string url, object body)
-    {
-        var current = await client.GetAsync(url, Ct);
-        (await SendAsync(client, HttpMethod.Put, url, current.Headers.ETag!.Tag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     private static string Number(int no) => $"INV-{Today.Year % 100:D2}-{no:D5}";

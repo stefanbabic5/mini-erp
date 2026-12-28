@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Catalog.Items;
+using MiniErp.Catalog.Units;
 using MiniErp.Catalog.VatExemptions;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
@@ -17,6 +18,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<Item> Items => Set<Item>();
 
+    public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
+
     public DbSet<VatExemptionReason> VatExemptionReasons => Set<VatExemptionReason>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -30,8 +33,19 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             item.Property(i => i.Name).HasMaxLength(Item.MaxNameLength);
             item.Property(i => i.UnitPrice).HasPrecision(18, 2);
             item.Property(i => i.VatRate).HasConversion<string>().HasMaxLength(10);
+            item.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(i => i.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
             item.HasOne<VatExemptionReason>().WithMany().HasForeignKey(i => i.VatExemptionReasonId).OnDelete(DeleteBehavior.Restrict);
             item.Property(i => i.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<UnitOfMeasure>(unit =>
+        {
+            unit.ToTable("units_of_measure");
+            unit.HasKey(u => u.Id);
+            unit.HasIndex(u => new { u.TenantId, u.Code }).IsUnique();
+            unit.Property(u => u.Code).HasMaxLength(UnitOfMeasure.MaxCodeLength);
+            unit.Property(u => u.OfficialCode).HasMaxLength(UnitOfMeasure.MaxOfficialCodeLength);
+            unit.Property(u => u.Version).IsRowVersion();
         });
 
         modelBuilder.Entity<VatExemptionReason>(reason =>
@@ -40,6 +54,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             reason.HasKey(r => r.Id);
             reason.HasIndex(r => new { r.TenantId, r.Code }).IsUnique();
             reason.Property(r => r.Code).HasMaxLength(VatExemptionReason.MaxCodeLength);
+            reason.Property(r => r.Category).HasMaxLength(VatExemptionReason.MaxCategoryLength);
             reason.Property(r => r.TextSr).HasMaxLength(VatExemptionReason.MaxTextLength);
             reason.Property(r => r.TextEn).HasMaxLength(VatExemptionReason.MaxTextLength);
             reason.Property(r => r.Version).IsRowVersion();

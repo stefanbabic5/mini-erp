@@ -15,7 +15,7 @@ public class ItemEndpointTests(ApiFactory api)
     private const string Url = "/api/catalog/items";
 
     internal sealed record Item(
-        Guid Id, string Sku, string Name, decimal UnitPrice, string VatRate, int VatPercent, bool IsBlocked);
+        Guid Id, string Sku, string Name, decimal UnitPrice, string VatRate, int VatPercent, Guid UnitOfMeasureId, bool IsBlocked);
 
     internal sealed record ItemPage(Item[] Items, int Skip, int Take, int Total);
 
@@ -26,14 +26,14 @@ public class ItemEndpointTests(ApiFactory api)
     {
         using var warehouse = api.CreateClientFor(Guid.NewGuid(), "Warehouse");
 
-        var created = await warehouse.PostAsJsonAsync(Url, NewItem("BOLT-M8", unitPrice: 12.50m), Ct);
+        var created = await warehouse.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(warehouse), "BOLT-M8", unitPrice: 12.50m), Ct);
 
         created.StatusCode.ShouldBe(HttpStatusCode.Created);
         created.Headers.ETag.ShouldNotBeNull();
         var item = await created.Content.ReadFromJsonAsync<Item>(Ct);
         item.ShouldNotBeNull();
         created.Headers.Location!.ToString().ShouldBe($"{Url}/{item.Id}");
-        item.ShouldBe(new Item(item.Id, "BOLT-M8", "Bolt M8", 12.50m, "Standard", 20, IsBlocked: false));
+        item.ShouldBe(new Item(item.Id, "BOLT-M8", "Bolt M8", 12.50m, "Standard", 20, item.UnitOfMeasureId, IsBlocked: false));
 
         var read = await warehouse.GetFromJsonAsync<Item>($"{Url}/{item.Id}", Ct);
         read.ShouldBe(item);
@@ -63,7 +63,7 @@ public class ItemEndpointTests(ApiFactory api)
         var (item, etag) = await CreateWithETagAsync(tenant, "LOCKED-1");
         using var client = api.CreateClientFor(tenant, role);
 
-        (await client.PostAsJsonAsync(Url, NewItem("NEW-1"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync(Url, NewItem(Guid.NewGuid(), "NEW-1"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await PutAsync(client, item.Id, etag, NewUpdate())).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await client.PostAsync($"{Url}/{item.Id}/block", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
@@ -75,7 +75,7 @@ public class ItemEndpointTests(ApiFactory api)
         await CreateAsync(tenant, "DUP-1");
         using var admin = api.CreateClientFor(tenant, "Admin");
 
-        var response = await admin.PostAsJsonAsync(Url, NewItem("DUP-1"), Ct);
+        var response = await admin.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(admin), "DUP-1"), Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -87,7 +87,7 @@ public class ItemEndpointTests(ApiFactory api)
     {
         using var admin = api.CreateClientFor(Guid.NewGuid(), "Admin");
 
-        var response = await admin.PostAsJsonAsync(Url, NewItem(" bolt-m8 "), Ct);
+        var response = await admin.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(admin), " bolt-m8 "), Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         (await response.Content.ReadFromJsonAsync<Item>(Ct))!.Sku.ShouldBe("BOLT-M8");
@@ -100,7 +100,7 @@ public class ItemEndpointTests(ApiFactory api)
         await CreateAsync(tenant, "CASE-1");
         using var admin = api.CreateClientFor(tenant, "Admin");
 
-        var response = await admin.PostAsJsonAsync(Url, NewItem("case-1"), Ct);
+        var response = await admin.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(admin), "case-1"), Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
@@ -111,7 +111,7 @@ public class ItemEndpointTests(ApiFactory api)
         await CreateAsync(Guid.NewGuid(), "SHARED-1");
 
         using var other = api.CreateClientFor(Guid.NewGuid(), "Admin");
-        var response = await other.PostAsJsonAsync(Url, NewItem("SHARED-1"), Ct);
+        var response = await other.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(other), "SHARED-1"), Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
     }
@@ -127,6 +127,7 @@ public class ItemEndpointTests(ApiFactory api)
         { "unitPrice", new { sku = "OK-1", name = "X", unitPrice = 1.005m, vatRate = "Standard" } },
         { "unitPrice", new { sku = "OK-1", name = "X", vatRate = "Standard" } },
         { "vatRate", new { sku = "OK-1", name = "X", unitPrice = 1m } },
+        { "unitOfMeasureId", new { sku = "OK-1", name = "X", unitPrice = 1m, vatRate = "Standard" } },
     };
 
     [Theory]
@@ -149,7 +150,7 @@ public class ItemEndpointTests(ApiFactory api)
         var (item, etag) = await CreateWithETagAsync(tenant, "UPD-1");
         using var warehouse = api.CreateClientFor(tenant, "Warehouse");
 
-        var response = await PutAsync(warehouse, item.Id, etag, new { name = "Renamed", unitPrice = 99.99m, vatRate = "Reduced" });
+        var response = await PutAsync(warehouse, item.Id, etag, new { name = "Renamed", unitPrice = 99.99m, vatRate = "Reduced", unitOfMeasureId = item.UnitOfMeasureId });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.ETag!.Tag.ShouldNotBe(etag);
@@ -165,11 +166,11 @@ public class ItemEndpointTests(ApiFactory api)
         using var warehouse = api.CreateClientFor(tenant, "Warehouse");
 
         // Someone else changes the item first...
-        (await PutAsync(warehouse, item.Id, staleETag, new { name = "First change", unitPrice = 1m, vatRate = "Standard" }))
+        (await PutAsync(warehouse, item.Id, staleETag, new { name = "First change", unitPrice = 1m, vatRate = "Standard", unitOfMeasureId = item.UnitOfMeasureId }))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // ...so a change based on the old version must not overwrite theirs.
-        var response = await PutAsync(warehouse, item.Id, staleETag, new { name = "Lost update", unitPrice = 2m, vatRate = "Standard" });
+        var response = await PutAsync(warehouse, item.Id, staleETag, new { name = "Lost update", unitPrice = 2m, vatRate = "Standard", unitOfMeasureId = item.UnitOfMeasureId });
 
         response.StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
         (await warehouse.GetFromJsonAsync<Item>($"{Url}/{item.Id}", Ct))!.Name.ShouldBe("First change");
@@ -258,8 +259,8 @@ public class ItemEndpointTests(ApiFactory api)
         stillThere.ShouldBe(item);
     }
 
-    private static object NewItem(string sku, string name = "Bolt M8", decimal unitPrice = 10m, string vatRate = "Standard") =>
-        new { sku, name, unitPrice, vatRate };
+    private static object NewItem(Guid unitOfMeasureId, string sku, string name = "Bolt M8", decimal unitPrice = 10m, string vatRate = "Standard") =>
+        new { sku, name, unitPrice, vatRate, unitOfMeasureId };
 
     private static object NewUpdate() => new { name = "Changed", unitPrice = 5m, vatRate = "Reduced" };
 
@@ -269,7 +270,7 @@ public class ItemEndpointTests(ApiFactory api)
     private async Task<(Item Item, string ETag)> CreateWithETagAsync(Guid tenant, string sku, string name = "Bolt M8")
     {
         using var admin = api.CreateClientFor(tenant, "Admin");
-        var response = await admin.PostAsJsonAsync(Url, NewItem(sku, name), Ct);
+        var response = await admin.PostAsJsonAsync(Url, NewItem(await UnitOfMeasureTests.PieceAsync(admin), sku, name), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var item = await response.Content.ReadFromJsonAsync<Item>(Ct);
         return (item!, response.Headers.ETag!.Tag);
