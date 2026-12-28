@@ -332,6 +332,16 @@ the permission, and one more line in the entity's cross-tenant test.
 4. The calling module references only the contracts project and takes the interface as a
    handler parameter.
 
+**Work after a commit** (BR-24, ADR-0019; a call to another system, never made inside a transaction). Nothing
+uses it yet; `OutboxTests` shows both ends:
+
+1. Inside `CrossModuleTransaction.RunAsync`, call `IOutbox.AddAsync(type, payload)`. The payload is ids of
+   documents that do not change.
+2. Implement `IOutboxHandler` in the module. It is idempotent (the same message can come twice), passes its
+   cancellation token on, and throws when the attempt failed. The current tenant is the message's.
+3. Register it as an `OutboxHandlerRegistration`, one per type. That record is internal to Platform: the
+   first module with a handler adds a public registration method to `OutboxRegistration`.
+
 **A posted document** (built twice: `Inventory/Receipts/`, then `Inventory/Adjustments/`;
 copy the second when stock can go down). Every posting leaves an immutable document with
 lines next to its ledger entries.

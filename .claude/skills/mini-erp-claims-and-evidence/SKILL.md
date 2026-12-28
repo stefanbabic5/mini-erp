@@ -54,7 +54,7 @@ A claim may be made when all four hold:
    reproduces them.
 
 If a claim fails one of these, either narrow it until it passes, or label it:
-"planned (phase 3)", "decided in ADR-0005, not built yet".
+"planned (phase 3)", "decided in ADR-0003, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
 visitor reads, and nothing in the repository checks it. On 2026-12-26 it reads:
@@ -73,7 +73,7 @@ unless another command is given.
 
 | Claim (README wording or equivalent) | Proof | Scope limit to keep in the wording |
 |---|---|---|
-| The tenant comes only from the access token | `HttpTenantContext` in `src/MiniErp.Platform/Security/TenantContext.cs`; `Token_without_tenant_answers_403`, `Token_with_invalid_tenant_answers_403` | |
+| In a request the tenant comes only from the access token | `CurrentTenantContext` in `src/MiniErp.Platform/Security/TenantContext.cs`; `Token_without_tenant_answers_403`, `Token_with_invalid_tenant_answers_403` | |
 | A query filter adds the tenant to every query | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows`, `Every_entity_of_every_module_is_tenant_owned` | raw SQL must filter itself |
 | Writes to another tenant's rows are refused | `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing_another_tenants_row_is_refused_even_past_the_filter`, `BR13_deleting_another_tenants_row_is_refused_even_past_the_filter` | |
 | Another tenant's item, customer, warehouse or sales order answers 404 on every endpoint | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed` | name the resources; see §3 for "every endpoint" |
@@ -107,7 +107,8 @@ unless another command is given.
 | A `POST` repeated with the same `Idempotency-Key` does its work once and returns the original response (BR-14) | `BR14_every_post_can_be_repeated_and_does_its_work_once` (every `POST`, one after the other), `BR14_repeating_a_posting_returns_the_original_response_and_posts_once`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer`, `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all` | in parallel only for receipts, adjustments, customers, order lines and releases (`BR14_parallel_requests_with_one_key_all_get_the_answer_of_the_one_that_did_the_work`) |
 | An operation across Sales and Inventory is saved whole or not at all (ADR-0013) | `CrossModuleTransactionTests`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines` | |
 | A release and a block of its customer, item or warehouse wait for each other (ADR-0014) | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress` | releases; a shipment and a block of its customer too (`BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`); creating an order, adding a line and posting a receipt read the flag without a lock |
-| Eighteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0005 is not built; ADR-0009 is built for invoices, not for credit memos |
+| Work for after a commit is saved with it and done at least once in the background; 12 dispatchers empty an outbox of 60 messages and process each once (BR-24) | the `BR24_` tests in `OutboxTests` and `OutboxEndpointTests` | nothing in the application sends a message yet; the handlers are the tests' |
+| Nineteen ADRs, each with rejected alternatives | `ls docs/adr/` | ADR-0009 is built for invoices, not for credit memos |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
@@ -120,7 +121,7 @@ are the goals in specification §1.
 
 | Do not say | Why not | What unlocks it |
 |---|---|---|
-| "Transactional outbox", "resilient integration with a flaky external service", "at-least-once delivery" (goals G3, G4) | ADR-0005 only | phase 3 acceptance test with the simulator |
+| "Resilient integration with a flaky external service", "e-invoices are sent through the outbox" (goals G3, G4) | the outbox works, but nothing uses it and there is no external service | phase 3 acceptance test with the simulator |
 | "Handles N requests per second", any latency or throughput number | no load test has been run | phase 4: k6 run with the numbers and the command published |
 | "Row-level security" | a phase 4 stretch item | policies plus a test with raw SQL |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |

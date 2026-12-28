@@ -52,6 +52,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` �
 | `Logging:LogLevel:Default` / `Microsoft.AspNetCore` | `Information` / `Warning` | same | ASP.NET Core logging | framework defaults |
 | `AllowedHosts` | `*` | inherited | ASP.NET Core host filtering | |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability` | no telemetry is exported (by design) |
+| `Outbox:PollInterval`, `Outbox:HandlerTimeout`, `Outbox:MaxAttempts` | not set | not set | `OutboxRegistration.AddOutboxDispatcher` (`OutboxOptions`) | defaults in code: 5 seconds, 30 seconds, 8. Times are `hh:mm:ss`, at most an hour (a bare `60` means 60 days); a value out of range stops the start-up. The lease is twice `HandlerTimeout` (ADR-0019) |
 
 The development connection string and the absence of secrets are deliberate: the
 values are local defaults that match `compose.yaml`. Nothing here is a real credential.
@@ -190,10 +191,11 @@ change (tests, specification), not as configuration.
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
-| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
+| Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
+| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `platform.outbox.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
-| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `VatExemptionReasonEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
+| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `VatExemptionReasonEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs`, `OutboxEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
 | Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs`, `VatExemptionReason.cs` | SKU 20, item name 100; customer name 100, address 200, postal code 5, city 100 (`SerbianAddress.cs`), email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; VAT exemption code 30, text 500; adjustment reason 200; document number 20, posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
@@ -212,6 +214,7 @@ changes it with `PUT /api/platform/number-series/{code}`, and for a yearly serie
   `/docker-entrypoint-initdb.d` (the test project copies it to `postgres-init/` in its output);
 - before the API starts, `MigratorRegistration.AddMiniErpMigrator` applies the migrations as the owner;
 - environment `Development` (so OpenAPI is served);
+- no outbox dispatcher runs, because its clean-up would delete the messages of other tests; `OutboxTests` starts its own;
 - `ConnectionStrings:MiniErp` → the Testcontainers PostgreSQL, logged in as `mini_erp_app`;
 - JWT validation → issuer `https://tests.mini-erp.invalid`, audience `mini-erp-api`, the
   test signing key from `TestTokens`. Keycloak is never contacted.

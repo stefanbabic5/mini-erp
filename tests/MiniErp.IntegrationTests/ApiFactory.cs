@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using MiniErp.Migrator;
 using MiniErp.Platform.Database;
+using MiniErp.Platform.Outbox;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -97,6 +98,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseEnvironment("Development");
         builder.UseSetting($"ConnectionStrings:{DatabaseRegistration.ConnectionStringName}", ApplicationConnectionString);
+
+        // No dispatcher in the hosts of the tests. They share one database, and some have their clock in another
+        // year, so their clean-up would delete the messages of other tests. Single: the API must register one.
+        builder.ConfigureTestServices(services =>
+            services.Remove(services.Single(service => service.ImplementationType == typeof(OutboxDispatcher))));
 
         builder.ConfigureTestServices(services =>
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>

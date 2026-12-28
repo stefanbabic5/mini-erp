@@ -47,6 +47,7 @@ public static class RolePermissions
                 Permissions.OrdersRead,
                 Permissions.InvoicesRead,
                 Permissions.InvoicesWrite,
+                Permissions.OutboxManage,
             },
         };
 

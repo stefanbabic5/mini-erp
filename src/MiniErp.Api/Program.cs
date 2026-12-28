@@ -6,6 +6,7 @@ using MiniErp.Invoicing;
 using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
+using MiniErp.Platform.Outbox;
 using MiniErp.Platform.Security;
 using MiniErp.Sales;
 using Scalar.AspNetCore;
@@ -34,6 +35,8 @@ builder.Services
     .AddInventoryModule()
     .AddSalesModule()
     .AddInvoicingModule();
+
+builder.Services.AddOutboxDispatcher(builder.Configuration);
 
 var app = builder.Build();
 

@@ -25,8 +25,8 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-28: Catalog has items and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing has posted invoices. The outbox
-is **decided but not built** (§6).
+Invoicing has posted invoices. Platform has the outbox, which nothing uses yet: the submission of
+e-invoices is **decided but not built** (§6).
 
 Terms, defined once:
 
@@ -65,6 +65,7 @@ Terms, defined once:
 | An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
 | The invoice PDF is made on request from an HTML layout, never stored | [0017](../../../docs/adr/0017-invoice-pdf-from-an-html-layout.md) | `src/Modules/MiniErp.Invoicing/Invoices/Pdf/`, `Platform/Printing/HtmlToPdf.cs` | a report prints the posted document with the layout chosen now |
 | Invoices are printed with the company's current logo and main bank account, not copies | [0018](../../../docs/adr/0018-invoices-print-the-current-logo-and-main-bank-account.md) | `Platform/Companies/OwnCompany.cs` | Company Information (picture), Company Bank Account Code |
+| Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -78,7 +79,7 @@ check (mini-erp-change-control §6).
 | I1 | A module never references another module's project. | Project references; nothing else stops it at compile time | `ModuleBoundaryTests.Module_does_not_depend_on_another_module` |
 | I2 | Platform references no module. | same | `ModuleBoundaryTests.Platform_does_not_depend_on_any_module` |
 | I3 | A module's only public types are `<Name>Module` and EF's generated `MiniErp.<Name>.Migrations` classes; what other modules use lives in a separate contracts project (I15). | `internal` on everything else | `ModuleBoundaryTests.Module_exposes_only_its_registration_class_and_migrations` |
-| I4 | The tenant comes only from the token's `tenant_id` claim. | `HttpTenantContext` reads `User.FindTenantId()`; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403) |
+| I4 | In a request the tenant comes only from the token's `tenant_id` claim; in the background, only from the outbox message. | `CurrentTenantContext`: with an `HttpContext` it reads `User.FindTenantId()` and nothing else, without one `MessageTenant`, which only `OutboxProcessor` sets; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403), `BR24_a_message_is_processed_once_and_for_its_own_tenant` |
 | I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows`; `Every_entity_of_every_module_is_tenant_owned` (no entity is left out) |
 | I6 | An insert gets the current tenant; an insert, update or delete of another tenant's row throws `CrossTenantWriteException`, even after `IgnoreQueryFilters()`. | `TenantSaveChangesInterceptor`, attached by `AddModuleDbContext<T>()` | `TenantIsolationTests.BR13_insert...`, `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing...`, `BR13_deleting...` |
 | I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed` |
@@ -100,6 +101,7 @@ check (mini-erp-change-control §6).
 | I23 | Every operation on a sales order takes the order's row before its lines, so two of them never hold what the other waits for (a deadlock). | `SalesOrder.Touch` is saved first: `ChangeOrderAsync` for lines, `GiveStockBackAsync`, `ShipmentEndpoints.PostAsync`, `SalesOrderInvoicing.TryInvoiceAsync`. A release changes no lines | `A_line_change_waits_for_the_order_before_it_touches_the_line`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` |
 | I24 | A number from `IGaplessNumberSeries` exists exactly when its transaction was committed, so a year has no gaps; its format cannot change once the year has a number (BR-09). | The upsert runs in the caller's `CrossModuleTransaction` and holds the row; the format changes with an `UPDATE` whose condition is `LastNo == 0` | `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`, `BR09_a_posting_that_is_rolled_back_gives_its_number_back`, `BR09_a_format_change_waits_for_the_years_first_posting`; with real invoices `BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap` |
 | I25 | An order line is never invoiced above what was shipped, and an invoice exists exactly when its quantities are recorded on the order (BR-05). | Invoicing leads one `CrossModuleTransaction`; `ISalesOrderInvoicing.TryInvoiceAsync` compares the order's version again inside it; a check constraint on `sales_order_lines` | `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing` |
+| I26 | An outbox message exists exactly when its work was committed, and no two dispatchers process it at the same time (BR-24, ADR-0019). | `IOutbox.AddAsync` joins the transaction of the work; `OutboxProcessor.ClaimAsync` leases with `FOR UPDATE SKIP LOCKED`; the end of an attempt compares the row version of its lease | `BR24_a_message_is_saved_with_the_work_or_not_at_all`, `BR24_parallel_dispatchers_never_process_the_same_message`, `BR24_an_attempt_that_ends_after_its_lease_does_not_overwrite_the_next_one` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -108,7 +110,7 @@ Run them all: `dotnet test`. Run the boundary tests alone:
 
 1. The token carries `tenant_id`. `MapInboundClaims = false` keeps claim names as the
    token has them.
-2. `HttpTenantContext.TenantId` reads the claim from the current `HttpContext`. It
+2. In a request `CurrentTenantContext.TenantId` reads the claim from the current `HttpContext`. It
    **throws** when there is no tenant: that is a bug, because the fallback policy
    already refused such a request.
 3. `ModuleDbContext` holds `ITenantContext` and exposes a private `CurrentTenantId`
@@ -129,18 +131,19 @@ Consequences you must respect:
   one tenant.
 - **Raw SQL bypasses the filter and the interceptor.** The raw
   statements that touch tenant data today are `NumberSeriesService`, `GaplessNumberSeries` and the three `FOR SHARE`
-  reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter.
+  reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter. The exception is
+  `OutboxProcessor.ClaimAsync`, which takes the messages of every tenant on purpose (ADR-0019).
   Two migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
   `VatOfStoredOrdersPerRate` in Sales (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
   The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
   so in a comment.
-- `IgnoreQueryFilters()` appears only in tests today
-  (`git grep -n "IgnoreQueryFilters()" -- src` finds nothing).
+- `IgnoreQueryFilters()` appears in `src/` only in `OutboxProcessor`, twice (ADR-0019; check with
+  `git grep -n "\.IgnoreQueryFilters()" -- src`).
 - New raw SQL, `IgnoreQueryFilters()` or `AllowAnonymous()` in `src/` needs the maintainer's
   agreement before it is written: mini-erp-change-control §7.
 - Code outside an HTTP request (a background job) has no `HttpContext`, so
-  `ITenantContext.TenantId` throws. ADR-0003 says such code must set the tenant from the
-  message it processes; that mechanism is not built yet.
+  `ITenantContext.TenantId` throws unless the scope works on an outbox message: `OutboxProcessor` sets
+  `MessageTenant` before it runs the handler (ADR-0003, ADR-0019).
 
 ## 4. How a request is authorized
 
@@ -196,15 +199,14 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Transactional outbox | [0005](../../../docs/adr/0005-transactional-outbox.md) | Table, dispatcher, tenant context for background work |
+| Submission of e-invoices | [0005](../../../docs/adr/0005-transactional-outbox.md) | The outbox works; no type of message and no handler uses it yet |
 | Gapless numbers of credit memos | [0009](../../../docs/adr/0009-document-numbering.md) | Invoices have theirs; the series `CM` comes with credit memos |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions
 
-For phase 3, the maintainer decides:
-- where `EInvoiceStatus` lives: only in `EInvoiceSubmission`, or on the posted invoice with an `UPDATE`
-  grant (specification §4.4, ADR-0012).
+None today. Where the status of an e-invoice lives was decided on 2026-12-28: only in `EInvoiceSubmission`
+(specification §4.4).
 
 Decided:
 
@@ -292,10 +294,10 @@ test suite; updated 2026-12-26. Re-verify what may drift:
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3
 dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   # I5-I7
-git grep -n "IgnoreQueryFilters()" -- src                       # expect no result
+git grep -n "\.IgnoreQueryFilters()" -- src                       # expect two, both in OutboxProcessor.cs
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "class Outbox" -- src                         # expect no result while it is not built (§6)
+git grep -n "IOutboxHandler" -- src/Modules               # expect no result while no module has a handler (§6)
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```
