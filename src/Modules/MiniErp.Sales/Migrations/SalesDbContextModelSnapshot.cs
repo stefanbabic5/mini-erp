@@ -329,6 +329,21 @@ namespace MiniErp.Sales.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("vat_amount");
 
+                    b.Property<string>("VatExemptionCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("vat_exemption_code");
+
+                    b.Property<string>("VatExemptionTextEn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("vat_exemption_text_en");
+
+                    b.Property<string>("VatExemptionTextSr")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("vat_exemption_text_sr");
+
                     b.Property<decimal>("VatPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")

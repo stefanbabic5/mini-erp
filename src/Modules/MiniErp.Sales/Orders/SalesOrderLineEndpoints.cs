@@ -81,6 +81,14 @@ internal static class SalesOrderLineEndpoints
             return SalesOrderProblems.Conflict("catalog.item_blocked", "The item is blocked.", "A blocked item cannot be added to an order (BR-11).");
         }
 
+        // An item entered before items had a reason. The line keeps its copy, so the order could never be invoiced.
+        if (item.VatPercent == 0 && item.VatExemption is null)
+        {
+            return SalesOrderProblems.Conflict(
+                "sales.vat_exemption_reason_missing", "The item has no reason for its VAT exemption.",
+                "Give the item a VAT exemption reason first; an invoice has to name it (BR-23).");
+        }
+
         if (draft.Lines.Any(line => line.ItemId == item.Id))
         {
             return SalesOrderProblems.Conflict("sales.item_already_on_order", "The item is already on the order.", "An item is on an order at most once (BR-18). Change the quantity of its line instead.");

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MiniErp.IntegrationTests.Catalog;
 using MiniErp.IntegrationTests.Inventory;
 using Npgsql;
 using Shouldly;
@@ -658,7 +659,8 @@ public class SalesOrderLineTests(ApiFactory api)
     private async Task<Guid> CreateItemAsync(Guid tenant, string sku, string name, decimal unitPrice, string vatRate)
     {
         using var admin = api.CreateClientFor(tenant, "Admin");
-        var response = await admin.PostAsJsonAsync(ItemsUrl, new { sku, name, unitPrice, vatRate }, Ct);
+        Guid? vatExemptionReasonId = vatRate == "Exempt" ? await VatExemptionReasonTests.CreateReasonAsync(admin, $"PDV-RS-{sku}") : null;
+        var response = await admin.PostAsJsonAsync(ItemsUrl, new { sku, name, unitPrice, vatRate, vatExemptionReasonId }, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await response.Content.ReadFromJsonAsync<IdOnly>(Ct))!.Id;
     }

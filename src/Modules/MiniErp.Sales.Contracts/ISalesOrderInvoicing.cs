@@ -46,8 +46,12 @@ public sealed record OrderLineToInvoice(
     decimal UnitPrice,
     string VatRate,
     decimal VatPercent,
+    OrderLineVatExemption? VatExemption,
     decimal QuantityToInvoice,
     IReadOnlyList<ShippedQuantity> Shipments);
+
+/// <summary>Why a line has no VAT, as it was agreed on the order (BR-23): the official code and the text in both languages.</summary>
+public sealed record OrderLineVatExemption(string Code, string TextSr, string TextEn);
 
 /// <summary>How much of an order line one posted shipment took.</summary>
 public sealed record ShippedQuantity(Guid ShipmentId, string ShipmentNo, DateTimeOffset ShippedAt, decimal Quantity);

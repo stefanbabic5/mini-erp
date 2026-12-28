@@ -23,6 +23,10 @@ public interface ICatalogItems
 /// What another module may know about an item. <paramref name="UnitPrice"/> is in RSD without VAT.
 /// <paramref name="VatRate"/> is the category's name (e.g. <c>Standard</c>) and
 /// <paramref name="VatPercent"/> what it means today (20); a document copies both (BR-08).
+/// <paramref name="VatExemption"/> is set for an exempt item, and a document copies it too (BR-23).
 /// </summary>
 public sealed record CatalogItem(
-    Guid Id, string Sku, string Name, bool IsBlocked, decimal UnitPrice, string VatRate, decimal VatPercent);
+    Guid Id, string Sku, string Name, bool IsBlocked, decimal UnitPrice, string VatRate, decimal VatPercent, CatalogVatExemption? VatExemption);
+
+/// <summary>Why an item has no VAT: the official code and the text for an invoice in Serbian and in English.</summary>
+public sealed record CatalogVatExemption(string Code, string TextSr, string TextEn);

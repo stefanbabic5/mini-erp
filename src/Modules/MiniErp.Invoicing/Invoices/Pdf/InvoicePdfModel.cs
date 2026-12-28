@@ -21,6 +21,7 @@ internal sealed record InvoicePdfModel(
     InvoicePdfCustomer Customer,
     IReadOnlyList<InvoicePdfLine> Lines,
     IReadOnlyList<InvoicePdfVatAmount> VatAmounts,
+    IReadOnlyList<InvoicePdfVatExemption> VatExemptions,
     string NetAmount,
     string VatAmount,
     string GrossAmount,
@@ -46,6 +47,14 @@ internal sealed record InvoicePdfModel(
         invoice.VatAmounts
             .OrderByDescending(rate => rate.VatPercent)
             .Select(rate => new InvoicePdfVatAmount(Percent(rate.VatPercent, labels), Amount(rate.NetAmount, labels), Amount(rate.VatAmount, labels)))
+            .ToList(),
+        // One reason is printed once, with the numbers of all its lines. Two texts under one code are two reasons: the
+        // text was changed after the first line was added.
+        invoice.Lines
+            .Where(line => line.VatExemptionCode is not null)
+            .GroupBy(line => (Code: line.VatExemptionCode!, Text: labels.VatExemptionText(line)!))
+            .OrderBy(lines => lines.Min(line => line.LineNo))
+            .Select(lines => new InvoicePdfVatExemption(lines.Key.Code, lines.Key.Text, string.Join(", ", lines.Select(line => line.LineNo).Order())))
             .ToList(),
         Amount(invoice.NetAmount, labels),
         Amount(invoice.VatAmount, labels),
@@ -75,5 +84,8 @@ internal sealed record InvoicePdfLine(
     int LineNo, string Sku, string ItemName, string Quantity, string UnitPrice, string VatPercent, string NetAmount);
 
 internal sealed record InvoicePdfVatAmount(string VatPercent, string NetAmount, string VatAmount);
+
+/// <param name="Lines">Numbers of the lines with this reason, e.g. "1, 3".</param>
+internal sealed record InvoicePdfVatExemption(string Code, string Text, string Lines);
 
 internal sealed record InvoicePdfShipment(string No, string Date);

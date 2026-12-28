@@ -47,6 +47,9 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
                     line.UnitPrice,
                     line.VatRate,
                     line.VatPercent,
+                    line.VatExemptionCode is null
+                        ? null
+                        : new OrderLineVatExemption(line.VatExemptionCode, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
                     line.QuantityToInvoice,
                     ShippedOf(line, shipments)))
                 .ToList());

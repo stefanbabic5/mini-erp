@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using MiniErp.Catalog.Items;
+using MiniErp.Catalog.VatExemptions;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
 
@@ -16,6 +17,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<Item> Items => Set<Item>();
 
+    public DbSet<VatExemptionReason> VatExemptionReasons => Set<VatExemptionReason>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Item>(item =>
@@ -27,7 +30,19 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             item.Property(i => i.Name).HasMaxLength(Item.MaxNameLength);
             item.Property(i => i.UnitPrice).HasPrecision(18, 2);
             item.Property(i => i.VatRate).HasConversion<string>().HasMaxLength(10);
+            item.HasOne<VatExemptionReason>().WithMany().HasForeignKey(i => i.VatExemptionReasonId).OnDelete(DeleteBehavior.Restrict);
             item.Property(i => i.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<VatExemptionReason>(reason =>
+        {
+            reason.ToTable("vat_exemption_reasons");
+            reason.HasKey(r => r.Id);
+            reason.HasIndex(r => new { r.TenantId, r.Code }).IsUnique();
+            reason.Property(r => r.Code).HasMaxLength(VatExemptionReason.MaxCodeLength);
+            reason.Property(r => r.TextSr).HasMaxLength(VatExemptionReason.MaxTextLength);
+            reason.Property(r => r.TextEn).HasMaxLength(VatExemptionReason.MaxTextLength);
+            reason.Property(r => r.Version).IsRowVersion();
         });
     }
 }

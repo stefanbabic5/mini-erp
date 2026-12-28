@@ -261,7 +261,7 @@ public class ItemEndpointTests(ApiFactory api)
     private static object NewItem(string sku, string name = "Bolt M8", decimal unitPrice = 10m, string vatRate = "Standard") =>
         new { sku, name, unitPrice, vatRate };
 
-    private static object NewUpdate() => new { name = "Changed", unitPrice = 5m, vatRate = "Exempt" };
+    private static object NewUpdate() => new { name = "Changed", unitPrice = 5m, vatRate = "Reduced" };
 
     private async Task<Item> CreateAsync(Guid tenant, string sku, string name = "Bolt M8") =>
         (await CreateWithETagAsync(tenant, sku, name)).Item;
