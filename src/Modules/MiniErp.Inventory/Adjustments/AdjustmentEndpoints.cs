@@ -98,6 +98,9 @@ internal static class AdjustmentEndpoints
         {
             outcome = await StockWriteRetry.SaveAsync(transaction, db, async () =>
             {
+                // Before the balances, in the order in which a release locks them too.
+                await catalogItems.FixUnitsOfMeasureAsync(items.Keys.ToList(), cancellationToken);
+
                 shortages = await StockBalances.ApplyAsync(
                     db,
                     warehouseId,

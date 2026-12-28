@@ -27,6 +27,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0019](0019-outbox-messages-are-leased.md) | Outbox messages are leased, and one class reads them for every tenant | Accepted |
 | [0020](0020-e-invoice-simulator.md) | The e-invoice simulator is a separate service that follows the API of SEF | Accepted |
 | [0021](0021-e-invoice-submission.md) | E-invoices are submitted through the outbox, with every attempt recorded | Accepted |
+| [0022](0022-items-know-that-they-were-posted.md) | An item knows that it was posted, so its unit of measure stays | Accepted |
 
 ## Template
 

@@ -101,6 +101,9 @@ internal static class ReceiptEndpoints
         {
             outcome = await StockWriteRetry.SaveAsync(transaction, db, async () =>
             {
+                // Before the balances, in the order in which a release locks them too.
+                await catalogItems.FixUnitsOfMeasureAsync(items.Keys.ToList(), cancellationToken);
+
                 receipt = new PostedReceipt(no, warehouseId, postedAt, postedBy);
                 foreach (var line in lines)
                 {

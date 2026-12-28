@@ -34,6 +34,10 @@ namespace MiniErp.Catalog.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("HasLedgerEntries")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_ledger_entries");
+
                     b.Property<bool>("IsBlocked")
                         .HasColumnType("boolean")
                         .HasColumnName("is_blocked");

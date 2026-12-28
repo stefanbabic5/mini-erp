@@ -166,6 +166,7 @@ public class CrossModuleTransactionTests(ApiFactory api)
             () => scope.Get<IStockShipments>().PostAsync(new StockShipment("SHIP-X", DateTimeOffset.UtcNow, "test", []), Ct),
             () => scope.Get<IInventoryWarehouses>().FindAndLockAsync(id, Ct),
             () => scope.Get<ICatalogItems>().FindAndLockAsync([id], Ct),
+            () => scope.Get<ICatalogItems>().FixUnitsOfMeasureAsync([id], Ct),
         ];
 
         foreach (var call in calls)

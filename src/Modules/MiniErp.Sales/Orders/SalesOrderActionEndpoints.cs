@@ -260,8 +260,8 @@ internal static class SalesOrderActionEndpoints
     }
 
     /// <summary>
-    /// The first customer, warehouse or item that was blocked after it got on the draft (BR-11, BR-17), as a
-    /// problem, or null. All of them stay locked until the transaction ends, so none can be blocked between
+    /// The first customer, warehouse or item that was blocked after it got on the draft (BR-11, BR-17), or items that
+    /// got another unit since (BR-28), as a problem, or null. All of them stay locked until the transaction ends, so none can change between
     /// this check and the commit (ADR-0014).
     /// </summary>
     private static async Task<ProblemHttpResult?> LockAndFindBlockerAsync(
@@ -289,11 +289,24 @@ internal static class SalesOrderActionEndpoints
             .Where(line => items.TryGetValue(line.ItemId, out var item) && item.IsBlocked)
             .Select(line => line.Sku)
             .ToList();
-        return blockedSkus.Count == 0
-            ? null
-            : SalesOrderProblems.Conflict(
+        if (blockedSkus.Count > 0)
+        {
+            return SalesOrderProblems.Conflict(
                 "catalog.item_blocked",
                 "An item on the order is blocked.",
                 $"An order with a blocked item cannot be released (BR-11): {string.Join(", ", blockedSkus)}.");
+        }
+
+        // The stock is in the item's unit, the order in the one it copied. A line from before units has none to compare.
+        var changed = order.Lines
+            .Where(line => line.UnitOfMeasureCode is not null && items[line.ItemId].UnitOfMeasure?.Code != line.UnitOfMeasureCode)
+            .Select(line => $"{line.Sku} ({line.UnitOfMeasureCode}, now {items[line.ItemId].UnitOfMeasure?.Code})")
+            .ToList();
+        return changed.Count == 0
+            ? null
+            : SalesOrderProblems.Conflict(
+                "sales.unit_of_measure_changed",
+                "An item on the order has another unit of measure now.",
+                $"Remove these lines and add them again with the quantity in the new unit (BR-28): {string.Join(", ", changed)}.");
     }
 }
