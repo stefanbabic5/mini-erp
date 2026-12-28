@@ -25,8 +25,8 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-28: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing has posted invoices. Platform has the outbox, which nothing uses yet. The e-invoice simulator is a separate program (ADR-0020). The submission of
-e-invoices is **decided but not built** (§6).
+Invoicing has posted invoices and submits them as e-invoices through Platform's outbox (ADR-0021). The e-invoice simulator is a separate program (ADR-0020). Reading
+what the buyer decided is **not built** (§6).
 
 Terms, defined once:
 
@@ -65,6 +65,7 @@ Terms, defined once:
 | An operation with more than one write uses that transaction; the order's row is saved before its lines | [0016](../../../docs/adr/0016-shared-transaction-for-several-writes.md) | `Sales/Orders/SalesOrderLineEndpoints.ChangeOrderAsync`, `SalesOrder.Touch` | lock the header before the lines (`LockTable`), the same order in every codeunit |
 | The invoice PDF is made on request from an HTML layout, never stored | [0017](../../../docs/adr/0017-invoice-pdf-from-an-html-layout.md) | `src/Modules/MiniErp.Invoicing/Invoices/Pdf/`, `Platform/Printing/HtmlToPdf.cs` | a report prints the posted document with the layout chosen now |
 | Invoices are printed with the company's current logo and main bank account, not copies | [0018](../../../docs/adr/0018-invoices-print-the-current-logo-and-main-bank-account.md) | `Platform/Companies/OwnCompany.cs` | Company Information (picture), Company Bank Account Code |
+| E-invoices are submitted by an outbox message; the kind of answer decides whether the request is repeated; the API key is encrypted | [0021](../../../docs/adr/0021-e-invoice-submission.md) | `Invoicing/EInvoicing/` | E-Document |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -102,6 +103,7 @@ check (mini-erp-change-control §6).
 | I24 | A number from `IGaplessNumberSeries` exists exactly when its transaction was committed, so a year has no gaps; its format cannot change once the year has a number (BR-09). | The upsert runs in the caller's `CrossModuleTransaction` and holds the row; the format changes with an `UPDATE` whose condition is `LastNo == 0` | `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`, `BR09_a_posting_that_is_rolled_back_gives_its_number_back`, `BR09_a_format_change_waits_for_the_years_first_posting`; with real invoices `BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap` |
 | I25 | An order line is never invoiced above what was shipped, and an invoice exists exactly when its quantities are recorded on the order (BR-05). | Invoicing leads one `CrossModuleTransaction`; `ISalesOrderInvoicing.TryInvoiceAsync` compares the order's version again inside it; a check constraint on `sales_order_lines` | `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing` |
 | I26 | An outbox message exists exactly when its work was committed, and no two dispatchers process it at the same time (BR-24, ADR-0019). | `IOutbox.AddAsync` joins the transaction of the work; `OutboxProcessor.ClaimAsync` leases with `FOR UPDATE SKIP LOCKED`; the end of an attempt compares the row version of its lease | `BR24_a_message_is_saved_with_the_work_or_not_at_all`, `BR24_parallel_dispatchers_never_process_the_same_message`, `BR24_an_attempt_that_ends_after_its_lease_does_not_overwrite_the_next_one` |
+| I27 | A request to SEF that got no proper answer is repeated only with the same request id; only a refusal of the first request gives a new one (BR-27, ADR-0021). | `EInvoiceSubmission.Start` is the only place that changes `RequestId`; `RequestMayHaveArrived` is committed before the request leaves; `SefClient` calls everything that is not an orderly answer `None`; the message carries the request id, and `xmin` lets one of two attempts save | `BR27_an_invoice_whose_answer_was_lost_is_repeated_and_SEF_has_it_once`, `BR27_a_refusal_after_a_lost_answer_does_not_give_a_new_request_id`, `BR27_that_a_request_may_have_arrived_is_saved_before_it_is_sent`, `BR27_the_kind_of_answer_decides_whether_the_request_is_repeated`, `BR27_two_people_who_start_one_invoice_at_once_start_it_once` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -199,7 +201,7 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Submission of e-invoices | [0005](../../../docs/adr/0005-transactional-outbox.md) | The outbox works; no type of message and no handler uses it yet. The simulator of SEF works (ADR-0020), but nothing calls it |
+| What the buyer decided about an e-invoice, and a circuit breaker | [0021](../../../docs/adr/0021-e-invoice-submission.md) | Invoices are sent; their status at SEF is not read, and during an outage every message makes its own attempts |
 | Gapless numbers of credit memos | [0009](../../../docs/adr/0009-document-numbering.md) | Invoices have theirs; the series `CM` comes with credit memos |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
@@ -297,7 +299,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "\.IgnoreQueryFilters()" -- src                       # expect two, both in OutboxProcessor.cs
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "IOutboxHandler" -- src/Modules               # expect no result while no module has a handler (§6)
+git grep -n "IOutboxHandler" -- src/Modules               # expect SubmitEInvoiceHandler.cs only
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```

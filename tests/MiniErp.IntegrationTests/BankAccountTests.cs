@@ -18,7 +18,7 @@ public class BankAccountTests(ApiFactory api)
 
     // Public payment accounts of the Serbian budget, so their control numbers are real.
     public const string First = "840-0000714112843-10";
-    private const string Second = "840-0000711111843-52";
+    public const string Second = "840-0000711111843-52";
     private const string Third = "840-0000742221843-57";
 
     private readonly SalesOrderTestData _database = new(api);

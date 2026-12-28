@@ -1,0 +1,232 @@
+using MiniErp.Invoicing.Invoices;
+using MiniErp.Platform.Database;
+
+namespace MiniErp.Invoicing.EInvoicing;
+
+/// <summary>How far the e-invoice of a posted invoice has come (BR-27).</summary>
+internal enum EInvoiceStatus
+{
+    /// <summary>There was no usable API key. Nothing happens until someone starts the submission.</summary>
+    WaitingForApiKey,
+
+    /// <summary>It is sent in the background, again after a pause when no answer came.</summary>
+    Pending,
+
+    /// <summary>SEF has it and gave it an id.</summary>
+    Sent,
+
+    /// <summary>SEF does not have it: it refused the first request. Nothing happens until someone starts the submission again.</summary>
+    Refused,
+
+    /// <summary>
+    /// Nobody knows whether SEF has it: no attempt got an answer, or a repeat was refused after a lost answer. Starting it
+    /// again is safe, because it asks with the same request id.
+    /// </summary>
+    Unanswered,
+}
+
+/// <summary>
+/// The submission of one posted invoice to SEF (BR-27, ADR-0021). BC: E-Document. It is apart from the invoice, which
+/// never changes (BR-06), and is created in the transaction that posts it.
+/// </summary>
+internal sealed class EInvoiceSubmission : ITenantOwned
+{
+    public const int MaxBankAccountNoLength = 20;
+
+    // For EF Core, which materialises rows through this constructor and private setters.
+    private EInvoiceSubmission()
+    {
+        InvoiceNo = string.Empty;
+        RequestedBy = string.Empty;
+    }
+
+    /// <param name="bankAccountNo">The company's main account at the posting; null when it has none.</param>
+    public EInvoiceSubmission(PostedInvoice invoice, string? bankAccountNo)
+    {
+        InvoiceId = invoice.Id;
+        InvoiceNo = invoice.No;
+        BankAccountNo = bankAccountNo;
+        RequestedBy = invoice.PostedBy;
+        RequestId = Guid.NewGuid();
+        Status = EInvoiceStatus.WaitingForApiKey;
+        CreatedAt = UpdatedAt = invoice.PostedAt;
+    }
+
+    /// <summary>The key: an invoice is submitted once.</summary>
+    public Guid InvoiceId { get; private set; }
+
+    /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
+    public Guid TenantId { get; private set; }
+
+    public string InvoiceNo { get; private set; }
+
+    public EInvoiceStatus Status { get; private set; }
+
+    /// <summary>
+    /// SEF recognises a repeated request by it and answers as it did the first time, so it changes only when
+    /// SEF certainly does not have the invoice.
+    /// </summary>
+    public Guid RequestId { get; private set; }
+
+    /// <summary>
+    /// A request with this <see cref="RequestId"/> has left or was about to, so SEF may have the invoice until it says
+    /// otherwise. Saved before the request, because an attempt cut off by a crash records nothing.
+    /// </summary>
+    public bool RequestMayHaveArrived { get; private set; }
+
+    /// <summary>The id SEF gave the invoice (<c>SalesInvoiceId</c>).</summary>
+    public long? SalesInvoiceId { get; private set; }
+
+    /// <summary>
+    /// The account the buyer is asked to pay to; one that was missing is added at a later start. Kept from the posting, because the attempts can be days apart and all have
+    /// to send the same invoice. The PDF prints the current account (ADR-0018).
+    /// </summary>
+    public string? BankAccountNo { get; private set; }
+
+    /// <summary>Who posted the invoice or last started the submission.</summary>
+    public string RequestedBy { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    /// <summary>PostgreSQL's row version (xmin): of two attempts that end at the same time only one is saved.</summary>
+    public uint Version { get; private set; }
+
+    /// <summary>A person can start it: nothing is being tried, and SEF does not have it as far as we know.</summary>
+    public bool CanStart => Status is EInvoiceStatus.WaitingForApiKey or EInvoiceStatus.Refused or EInvoiceStatus.Unanswered;
+
+    /// <summary>The message in the outbox makes the attempts.</summary>
+    /// <param name="bankAccountNo">The company's main account now, for an invoice posted before it had one.</param>
+    public void Start(string requestedBy, string? bankAccountNo, DateTimeOffset now)
+    {
+        if (!CanStart)
+        {
+            throw new InvalidOperationException($"A submission that is {Status} cannot be started.");
+        }
+
+        if (Status == EInvoiceStatus.Refused)
+        {
+            RequestId = Guid.NewGuid();
+            RequestMayHaveArrived = false;
+        }
+
+        // A repeated request has to say the same as the first one.
+        if (!RequestMayHaveArrived)
+        {
+            BankAccountNo ??= bankAccountNo;
+        }
+
+        RequestedBy = requestedBy;
+        Change(EInvoiceStatus.Pending, now);
+    }
+
+    /// <summary>To be saved before the request leaves.</summary>
+    public void RequestLeaves() => RequestMayHaveArrived = true;
+
+    public void Sent(long salesInvoiceId, DateTimeOffset now)
+    {
+        SalesInvoiceId = salesInvoiceId;
+        Change(EInvoiceStatus.Sent, now);
+    }
+
+    public void Refused(DateTimeOffset now) => Change(EInvoiceStatus.Refused, now);
+
+    public void Unanswered(DateTimeOffset now) => Change(EInvoiceStatus.Unanswered, now);
+
+    public void WaitForApiKey(DateTimeOffset now) => Change(EInvoiceStatus.WaitingForApiKey, now);
+
+    private void Change(EInvoiceStatus status, DateTimeOffset now)
+    {
+        Status = status;
+        UpdatedAt = now;
+    }
+}
+
+internal enum EInvoiceAttemptOutcome
+{
+    Sent,
+    Refused,
+    NoAnswer,
+
+    /// <summary>Nothing left the API: the saved key cannot be read.</summary>
+    NotSent,
+}
+
+/// <summary>
+/// One attempt to submit an invoice. They are only added, so they tell later which problems are frequent. An attempt that
+/// was interrupted (the API stopped) has no row.
+/// </summary>
+internal sealed class EInvoiceAttempt : ITenantOwned
+{
+    public const int MaxErrorCodeLength = 100;
+    public const int MaxErrorLength = 1000;
+
+    // For EF Core, which materialises rows through this constructor and private setters.
+    private EInvoiceAttempt()
+    {
+        RequestedBy = string.Empty;
+    }
+
+    public EInvoiceAttempt(
+        EInvoiceSubmission submission, EInvoiceAttemptOutcome outcome, int? httpStatus, string? errorCode, string? error, DateTimeOffset startedAt, DateTimeOffset endedAt)
+    {
+        Id = Guid.CreateVersion7();
+        InvoiceId = submission.InvoiceId;
+        RequestId = submission.RequestId;
+        RequestedBy = submission.RequestedBy;
+        Outcome = outcome;
+        HttpStatus = httpStatus;
+        ErrorCode = AnswerText.Clean(errorCode, MaxErrorCodeLength);
+        Error = AnswerText.Clean(error, MaxErrorLength);
+        StartedAt = startedAt;
+        EndedAt = endedAt;
+    }
+
+    public Guid Id { get; private set; }
+
+    /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
+    public Guid TenantId { get; private set; }
+
+    public Guid InvoiceId { get; private set; }
+
+    public Guid RequestId { get; private set; }
+
+    public string RequestedBy { get; private set; }
+
+    public EInvoiceAttemptOutcome Outcome { get; private set; }
+
+    /// <summary>Null when no answer came at all.</summary>
+    public int? HttpStatus { get; private set; }
+
+    /// <summary>The code of SEF, e.g. InvoiceDeliveryDateMissing.</summary>
+    public string? ErrorCode { get; private set; }
+
+    public string? Error { get; private set; }
+
+    public DateTimeOffset StartedAt { get; private set; }
+
+    public DateTimeOffset EndedAt { get; private set; }
+}
+
+/// <summary>Text from another system, made safe to save.</summary>
+internal static class AnswerText
+{
+    /// <summary>Without control characters, of which PostgreSQL refuses one, and at most as long as its column.</summary>
+    public static string? Clean(string? text, int maxLength)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        var clean = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        if (clean.Length <= maxLength)
+        {
+            return clean;
+        }
+
+        // Never half of a character that takes two places.
+        return clean[..(char.IsHighSurrogate(clean[maxLength - 1]) ? maxLength - 1 : maxLength)];
+    }
+}

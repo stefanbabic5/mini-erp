@@ -41,6 +41,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithResourceMapping(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "postgres-init")), "/docker-entrypoint-initdb.d/")
         .Build();
 
+    private readonly string _keyDirectory = Directory.CreateTempSubdirectory("mini-erp-tests-").FullName;
+
     public async ValueTask InitializeAsync()
     {
         await _postgres.StartAsync();
@@ -111,6 +113,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Development");
         builder.UseSetting($"ConnectionStrings:{DatabaseRegistration.ConnectionStringName}", ApplicationConnectionString);
 
+        // Not in the profile of whoever runs the tests, and one folder for all hosts: one encrypts what another reads.
+        builder.UseSetting("DataProtection:KeyDirectory", _keyDirectory);
+
         // No dispatcher in the hosts of the tests. They share one database, and some have their clock in another
         // year, so their clean-up would delete the messages of other tests. Single: the API must register one.
         builder.ConfigureTestServices(services =>
@@ -136,5 +141,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await base.DisposeAsync();
         await _postgres.DisposeAsync();
+        Directory.Delete(_keyDirectory, recursive: true);
     }
 }

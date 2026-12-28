@@ -93,10 +93,10 @@ internal sealed class InvoiceTestData(ApiFactory api)
         return company;
     }
 
-    public async Task EnterSellerAsync(Company company)
+    public async Task EnterSellerAsync(Company company, object? seller = null)
     {
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await admin.PutAsJsonAsync(CompanyUrl, Seller, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        (await admin.PutAsJsonAsync(CompanyUrl, seller ?? Seller, Ct)).IsSuccessStatusCode.ShouldBeTrue();
     }
 
     /// <summary>An exempt item without a given reason gets one of its own, with the code PDV-RS- and the SKU.</summary>

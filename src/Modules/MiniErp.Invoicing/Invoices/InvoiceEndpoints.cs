@@ -4,12 +4,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Invoicing.EInvoicing;
 using MiniErp.Invoicing.Invoices.Pdf;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Outbox;
 using MiniErp.Platform.Security;
 using MiniErp.Platform.Time;
 using MiniErp.Sales.Contracts;
@@ -94,6 +96,7 @@ internal static class InvoiceEndpoints
         ISalesOrderInvoicing orders,
         IOwnCompany ownCompany,
         IGaplessNumberSeries numberSeries,
+        IOutbox outbox,
         TimeProvider clock,
         ClaimsPrincipal user,
         HttpRequest httpRequest,
@@ -221,11 +224,28 @@ internal static class InvoiceEndpoints
                 return false;
             }
 
+            var bankAccount = await ownCompany.FindMainBankAccountAsync(cancellationToken);
+            var canSend = await db.EInvoicingKeys.AnyAsync(cancellationToken);
+
             // As late as possible: from here on every other posting of the tenant waits (ADR-0009).
             var no = await numberSeries.NextAsync(NumberSeriesCodes.Invoice, postingDate, cancellationToken);
             var invoice = new PostedInvoice(no, postingDate, seller, order, charged, postedAt, postedBy);
             db.Invoices.Add(invoice);
+
+            // Without an API key the invoice is posted all the same and its submission waits (BR-27).
+            var submission = new EInvoiceSubmission(invoice, bankAccount?.AccountNo);
+            if (canSend)
+            {
+                submission.Start(postedBy, bankAccount?.AccountNo, postedAt);
+            }
+
+            db.EInvoiceSubmissions.Add(submission);
             await db.SaveChangesAsync(cancellationToken);
+            if (canSend)
+            {
+                await outbox.AddAsync(SubmitEInvoice.MessageType, new SubmitEInvoice(submission.InvoiceId, submission.RequestId), cancellationToken);
+            }
+
 
             created = TypedResults.Created($"/api/invoicing/invoices/{invoice.Id}", InvoiceResponse.From(invoice));
             await idempotentResponse.StoreAsync(created, cancellationToken);

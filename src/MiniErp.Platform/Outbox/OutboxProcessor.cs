@@ -150,7 +150,8 @@ internal sealed class OutboxProcessor(
         try
         {
             await using var scope = CreateScopeFor(message);
-            await _handlers[message.Type].Create(scope.ServiceProvider).HandleAsync(new OutboxDelivery(message.Id, message.Payload), attempt.Token);
+            var delivery = new OutboxDelivery(message.Id, message.Payload, IsLastAttempt(message));
+            await _handlers[message.Type].Create(scope.ServiceProvider).HandleAsync(delivery, attempt.Token);
             return null;
         }
         catch (OperationCanceledException exception) when (attempt.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -163,10 +164,12 @@ internal sealed class OutboxProcessor(
         }
     }
 
+    private bool IsLastAttempt(OutboxMessage message) => message.Attempts >= _options.MaxAttempts;
+
     private void FailAttempt(OutboxMessage message, Exception error)
     {
         var now = clock.GetUtcNow();
-        if (message.Attempts >= _options.MaxAttempts)
+        if (IsLastAttempt(message))
         {
             message.Fail(error.Message, now);
             logger.LogError(error, "Outbox message {MessageId} of type {Type} failed after {Attempts} attempts.", message.Id, message.Type, message.Attempts);

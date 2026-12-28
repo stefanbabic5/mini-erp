@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; a simulator of the e-invoice system is there, but the submission of e-invoices is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 and 2 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; then warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder. Phase 3 (invoicing) is in progress: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system; reading what the buyer decided is not built yet ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -17,7 +17,8 @@ A personal project whose aim is to get the hard parts of backend development rig
 - **No overselling:** releasing a sales order reserves its stock, all lines or none. A test releases 20 orders at the same moment against stock for 8: exactly 8 succeed, the rest answer 409, and what is available never goes below zero ([ADR-0008](docs/adr/0008-stock-reservation-concurrency.md)). The order's status and the reservations live in two modules and are saved in one transaction; when the stock falls short, a test finds the order still a draft and nothing reserved ([ADR-0013](docs/adr/0013-cross-module-transactions.md)).
 - **Shipments that move everything at once:** posting a shipment writes the document, the ledger entries, the balances, the reservations and the order's shipped quantities in one transaction across two modules. A test sends the same partial shipment 10 times in parallel: exactly one is posted, the rest answer 412.
 - **Requests that are safe to repeat:** a client that got no answer sends the same `POST` again with the same `Idempotency-Key` and gets the original response, while the work is done once. The key is saved in the same transaction as the work. A test sends one receipt 10 times in parallel under one key: it is posted once and all 10 get the same answer; another repeats every `POST` of the API ([ADR-0015](docs/adr/0015-idempotency-keys.md)).
-- **Background work that is not lost:** work for after a commit, such as a call to another system, is saved as a message in the same transaction, and a dispatcher inside the API does it at least once, with growing pauses after a failure. In a test 12 dispatchers empty an outbox of 60 messages at the same moment and process each message once; in others the dispatcher dies in the middle and the message is taken again ([ADR-0005](docs/adr/0005-transactional-outbox.md), [ADR-0019](docs/adr/0019-outbox-messages-are-leased.md)). Nothing in the application uses it yet: the first will be the submission of e-invoices.
+- **Background work that is not lost:** work for after a commit, such as a call to another system, is saved as a message in the same transaction, and a dispatcher inside the API does it at least once, with growing pauses after a failure. In a test 12 dispatchers empty an outbox of 60 messages at the same moment and process each message once; in others the dispatcher dies in the middle and the message is taken again ([ADR-0005](docs/adr/0005-transactional-outbox.md), [ADR-0019](docs/adr/0019-outbox-messages-are-leased.md)). The submission of e-invoices uses it.
+- **E-invoices that are not sent twice:** when the other system takes an invoice and its answer is lost, nobody knows whether it has it. The request is repeated with the same id, which that system recognises. A test loses the answer on purpose, repeats, and finds one invoice at the simulator. A refused invoice waits for a person instead of being repeated, a refusal after a lost answer counts as unknown, and every attempt is recorded ([ADR-0021](docs/adr/0021-e-invoice-submission.md)). The documents follow the UBL 2.1 schema; no invoice has been sent to the real SEF.
 - **History the application cannot rewrite:** the API connects as a database role that may only read and insert ledger entries and posted documents; tests show PostgreSQL refusing an `UPDATE` or `DELETE` on them, and list the role's privileges on every table. Migrations run as the owner in a separate migrator, so the API never holds the owner's password ([ADR-0012](docs/adr/0012-database-roles-and-privileges.md)).
 - **Real infrastructure in tests:** integration tests run the real API against PostgreSQL in Docker (Testcontainers), with tokens signed by the tests, so CI needs nothing but Docker.
 
@@ -35,7 +36,7 @@ dotnet run --project src/MiniErp.Api        # API on http://localhost:5100, as t
 
 Stop the API and run the migrator again after pulling new migrations. A local database created before the application role existed must be recreated once: `docker compose down -v`, then the commands above.
 
-The e-invoice simulator stands in for SEF, the Serbian e-invoice system, and is slow and fails on purpose ([ADR-0020](docs/adr/0020-e-invoice-simulator.md)). Nothing calls it yet; to try it on its own:
+The e-invoice simulator stands in for SEF, the Serbian e-invoice system, and is slow and fails on purpose ([ADR-0020](docs/adr/0020-e-invoice-simulator.md)). The API sends posted invoices to it once an Admin has entered an API key (the simulator takes any). To run it and change how often it fails:
 
 ```bash
 dotnet run --project src/MiniErp.EInvoiceSimulator   # http://localhost:5200, reference on /scalar
@@ -90,11 +91,12 @@ dotnet test
 | **Sales orders** | `/api/sales/orders`: list, get, create, change the date, release, reopen, cancel, close the remainder; `/api/sales/orders/{id}/lines`: add, change, remove | number from the SO series; the order date is today's date in Belgrade unless one is sent, and a draft's date changes with `If-Match`; a copy of the customer's name, PIB, registration number, address and language (BR-08); a blocked customer or warehouse answers 409 (BR-11, BR-17); the list pages by cursor, newest first. A line copies the item's name, unit, price and VAT rate (BR-08), the price can be agreed per order, the order stores its amounts, with VAT calculated per rate from the sum of the lines (BR-10); each line shows what was shipped, given up and is still outstanding (BR-16); one ETag covers the order with its lines; a blocked item (BR-11) or one already on the order (BR-18) answers 409. Release needs `If-Match` and reserves every line or none; a shortage answers 409 with the items that fall short (BR-02), a blocked customer, item or warehouse answers 409, and the lines and the date of a released order cannot be changed (BR-07). Reopen makes it a draft again, cancel ends a draft or a released order for good, with nothing outstanding; closing the remainder gives up what a partially shipped order has not shipped, for good (BR-16); all three need `If-Match` and give the reserved stock back |
 | **Shipments** | `POST /api/sales/orders/{id}/shipments`, `GET /api/sales/shipments/{id}` | posted by the warehouse; needs `If-Match` and lists each line with its quantity; number from the SHIP series; what is not shipped stays reserved as a back order (BR-16); more than is outstanding refuses the whole shipment with 409 `sales.quantity_exceeds_outstanding` (BR-04); a blocked customer stops it (BR-11), a blocked item or warehouse does not (BR-17); the document keeps its own copy of the customer and the items (BR-08) and cannot be changed (BR-06); an order with something shipped can no longer be reopened or cancelled |
 | **Invoices** | `POST /api/sales/orders/{id}/invoices`, `GET /api/invoicing/invoices/{id}`, `GET .../{id}/pdf` | posted by finance for what was shipped, in full or in parts; needs `If-Match` and lists each line with its quantity; more than was shipped and is not invoiced yet refuses the whole invoice with 409 `invoicing.quantity_exceeds_shipped` (BR-05); number from the INV series, without gaps, in the year of the posting date (BR-09), which is not in the future and not before a shipment it charges (BR-19); VAT per rate (BR-10); records which shipments each line charges, the oldest first; keeps its own copy of the seller, the customer, the items and the prices (BR-08) and cannot be changed (BR-06); refused until the company information is entered and complete (BR-22), when an exempt line has no reason or VAT category (BR-23) or a line no unit of measure (BR-25), and when two reasons share a category (BR-26) |
+| **E-invoices** | `GET`, `PUT /api/invoicing/e-invoicing-key` (Admin), `GET /api/invoicing/e-invoices`, `GET /api/invoicing/invoices/{id}/e-invoice`, `POST .../submit` | every posted invoice is sent to SEF (here the simulator) as UBL, in the background and at most once; without an API key it is posted and waits; a refused or unanswered one is started again by finance; every attempt is listed with its outcome (BR-27). The API key is saved encrypted and never returned |
 | **Stock receipts** | `/api/inventory/receipts`: post, get | one document with lines, all or nothing; number from the RCPT series; every line becomes a ledger entry and raises the balance in the same transaction; unknown or another tenant's item or warehouse answers 400 |
 | **Stock adjustments** | `/api/inventory/adjustments`: post, get | stock found or lost: each line is a positive or negative adjustment; a reason is required; number from the ADJ series; a line that would take more than is available refuses the whole document with 409 `inventory.insufficient_stock` (BR-03) |
 | **Stock** | `GET /api/inventory/balances` | on hand, reserved and available per item and warehouse, filtered by warehouse and item |
 | **Warehouses** | `/api/inventory/warehouses`: list, get, create, update, block, unblock | code of A-Z and 0-9, at most 10 characters (lower case is stored as upper case), unique per tenant and fixed once created; no delete endpoint (BR-12); a blocked warehouse refuses stock receipts with 409 `inventory.warehouse_blocked` but still takes adjustments (BR-17) |
-| **Failed background work** | `GET /api/platform/outbox/failed`, `POST /api/platform/outbox/{id}/restart` (Finance, Admin) | messages of the outbox that failed at all 8 attempts, with the last error; a restart gives one all its attempts again (BR-24). Empty for now, because nothing sends messages yet |
+| **Failed background work** | `GET /api/platform/outbox/failed`, `POST /api/platform/outbox/{id}/restart` (Finance, Admin) | messages of the outbox that failed at all 8 attempts, with the last error; a restart gives one all its attempts again (BR-24). The only messages today submit e-invoices |
 | **Health** | `/health/live`, `/health/ready` | readiness fails while PostgreSQL is unreachable |
 
 Every `POST` that changes something accepts an optional `Idempotency-Key` header: a repeat with the same key and body returns the original response and does the work once; the same key with another request answers 422 (BR-14).
@@ -112,7 +114,7 @@ flowchart LR
     api --> catalog["Catalog<br/>items"]
     api --> sales["Sales<br/>customers · orders · shipments"]
     api --> inventory["Inventory<br/>warehouses · receipts · ledger · reservations"]
-    api --> invoicing["Invoicing<br/>posted invoices"]
+    api --> invoicing["Invoicing<br/>posted invoices · e-invoices"]
     catalog --> platform["Platform<br/>tenancy · security · number series"]
     sales --> platform
     inventory --> platform
@@ -129,6 +131,7 @@ flowchart LR
   sales --> pg
   inventory --> pg
   invoicing --> pg
+  invoicing -.->|"UBL over HTTP"| simulator["E-invoice simulator<br/>(stands in for SEF)"]
   api -.->|"OTLP"| dashboard["Telemetry dashboard"]
 ```
 
@@ -154,7 +157,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | twenty ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | twenty-one ADRs, each with the rejected alternatives |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
 ## Roadmap
@@ -163,7 +166,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 |---|---|---|
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
-| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, units of measure, VAT exemption reasons, the invoice PDF, the outbox with its dispatcher and the e-invoice simulator done; next: the submission of e-invoices |
+| 3 | Invoices with gapless numbers, transactional outbox, a deliberately flaky e-invoice simulator | in progress: company information, the gapless number series, posting invoices, payment terms, bank accounts, units of measure, VAT exemption reasons, the invoice PDF, the outbox with its dispatcher, the e-invoice simulator and the submission of e-invoices done; next: what the buyer decided, and a circuit breaker |
 | 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
 
 ## License

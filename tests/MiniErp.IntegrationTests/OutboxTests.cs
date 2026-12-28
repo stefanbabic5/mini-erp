@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MiniErp.Platform;
@@ -251,7 +252,8 @@ public class OutboxTests(ApiFactory api)
         var handled = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var running = api.WithWebHostBuilder(builder => builder
             .UseSetting($"{OutboxOptions.Section}:PollInterval", "00:00:00.1")
-            .ConfigureTestServices(services => services.AddHostedService<OutboxDispatcher>().AddSingleton(new OutboxHandlerRegistration(_type, provider => new TestHandler((_, _) =>
+            // Without the handlers of the modules: this dispatcher would take the messages of other tests.
+            .ConfigureTestServices(services => services.RemoveAll<OutboxHandlerRegistration>().AddHostedService<OutboxDispatcher>().AddSingleton(new OutboxHandlerRegistration(_type, provider => new TestHandler((_, _) =>
             {
                 handled.TrySetResult(provider.GetRequiredService<ITenantContext>().TenantId);
                 return Task.CompletedTask;

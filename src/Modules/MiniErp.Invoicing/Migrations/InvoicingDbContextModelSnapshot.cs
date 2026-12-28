@@ -23,6 +23,168 @@ namespace MiniErp.Invoicing.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("error_code");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("http_status");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_e_invoice_attempts");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("ix_e_invoice_attempts_invoice_id");
+
+                    b.ToTable("e_invoice_attempts", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", b =>
+                {
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("BankAccountNo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("bank_account_no");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("InvoiceNo")
+                        .IsRequired()
+                        .HasMaxLength(35)
+                        .HasColumnType("character varying(35)")
+                        .HasColumnName("invoice_no");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<bool>("RequestMayHaveArrived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("request_may_have_arrived");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<long?>("SalesInvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sales_invoice_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("InvoiceId")
+                        .HasName("pk_e_invoice_submissions");
+
+                    b.HasIndex("TenantId", "Status", "InvoiceId")
+                        .HasDatabaseName("ix_e_invoice_submissions_tenant_id_status_invoice_id");
+
+                    b.ToTable("e_invoice_submissions", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoicingKey", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Encrypted")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("encrypted");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_e_invoicing_keys");
+
+                    b.ToTable("e_invoicing_keys", "invoicing");
+                });
+
             modelBuilder.Entity("MiniErp.Invoicing.Invoices.PostedInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -359,6 +521,26 @@ namespace MiniErp.Invoicing.Migrations
                         .HasName("pk_posted_invoice_vat_amounts");
 
                     b.ToTable("posted_invoice_vat_amounts", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceAttempt", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_e_invoice_attempts_e_invoice_submissions_invoice_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.Invoices.PostedInvoice", null)
+                        .WithOne()
+                        .HasForeignKey("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", "InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_e_invoice_submissions_posted_invoices_invoice_id");
                 });
 
             modelBuilder.Entity("MiniErp.Invoicing.Invoices.PostedInvoiceLine", b =>

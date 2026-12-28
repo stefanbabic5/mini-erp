@@ -5,6 +5,15 @@ namespace MiniErp.Platform.Outbox;
 
 public static class OutboxRegistration
 {
+    /// <summary>Lets <typeparamref name="THandler"/> do the work of the messages of <paramref name="type"/>.</summary>
+    public static IServiceCollection AddOutboxHandler<THandler>(this IServiceCollection services, string type)
+        where THandler : class, IOutboxHandler
+    {
+        services.AddScoped<THandler>();
+        services.AddSingleton(new OutboxHandlerRegistration(type, provider => provider.GetRequiredService<THandler>()));
+        return services;
+    }
+
     /// <summary>Starts the dispatcher with the API. The migrator registers modules too, but must not dispatch.</summary>
     public static IServiceCollection AddOutboxDispatcher(this IServiceCollection services, IConfiguration configuration)
     {

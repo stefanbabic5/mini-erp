@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Invoicing.EInvoicing;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
@@ -17,6 +18,12 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
     protected override string Schema => SchemaName;
 
     public DbSet<PostedInvoice> Invoices => Set<PostedInvoice>();
+
+    public DbSet<EInvoicingKey> EInvoicingKeys => Set<EInvoicingKey>();
+
+    public DbSet<EInvoiceSubmission> EInvoiceSubmissions => Set<EInvoiceSubmission>();
+
+    public DbSet<EInvoiceAttempt> EInvoiceAttempts => Set<EInvoiceAttempt>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -90,6 +97,40 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             vat.Property(v => v.VatPercent).HasPrecision(5, 2);
             vat.Property(v => v.NetAmount).HasPrecision(18, 2);
             vat.Property(v => v.VatAmount).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<EInvoicingKey>(key =>
+        {
+            key.ToTable("e_invoicing_keys");
+            key.HasKey(k => k.TenantId); // one key per tenant
+            key.Property(k => k.TenantId).ValueGeneratedNever(); // the tenant interceptor sets it
+            key.Property(k => k.Encrypted).HasMaxLength(EInvoicingKey.MaxEncryptedLength);
+            key.Property(k => k.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<EInvoiceSubmission>(submission =>
+        {
+            submission.ToTable("e_invoice_submissions");
+            submission.HasKey(s => s.InvoiceId);
+            submission.Property(s => s.InvoiceId).ValueGeneratedNever();
+            submission.HasOne<PostedInvoice>().WithOne().HasForeignKey<EInvoiceSubmission>(s => s.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            submission.HasIndex(s => new { s.TenantId, s.Status, s.InvoiceId });
+            submission.Property(s => s.InvoiceNo).HasMaxLength(PostedInvoice.MaxNoLength);
+            submission.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
+            submission.Property(s => s.BankAccountNo).HasMaxLength(EInvoiceSubmission.MaxBankAccountNoLength);
+            submission.Property(s => s.RequestedBy).HasMaxLength(PostedInvoice.MaxPostedByLength);
+            submission.Property(s => s.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<EInvoiceAttempt>(attempt =>
+        {
+            attempt.ToTable("e_invoice_attempts");
+            attempt.HasKey(a => a.Id);
+            attempt.HasOne<EInvoiceSubmission>().WithMany().HasForeignKey(a => a.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            attempt.Property(a => a.Outcome).HasConversion<string>().HasMaxLength(20);
+            attempt.Property(a => a.ErrorCode).HasMaxLength(EInvoiceAttempt.MaxErrorCodeLength);
+            attempt.Property(a => a.Error).HasMaxLength(EInvoiceAttempt.MaxErrorLength);
+            attempt.Property(a => a.RequestedBy).HasMaxLength(PostedInvoice.MaxPostedByLength);
         });
     }
 }
