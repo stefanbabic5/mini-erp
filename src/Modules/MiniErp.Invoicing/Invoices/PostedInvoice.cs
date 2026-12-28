@@ -162,6 +162,8 @@ internal sealed class PostedInvoiceLine : ITenantOwned
     public const int MaxSkuLength = 20;
     public const int MaxItemNameLength = 100;
     public const int MaxVatRateLength = 20;
+    public const int MaxVatExemptionCodeLength = 30;
+    public const int MaxVatExemptionTextLength = 500;
 
     private readonly List<PostedInvoiceLineShipment> _shipments = [];
 
@@ -186,6 +188,9 @@ internal sealed class PostedInvoiceLine : ITenantOwned
         UnitPrice = orderLine.UnitPrice;
         VatRate = orderLine.VatRate;
         VatPercent = orderLine.VatPercent;
+        VatExemptionCode = orderLine.VatExemption?.Code;
+        VatExemptionTextSr = orderLine.VatExemption?.TextSr;
+        VatExemptionTextEn = orderLine.VatExemption?.TextEn;
 
         // Each part of an order line that is invoiced in parts is rounded on its own (BR-10).
         NetAmount = Money.Round(Quantity * UnitPrice);
@@ -217,6 +222,13 @@ internal sealed class PostedInvoiceLine : ITenantOwned
     public string VatRate { get; private set; }
 
     public decimal VatPercent { get; private set; }
+
+    /// <summary>Official code of the reason why the line has no VAT; null for a line with VAT (BR-23).</summary>
+    public string? VatExemptionCode { get; private set; }
+
+    public string? VatExemptionTextSr { get; private set; }
+
+    public string? VatExemptionTextEn { get; private set; }
 
     public decimal NetAmount { get; private set; }
 

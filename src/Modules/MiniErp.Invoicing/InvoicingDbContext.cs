@@ -62,6 +62,9 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             line.Property(l => l.Quantity).HasPrecision(18, 3);
             line.Property(l => l.UnitPrice).HasPrecision(18, 2);
             line.Property(l => l.VatRate).HasMaxLength(PostedInvoiceLine.MaxVatRateLength);
+            line.Property(l => l.VatExemptionCode).HasMaxLength(PostedInvoiceLine.MaxVatExemptionCodeLength);
+            line.Property(l => l.VatExemptionTextSr).HasMaxLength(PostedInvoiceLine.MaxVatExemptionTextLength);
+            line.Property(l => l.VatExemptionTextEn).HasMaxLength(PostedInvoiceLine.MaxVatExemptionTextLength);
             line.Property(l => l.VatPercent).HasPrecision(5, 2);
             line.Property(l => l.NetAmount).HasPrecision(18, 2);
             line.HasMany(l => l.Shipments).WithOne().HasForeignKey(s => s.InvoiceLineId).OnDelete(DeleteBehavior.Restrict);

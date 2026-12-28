@@ -140,6 +140,12 @@ internal static class InvoiceEndpoints
             return Incomplete("customer", "The order was created before the customer's registration number, postal code and city were copied to it.");
         }
 
+        var withoutReason = order.Lines.Where(line => quantities.ContainsKey(line.Id) && line.VatPercent == 0 && line.VatExemption is null).ToList();
+        if (withoutReason.Count > 0)
+        {
+            return VatExemptionReasonMissing(withoutReason);
+        }
+
         var postingDate = request.PostingDate ?? today;
         var postedAt = clock.GetUtcNow();
         var postedBy = user.Identity?.Name ?? string.Empty;
@@ -229,6 +235,18 @@ internal static class InvoiceEndpoints
             title: "The seller or the customer is incomplete.",
             detail: $"{detail} Nothing was invoiced (BR-22).",
             extensions: new Dictionary<string, object?> { ["code"] = $"invoicing.{party}_incomplete" });
+
+    /// <summary>Only a line added before items had a reason can lack it (BR-23).</summary>
+    private static ProblemHttpResult VatExemptionReasonMissing(IReadOnlyList<OrderLineToInvoice> lines) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The reason for a VAT exemption is missing.",
+            detail: "An invoice has to say why a line has no VAT, and it cannot be completed later. Nothing was invoiced (BR-23).",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.vat_exemption_reason_missing",
+                ["lines"] = lines.Select(line => new { salesOrderLineId = line.Id, itemId = line.ItemId }).ToList(),
+            });
 
     /// <summary>The invoice would be older than goods it charges (BR-19).</summary>
     private static ProblemHttpResult DatedBeforeShipment(DateOnly earliestPostingDate) =>

@@ -23,11 +23,22 @@ internal sealed class CatalogItems(CatalogDbContext db, CrossModuleTransaction t
             cancellationToken);
     }
 
-    // One query for all ids; the tenant filter limits it to the caller's tenant.
-    private static async Task<IReadOnlyDictionary<Guid, CatalogItem>> ReadAsync(IQueryable<Item> items, CancellationToken cancellationToken) =>
-        await items.AsNoTracking().ToDictionaryAsync(
+    // One query for all ids, and one for the exemption reasons when an item has one; the tenant filter limits both to
+    // the caller's tenant.
+    private async Task<IReadOnlyDictionary<Guid, CatalogItem>> ReadAsync(IQueryable<Item> query, CancellationToken cancellationToken)
+    {
+        var items = await query.AsNoTracking().ToListAsync(cancellationToken);
+        var reasonIds = items.Where(item => item.VatExemptionReasonId is not null).Select(item => item.VatExemptionReasonId!.Value).Distinct().ToList();
+        var exemptions = reasonIds.Count == 0
+            ? []
+            : await db.VatExemptionReasons.AsNoTracking()
+                .Where(reason => reasonIds.Contains(reason.Id))
+                .ToDictionaryAsync(reason => reason.Id, reason => new CatalogVatExemption(reason.Code, reason.TextSr, reason.TextEn), cancellationToken);
+
+        return items.ToDictionary(
             item => item.Id,
             item => new CatalogItem(
-                item.Id, item.Sku, item.Name, item.IsBlocked, item.UnitPrice, item.VatRate.ToString(), (decimal)item.VatRate),
-            cancellationToken);
+                item.Id, item.Sku, item.Name, item.IsBlocked, item.UnitPrice, item.VatRate.ToString(), (decimal)item.VatRate,
+                item.VatExemptionReasonId is { } reasonId ? exemptions[reasonId] : null));
+    }
 }

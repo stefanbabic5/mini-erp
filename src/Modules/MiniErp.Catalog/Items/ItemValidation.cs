@@ -9,7 +9,7 @@ internal static partial class ItemValidation
 
     public static Dictionary<string, string[]> Validate(CreateItemRequest request)
     {
-        var errors = Validate(request.Name, request.UnitPrice, request.VatRate);
+        var errors = Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId);
 
         // Checked before upper-casing: ToUpperInvariant turns some non-ASCII letters into ASCII
         // ones (the long s "ſ" becomes "S"), which must not slip through as a valid SKU.
@@ -26,9 +26,9 @@ internal static partial class ItemValidation
     }
 
     public static Dictionary<string, string[]> Validate(UpdateItemRequest request) =>
-        Validate(request.Name, request.UnitPrice, request.VatRate);
+        Validate(request.Name, request.UnitPrice, request.VatRate, request.VatExemptionReasonId);
 
-    private static Dictionary<string, string[]> Validate(string? name, decimal? unitPrice, VatRate? vatRate)
+    private static Dictionary<string, string[]> Validate(string? name, decimal? unitPrice, VatRate? vatRate, Guid? vatExemptionReasonId)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -57,6 +57,14 @@ internal static partial class ItemValidation
         if (vatRate is null || !Enum.IsDefined(vatRate.Value))
         {
             errors["vatRate"] = ["VAT rate is required: Standard (20%), Reduced (10%) or Exempt (0%)."];
+        }
+        else if (vatRate == VatRate.Exempt && vatExemptionReasonId is null)
+        {
+            errors["vatExemptionReasonId"] = ["An exempt item needs the reason for the exemption, because the invoice has to name it (BR-23)."];
+        }
+        else if (vatRate != VatRate.Exempt && vatExemptionReasonId is not null)
+        {
+            errors["vatExemptionReasonId"] = ["Only an exempt item has a reason for an exemption (BR-23)."];
         }
 
         return errors;

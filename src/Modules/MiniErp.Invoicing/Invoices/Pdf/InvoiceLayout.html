@@ -32,6 +32,7 @@
   .summary { width: 100mm; margin: 6mm 0 0 auto; }
   .summary .total td { font-weight: bold; }
   .pay { font-size: 12pt; font-weight: bold; text-align: right; margin: 3mm 1.5mm 0 0; }
+  .exemptions { margin-top: 6mm; }
   .shipments { width: 90mm; margin-top: 6mm; }
 </style>
 </head>
@@ -122,6 +123,15 @@
   </table>
   <p class="pay">{{ Labels.AmountDue }}: {{ GrossAmount }}</p>
   </div>
+
+  {% if VatExemptions.size > 0 %}
+  <div class="exemptions">
+    <h2>{{ Labels.VatExemption }}</h2>
+    {% for exemption in VatExemptions %}
+    <p>{{ exemption.Text }} ({{ exemption.Code }}), {{ Labels.VatExemptionLines }}: {{ exemption.Lines }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
 
   <table class="grid shipments">
     <thead>

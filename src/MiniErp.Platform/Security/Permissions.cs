@@ -9,6 +9,7 @@ public static class Permissions
 {
     public const string CatalogRead = "catalog.read";
     public const string CatalogWrite = "catalog.write";
+    public const string VatExemptionReasonsWrite = "catalog.vat-exemption-reasons.write";
     public const string CustomersRead = "sales.customers.read";
     public const string CustomersWrite = "sales.customers.write";
     public const string PaymentTermsWrite = "sales.payment-terms.write";
@@ -29,6 +30,7 @@ public static class Permissions
     [
         CatalogRead,
         CatalogWrite,
+        VatExemptionReasonsWrite,
         CustomersRead,
         CustomersWrite,
         PaymentTermsWrite,

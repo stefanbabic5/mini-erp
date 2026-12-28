@@ -110,6 +110,9 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             line.Ignore(l => l.QuantityToInvoice);
             line.Property(l => l.UnitPrice).HasPrecision(18, 2);
             line.Property(l => l.VatRate).HasMaxLength(SalesOrderLine.MaxVatRateLength);
+            line.Property(l => l.VatExemptionCode).HasMaxLength(SalesOrderLine.MaxVatExemptionCodeLength);
+            line.Property(l => l.VatExemptionTextSr).HasMaxLength(SalesOrderLine.MaxVatExemptionTextLength);
+            line.Property(l => l.VatExemptionTextEn).HasMaxLength(SalesOrderLine.MaxVatExemptionTextLength);
             line.Property(l => l.VatPercent).HasPrecision(5, 2);
             line.Property(l => l.NetAmount).HasPrecision(18, 2);
             line.Property(l => l.VatAmount).HasPrecision(18, 2);

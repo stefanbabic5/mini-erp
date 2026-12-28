@@ -56,6 +56,13 @@ internal sealed record InvoicePdfLabels
 
     public required string AmountDue { get; init; }
 
+    public required string VatExemption { get; init; }
+
+    public required string VatExemptionLines { get; init; }
+
+    /// <summary>The invoice line has the reason for an exemption in every language; this picks the one to print.</summary>
+    public required Func<PostedInvoiceLine, string?> VatExemptionText { get; init; }
+
     public required string Shipment { get; init; }
 
     public required string SupplyDate { get; init; }
@@ -98,6 +105,9 @@ internal sealed record InvoicePdfLabels
         VatAmount = "Iznos PDV",
         Total = "Ukupno",
         AmountDue = "Za uplatu (RSD)",
+        VatExemption = "Oslobođeno PDV-a",
+        VatExemptionLines = "stavke",
+        VatExemptionText = line => line.VatExemptionTextSr,
         Shipment = "Otpremnica",
         SupplyDate = "Datum prometa",
         Page = "Strana",
@@ -130,6 +140,9 @@ internal sealed record InvoicePdfLabels
         VatAmount = "VAT amount",
         Total = "Total",
         AmountDue = "Amount due (RSD)",
+        VatExemption = "Exempt from VAT",
+        VatExemptionLines = "lines",
+        VatExemptionText = line => line.VatExemptionTextEn,
         Shipment = "Shipment",
         SupplyDate = "Date of supply",
         Page = "Page",

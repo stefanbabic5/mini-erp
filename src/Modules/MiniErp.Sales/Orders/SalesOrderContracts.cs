@@ -40,6 +40,9 @@ internal sealed record AddSalesOrderLineRequest(Guid? ItemId, decimal? Quantity,
 /// <summary>Both are required: a changed quantity never changes the price by itself.</summary>
 internal sealed record UpdateSalesOrderLineRequest(decimal? Quantity, decimal? UnitPrice);
 
+/// <summary>Why a line has no VAT (BR-23).</summary>
+internal sealed record SalesOrderLineVatExemptionResponse(string Code, string TextSr, string TextEn);
+
 internal sealed record SalesOrderLineResponse(
     Guid Id,
     int LineNo,
@@ -55,6 +58,7 @@ internal sealed record SalesOrderLineResponse(
     decimal UnitPrice,
     string VatRate,
     decimal VatPercent,
+    SalesOrderLineVatExemptionResponse? VatExemption,
     decimal NetAmount,
     decimal VatAmount,
     decimal GrossAmount)
@@ -74,6 +78,7 @@ internal sealed record SalesOrderLineResponse(
         line.UnitPrice,
         line.VatRate,
         line.VatPercent,
+        line.VatExemptionCode is null ? null : new SalesOrderLineVatExemptionResponse(line.VatExemptionCode, line.VatExemptionTextSr!, line.VatExemptionTextEn!),
         line.NetAmount,
         line.VatAmount,
         line.GrossAmount);

@@ -23,7 +23,7 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-27: Catalog has items; Sales has customers, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
+State on 2026-12-28: Catalog has items and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
 Invoicing has posted invoices. The outbox
 is **decided but not built** (§6).

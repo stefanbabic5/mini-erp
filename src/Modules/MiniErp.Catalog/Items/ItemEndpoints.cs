@@ -117,10 +117,16 @@ internal static class ItemEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
+        // Another tenant's reason is not found either (BR-13).
+        if (request.VatExemptionReasonId is { } reasonId && !await db.VatExemptionReasons.AnyAsync(r => r.Id == reasonId, cancellationToken))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["vatExemptionReasonId"] = ["VAT exemption reason not found."] });
+        }
+
         // Like a Code field in Business Central: "bolt-m8" is stored as "BOLT-M8", so SKUs that
         // differ only in case are the same SKU (and the unique index sees them as duplicates).
         var sku = request.Sku!.ToUpperInvariant();
-        var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value);
+        var item = new Item(sku, request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId);
         Created<ItemResponse> created = null!;
 
         try
@@ -181,7 +187,13 @@ internal static class ItemEndpoints
             return TypedResults.ValidationProblem(errors);
         }
 
-        item.Update(request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value);
+        // Another tenant's reason is not found either (BR-13).
+        if (request.VatExemptionReasonId is { } reasonId && !await db.VatExemptionReasons.AnyAsync(r => r.Id == reasonId, cancellationToken))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["vatExemptionReasonId"] = ["VAT exemption reason not found."] });
+        }
+
+        item.Update(request.Name!.Trim(), request.UnitPrice!.Value, request.VatRate!.Value, request.VatExemptionReasonId);
 
         try
         {

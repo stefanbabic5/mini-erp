@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MiniErp.IntegrationTests.Catalog;
 using MiniErp.IntegrationTests.Inventory;
 using MiniErp.IntegrationTests.Sales;
 using Npgsql;
@@ -73,10 +74,17 @@ internal sealed class InvoiceTestData(ApiFactory api)
         (await admin.PutAsJsonAsync(CompanyUrl, Seller, Ct)).IsSuccessStatusCode.ShouldBeTrue();
     }
 
-    public async Task<Guid> CreateItemAsync(Company company, string sku, decimal unitPrice, string vatRate, string? name = null)
+    /// <summary>An exempt item without a given reason gets one of its own, with the code PDV-RS- and the SKU.</summary>
+    public async Task<Guid> CreateItemAsync(
+        Company company, string sku, decimal unitPrice, string vatRate, string? name = null, Guid? vatExemptionReasonId = null)
     {
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name = name ?? $"Item {sku}", unitPrice, vatRate }, Ct);
+        if (vatRate == "Exempt")
+        {
+            vatExemptionReasonId ??= await VatExemptionReasonTests.CreateReasonAsync(admin, $"PDV-RS-{sku}");
+        }
+
+        var response = await admin.PostAsJsonAsync("/api/catalog/items", new { sku, name = name ?? $"Item {sku}", unitPrice, vatRate, vatExemptionReasonId }, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var itemId = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         await _stock.ReceiveAsync(company.Tenant, company.WarehouseId, (itemId, 100m));

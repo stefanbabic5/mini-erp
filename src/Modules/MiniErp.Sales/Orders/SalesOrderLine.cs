@@ -5,7 +5,7 @@ namespace MiniErp.Sales.Orders;
 
 /// <summary>
 /// One line of a sales order: an item, how much of it and at what price. BC: Sales Line. The SKU,
-/// name, price and VAT rate are copied when the line is added, so later catalog changes do not change
+/// name, price, VAT rate and exemption are copied when the line is added, so later catalog changes do not change
 /// the order (BR-08). The price starts as the item's and can be agreed per order, like Unit Price in BC.
 /// Change it only through <see cref="SalesOrder"/>, which keeps the order's totals in step.
 /// </summary>
@@ -14,6 +14,8 @@ internal sealed class SalesOrderLine : ITenantOwned
     public const int MaxSkuLength = 20;
     public const int MaxItemNameLength = 100;
     public const int MaxVatRateLength = 20;
+    public const int MaxVatExemptionCodeLength = 30;
+    public const int MaxVatExemptionTextLength = 500;
 
     /// <summary>The database's own guard for BR-04 and BR-16, whatever the code does: never more shipped and closed than ordered.</summary>
     public const string ShippedAndClosedWithinQuantityConstraint = "ck_sales_order_lines_shipped_and_closed_within_quantity";
@@ -39,6 +41,9 @@ internal sealed class SalesOrderLine : ITenantOwned
         ItemName = item.Name;
         VatRate = item.VatRate;
         VatPercent = item.VatPercent;
+        VatExemptionCode = item.VatExemption?.Code;
+        VatExemptionTextSr = item.VatExemption?.TextSr;
+        VatExemptionTextEn = item.VatExemption?.TextEn;
         Change(quantity, unitPrice, amounts);
     }
 
@@ -83,6 +88,13 @@ internal sealed class SalesOrderLine : ITenantOwned
     public string VatRate { get; private set; }
 
     public decimal VatPercent { get; private set; }
+
+    /// <summary>Official code of the reason why the line has no VAT; null for a line with VAT (BR-23).</summary>
+    public string? VatExemptionCode { get; private set; }
+
+    public string? VatExemptionTextSr { get; private set; }
+
+    public string? VatExemptionTextEn { get; private set; }
 
     public decimal NetAmount { get; private set; }
 

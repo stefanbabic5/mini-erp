@@ -26,13 +26,14 @@ internal sealed class Item : ITenantOwned
         Name = string.Empty;
     }
 
-    public Item(string sku, string name, decimal unitPrice, VatRate vatRate)
+    public Item(string sku, string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId)
     {
         Id = Guid.CreateVersion7();
         Sku = sku;
         Name = name;
         UnitPrice = unitPrice;
         VatRate = vatRate;
+        VatExemptionReasonId = vatExemptionReasonId;
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -50,6 +51,9 @@ internal sealed class Item : ITenantOwned
 
     public VatRate VatRate { get; private set; }
 
+    /// <summary>Why an exempt item has no VAT; every other item has none (BR-23). BC: VAT Clause Code.</summary>
+    public Guid? VatExemptionReasonId { get; private set; }
+
     /// <summary>A blocked item cannot be added to an order, and a draft with it cannot be released (BR-11). Items are blocked rather than deleted; one with ledger entries can never be deleted (BR-12).</summary>
     public bool IsBlocked { get; private set; }
 
@@ -60,11 +64,12 @@ internal sealed class Item : ITenantOwned
     /// <summary>PostgreSQL's row version (xmin). Sent to clients as the ETag (ADR-0002).</summary>
     public uint Version { get; private set; }
 
-    public void Update(string name, decimal unitPrice, VatRate vatRate)
+    public void Update(string name, decimal unitPrice, VatRate vatRate, Guid? vatExemptionReasonId)
     {
         Name = name;
         UnitPrice = unitPrice;
         VatRate = vatRate;
+        VatExemptionReasonId = vatExemptionReasonId;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 

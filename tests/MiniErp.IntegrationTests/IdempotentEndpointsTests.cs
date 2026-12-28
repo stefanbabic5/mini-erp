@@ -55,6 +55,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
         var warehouseId = await RepeatAsync(client, $"{Warehouses}/", Warehouses, null, new { code = "MAIN", name = "Main" });
         var customerId = await RepeatAsync(client, $"{Customers}/", Customers, null, CustomerBody);
         await RepeatAsync(client, "/api/sales/payment-terms/", "/api/sales/payment-terms", null, new { code = "NET30", name = "30 days", dueDays = 30 });
+        await RepeatAsync(client, "/api/catalog/vat-exemption-reasons/", "/api/catalog/vat-exemption-reasons", null, new { code = "PDV-RS-25-2-2", textSr = "Tekst", textEn = "Text" });
         var bankAccountId = await RepeatAsync(client, $"{BankAccountTests.Url}/", BankAccountTests.Url, null, new { bankName = "Bank", accountNo = BankAccountTests.First });
         await RepeatAsync(client, $"{BankAccountTests.Url}/{{id:guid}}/make-main", $"{BankAccountTests.Url}/{bankAccountId}/make-main", null, null);
         foreach (var (url, id) in new[] { (Items, itemId), (Warehouses, warehouseId), (Customers, customerId) })
