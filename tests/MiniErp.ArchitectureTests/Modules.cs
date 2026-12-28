@@ -18,6 +18,12 @@ internal static class Modules
 {
     public static readonly Assembly Platform = typeof(ModuleEndpoints).Assembly;
 
+    /// <summary>The programs that run the modules, loaded by name.</summary>
+    public static readonly IReadOnlyList<Assembly> Hosts = [Assembly.Load("MiniErp.Api"), Assembly.Load("MiniErp.Migrator")];
+
+    /// <summary>Stands in for an external system (ADR-0020). Loaded by name, because it has no public types.</summary>
+    public static readonly Assembly EInvoiceSimulator = Assembly.Load("MiniErp.EInvoiceSimulator");
+
     public static readonly IReadOnlyDictionary<string, Assembly> All = new Dictionary<string, Assembly>
     {
         ["Catalog"] = typeof(CatalogModule).Assembly,

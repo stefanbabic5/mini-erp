@@ -27,6 +27,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string ApplicationRole = "mini_erp_app";
     private const string ApplicationRolePassword = "mini_erp_app_test";
+    private const string SimulatorRole = "e_invoice_simulator";
+    private const string SimulatorRolePassword = "e_invoice_simulator_test";
 
     // Same image and init script as compose.yaml, so tests run against the database used locally.
     // The script is copied next to the test assembly by the project file.
@@ -35,6 +37,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithUsername("mini_erp")
         .WithPassword("mini_erp_test")
         .WithEnvironment("MINI_ERP_APP_PASSWORD", ApplicationRolePassword)
+        .WithEnvironment("E_INVOICE_SIMULATOR_PASSWORD", SimulatorRolePassword)
         .WithResourceMapping(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "postgres-init")), "/docker-entrypoint-initdb.d/")
         .Build();
 
@@ -49,7 +52,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>The API's connection string: the test database, logged in as the application role.</summary>
-    private string ApplicationConnectionString => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
+    internal string ApplicationConnectionString => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
     {
         Username = ApplicationRole,
         Password = ApplicationRolePassword,
@@ -57,6 +60,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Below what PostgreSQL accepts (100, a few of them reserved for superusers), so parallel tests wait
         // for a free connection. Npgsql's default of 100 would let them ask for more than there are.
         MaxPoolSize = 80,
+    }.ConnectionString;
+
+    /// <summary>The database of the e-invoice simulator, on the same server as in compose.yaml.</summary>
+    internal string SimulatorConnectionString => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
+    {
+        Database = SimulatorRole,
+        Username = SimulatorRole,
+        Password = SimulatorRolePassword,
+        MaxPoolSize = 10,
     }.ConnectionString;
 
     // The same code as `dotnet run --project src/MiniErp.Migrator`, on the owner's connection.

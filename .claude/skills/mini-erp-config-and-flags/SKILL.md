@@ -75,6 +75,18 @@ the command line. Its launch profile `migrate` sets `DOTNET_ENVIRONMENT=Developm
 | `ConnectionStrings:MiniErpMigrations` | not set | `Host=localhost;Port=5432;Database=mini_erp;Username=mini_erp;Password=mini_erp_dev` (the owner) | `MigratorRegistration.AddMiniErpMigrator` | the migrator throws "Connection string 'MiniErpMigrations' is missing" |
 | `Logging:LogLevel` | `Default` Information, `Npgsql` and `Microsoft.EntityFrameworkCore.Database.Command` Warning | inherited | host logging | every SQL command is logged |
 
+**The e-invoice simulator** (`src/MiniErp.EInvoiceSimulator`, port 5200) reads its settings like the API:
+
+| Key | Default | Limits and meaning |
+|---|---|---|
+| `ConnectionStrings:Simulator` | database and user `e_invoice_simulator` (Development) | it does not start without it |
+| `Simulator:FailureRate`, `Simulator:LostResponseRate` | 0.15 and 0.15 | shares of the requests to the API of SEF, together at most 1 |
+| `Simulator:RejectionRate` | 0.1 | share of the invoices the simulated buyer rejects |
+| `Simulator:LatencyMilliseconds` | 200 | 0 to 60000; holds the answer back after the work is done |
+| `Simulator:DecisionDelaySeconds` | 10 | 0 to 86400 |
+
+`PATCH /simulator/settings` changes the last five until the next restart (`SimulatorSettings.cs`). A value out of range stops the start.
+
 There is no production configuration and no deployment. Outside Development the API
 needs at least `ConnectionStrings__MiniErp` and `Authentication__Jwt__Authority` as
 environment variables, or it exits at start (reproduced 2026-11-15).
@@ -105,6 +117,7 @@ to it; `.env.example` lists them.
 | `POSTGRES_PASSWORD` | `mini_erp_dev` | database password |
 | `POSTGRES_PORT` | `5432` | host port of PostgreSQL |
 | `MINI_ERP_APP_PASSWORD` | `mini_erp_app_dev` | password of `mini_erp_app`, read by `deploy/postgres/init/01-application-role.sql` when the volume is created |
+| `E_INVOICE_SIMULATOR_PASSWORD` | `e_invoice_simulator_dev` | password of the role `e_invoice_simulator`, read by `deploy/postgres/init/02-e-invoice-simulator.sql` when the volume is created |
 | `KEYCLOAK_ADMIN` | `admin` | Keycloak admin user |
 | `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Keycloak admin password |
 | `KEYCLOAK_PORT` | `8180` | host port of Keycloak (inside the container it stays 8080) |
@@ -123,8 +136,10 @@ not `.env`. If you change `POSTGRES_PORT`, `POSTGRES_PASSWORD`, `POSTGRES_USER` 
 `POSTGRES_DB`, also set `ConnectionStrings__MiniErp` for the API; if you change
 `KEYCLOAK_PORT`, also set `Authentication__Jwt__Authority`. Otherwise the API talks to
 the old address. If you change `MINI_ERP_APP_PASSWORD`, set `ConnectionStrings__MiniErp`; if
-you change the owner's, set `ConnectionStrings__MiniErpMigrations` for the migrator. The two
-`POSTGRES_*` and `MINI_ERP_APP_PASSWORD` values take effect only when the volume is created.
+you change the owner's, set `ConnectionStrings__MiniErpMigrations` for the migrator. The
+simulator does not read `.env` either: another port or `E_INVOICE_SIMULATOR_PASSWORD` also needs
+`ConnectionStrings__Simulator`. The two `POSTGRES_*` values and the passwords of the two other roles
+take effect only when the volume is created.
 
 **Trap: the PostgreSQL image version appears twice.** `compose.yaml` and
 `tests/MiniErp.IntegrationTests/ApiFactory.cs` (`new PostgreSqlBuilder("postgres:18.7-alpine")`)
@@ -210,7 +225,7 @@ changes it with `PUT /api/platform/number-series/{code}`, and for a yearly serie
 `tests/MiniErp.IntegrationTests/ApiFactory.cs` overrides, for the in-memory API:
 
 - the Testcontainers database is created like `compose.yaml`'s: database and owner `mini_erp`,
-  `MINI_ERP_APP_PASSWORD`, and `deploy/postgres/init/` copied into
+  `MINI_ERP_APP_PASSWORD`, `E_INVOICE_SIMULATOR_PASSWORD`, and `deploy/postgres/init/` copied into
   `/docker-entrypoint-initdb.d` (the test project copies it to `postgres-init/` in its output);
 - before the API starts, `MigratorRegistration.AddMiniErpMigrator` applies the migrations as the owner;
 - environment `Development` (so OpenAPI is served);
