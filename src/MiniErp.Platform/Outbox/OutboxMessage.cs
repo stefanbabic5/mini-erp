@@ -98,6 +98,13 @@ internal sealed class OutboxMessage : ITenantOwned
         Fail(error, now);
     }
 
+    /// <summary>The handler could not work, and not because of this message: the attempt does not count.</summary>
+    public void Postpone(DateTimeOffset nextAttemptAt, string reason)
+    {
+        Attempts--;
+        RetryAt(nextAttemptAt, reason);
+    }
+
     /// <summary>The application is stopping in the middle of the attempt: as if it had not been taken.</summary>
     public void GiveBack(DateTimeOffset now)
     {

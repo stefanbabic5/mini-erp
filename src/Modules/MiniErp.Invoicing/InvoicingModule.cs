@@ -39,6 +39,10 @@ public static class InvoicingModule
             .Bind(configuration.GetSection(EInvoicingOptions.Section))
             .Validate(options => options.HasValidBaseUrl, $"{EInvoicingOptions.Section}:BaseUrl must be the address of SEF: https, or http on this computer.")
             .Validate(options => options.HasValidTimeout, $"{EInvoicingOptions.Section}:Timeout must be more than zero and at most a minute (hh:mm:ss).")
+            .Validate(
+                // Not IOptions<OutboxOptions>: that would report a wrong setting of the outbox a second time.
+                options => options.FitsInto((configuration.GetSection(OutboxOptions.Section).Get<OutboxOptions>() ?? new OutboxOptions()).HandlerTimeout),
+                $"{OutboxOptions.Section}:HandlerTimeout must be at least 5 seconds longer than {EInvoicingOptions.Section}:Timeout.")
             .ValidateOnStart();
 
         services.AddHttpClient<SefClient>((provider, http) =>
@@ -52,6 +56,7 @@ public static class InvoicingModule
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
             .RedactLoggedHeaders([SefClient.ApiKeyHeader]);
 
+        services.AddSingleton<SefCircuit>();
         services.AddScoped<EInvoicingKeyProtector>();
         services.AddOutboxHandler<SubmitEInvoiceHandler>(SubmitEInvoice.MessageType);
         return services;

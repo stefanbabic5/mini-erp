@@ -338,7 +338,8 @@ once, in `Invoicing/EInvoicing/`:
 1. Inside `CrossModuleTransaction.RunAsync`, call `IOutbox.AddAsync(type, payload)`. The payload is ids of
    documents that do not change, and what tells an old message from the current one (`SubmitEInvoice.RequestId`).
 2. Implement `IOutboxHandler` in the module. It is idempotent (the same message can come twice), passes its
-   cancellation token on, and throws when the attempt failed. The current tenant is the message's.
+   cancellation token on, and throws when the attempt failed. When the other system is down for everyone it throws
+   `OutboxPostponedException`, which does not count the attempt (ADR-0023). The current tenant is the message's.
 3. Register it with `AddOutboxHandler<T>(type)`, one per type, in a method that only the API calls: the migrator
    has no settings for it (`InvoicingModule.AddEInvoicing`).
 4. Tests run `OutboxProcessor` themselves, with a clock moved over the pauses (`EInvoiceTests.AttemptAsync`).

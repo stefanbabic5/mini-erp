@@ -196,6 +196,24 @@ public class OutboxTests(ApiFactory api)
         message.LastError!.ShouldContain("did not finish");
     }
 
+    /// <summary>The handler found out that it cannot work now, for a reason that is not the message's.</summary>
+    [Fact]
+    public async Task BR24_a_postponed_message_comes_back_when_the_handler_says_and_the_attempt_does_not_count()
+    {
+        var tenant = Guid.NewGuid();
+        await AddAsync(tenant);
+        var once = new OutboxOptions { MaxAttempts = 1 };
+        Task Postpone(IServiceProvider services, OutboxDelivery delivery) => throw new OutboxPostponedException("The service is down.", TimeSpan.FromMinutes(5));
+
+        await Processor(Noon, Postpone, once).ProcessNextAsync(Ct);
+        await Processor(Noon.AddMinutes(5), Postpone, once).ProcessNextAsync(Ct);
+
+        var waiting = (await MessagesAsync(tenant)).Single();
+        (waiting.Attempts, waiting.NextAttemptAt, waiting.FailedAt, waiting.LastError).ShouldBe((0, Noon.AddMinutes(10), null, "The service is down."));
+        (await Processor(Noon.AddMinutes(10), Succeed, once).ProcessNextAsync(Ct)).ShouldBeTrue();
+        (await MessagesAsync(tenant)).Single().ProcessedAt.ShouldBe(Noon.AddMinutes(10));
+    }
+
     /// <summary>The end of an attempt is saved apart from the handler's DbContexts, whatever state it left them in.</summary>
     [Fact]
     public async Task What_a_failed_handler_did_not_save_is_not_saved_with_the_end_of_its_attempt()
@@ -517,13 +535,6 @@ public class OutboxTests(ApiFactory api)
 
             return inner.CreateScope();
         }
-    }
-
-    private sealed class MovingTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = now;
-
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class TestHandler(Func<OutboxDelivery, CancellationToken, Task> handle) : IOutboxHandler

@@ -64,7 +64,7 @@ internal sealed class EInvoiceSubmission : ITenantOwned
 
     /// <summary>
     /// SEF recognises a repeated request by it and answers as it did the first time, so it changes only when
-    /// SEF certainly does not have the invoice.
+    /// SEF does not have the invoice: it refused the first request, or a person looked there.
     /// </summary>
     public Guid RequestId { get; private set; }
 
@@ -73,6 +73,15 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     /// otherwise. Saved before the request, because an attempt cut off by a crash records nothing.
     /// </summary>
     public bool RequestMayHaveArrived { get; private set; }
+
+    /// <summary>When the last request left. Two messages can send one invoice at once, so that one has ended does not mean that both have.</summary>
+    public DateTimeOffset? LastRequestAt { get; private set; }
+
+    /// <summary>
+    /// Since when this invoice waits for SEF to answer anyone at all (BR-29); null when it does not. Its attempts do not
+    /// count meanwhile, so nothing fails, and this is where a person sees the outage.
+    /// </summary>
+    public DateTimeOffset? PausedSince { get; private set; }
 
     /// <summary>The id SEF gave the invoice (<c>SalesInvoiceId</c>).</summary>
     public long? SalesInvoiceId { get; private set; }
@@ -107,8 +116,7 @@ internal sealed class EInvoiceSubmission : ITenantOwned
 
         if (Status == EInvoiceStatus.Refused)
         {
-            RequestId = Guid.NewGuid();
-            RequestMayHaveArrived = false;
+            BecomeNewRequest();
         }
 
         // A repeated request has to say the same as the first one.
@@ -121,8 +129,43 @@ internal sealed class EInvoiceSubmission : ITenantOwned
         Change(EInvoiceStatus.Pending, now);
     }
 
-    /// <summary>To be saved before the request leaves.</summary>
-    public void RequestLeaves() => RequestMayHaveArrived = true;
+    /// <summary>A request takes at most a minute (<see cref="EInvoicingOptions.HasValidTimeout"/>), so after two none is on its way.</summary>
+    public bool MayBeOnItsWay(DateTimeOffset now) => LastRequestAt + TimeSpan.FromMinutes(2) > now;
+
+    /// <summary>
+    /// A person has looked at SEF and did not find the invoice, so it can be sent as a new one. If they are wrong, SEF
+    /// can get it twice.
+    /// </summary>
+    public void StartAsNew(string confirmedBy, string? bankAccountNo, DateTimeOffset now)
+    {
+        if (Status != EInvoiceStatus.Unanswered)
+        {
+            throw new InvalidOperationException($"A submission that is {Status} is not unanswered.");
+        }
+
+        BecomeNewRequest();
+        Start(confirmedBy, bankAccountNo, now);
+    }
+
+    /// <summary>
+    /// To be saved before the request leaves. An unanswered submission, whose failed message was restarted, is pending
+    /// again: nobody may call it lost while its request is on the way.
+    /// </summary>
+    public void RequestLeaves(DateTimeOffset now)
+    {
+        LastRequestAt = now;
+        RequestMayHaveArrived = true;
+        Status = EInvoiceStatus.Pending;
+    }
+
+    /// <summary>The first request with this <see cref="RequestId"/> got no connection. Not for a later one: the first may have arrived.</summary>
+    public void FirstRequestNeverLeft() => RequestMayHaveArrived = false;
+
+    /// <summary>SEF answers nobody at the moment.</summary>
+    public void Pause(DateTimeOffset now) => PausedSince ??= now;
+
+    /// <summary>A request was sent again and got no answer, but SEF answers others.</summary>
+    public void Resume() => PausedSince = null;
 
     public void Sent(long salesInvoiceId, DateTimeOffset now)
     {
@@ -139,7 +182,14 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     private void Change(EInvoiceStatus status, DateTimeOffset now)
     {
         Status = status;
+        PausedSince = null;
         UpdatedAt = now;
+    }
+
+    private void BecomeNewRequest()
+    {
+        RequestId = Guid.NewGuid();
+        RequestMayHaveArrived = false;
     }
 }
 
@@ -151,6 +201,9 @@ internal enum EInvoiceAttemptOutcome
 
     /// <summary>Nothing left the API: the saved key cannot be read.</summary>
     NotSent,
+
+    /// <summary>Not an attempt: a person confirmed that SEF does not have the invoice from the requests before.</summary>
+    ConfirmedNotReceived,
 }
 
 /// <summary>
@@ -182,6 +235,10 @@ internal sealed class EInvoiceAttempt : ITenantOwned
         StartedAt = startedAt;
         EndedAt = endedAt;
     }
+
+    /// <summary>For the history, with the request id that is given up. To be made before <see cref="EInvoiceSubmission.StartAsNew"/>.</summary>
+    public static EInvoiceAttempt ConfirmedNotReceived(EInvoiceSubmission submission, string confirmedBy, DateTimeOffset now) =>
+        new(submission, EInvoiceAttemptOutcome.ConfirmedNotReceived, null, null, null, now, now) { RequestedBy = confirmedBy };
 
     public Guid Id { get; private set; }
 
