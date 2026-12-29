@@ -54,7 +54,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` â†
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability` | no telemetry is exported (by design) |
 | `Outbox:PollInterval`, `Outbox:HandlerTimeout`, `Outbox:MaxAttempts` | not set | not set | `OutboxRegistration.AddOutboxDispatcher` (`OutboxOptions`) | defaults in code: 5 seconds, 30 seconds, 8. Times are `hh:mm:ss`, at most an hour (a bare `60` means 60 days); a value out of range stops the start-up. The lease is twice `HandlerTimeout` (ADR-0019) |
 | `EInvoicing:BaseUrl` | not set | `http://localhost:5200` (the simulator) | `InvoicingModule.AddEInvoicing` (`EInvoicingOptions`) | none: the API does not start without it. https, or http to this computer only, because the API key is in every request |
-| `EInvoicing:Timeout` | not set | not set | same | 15 seconds; `hh:mm:ss`, at most a minute. `Outbox:HandlerTimeout` ends an attempt earlier when it is shorter |
+| `EInvoicing:Timeout` | not set | not set | same | 15 seconds; `hh:mm:ss`, at most a minute. `Outbox:HandlerTimeout` must be at least 5 seconds longer, or the API does not start: requests cut off by the outbox would hide an outage of SEF (BR-29) |
 | `DataProtection:KeyDirectory` | not set | not set | `EncryptionKeysRegistration.AddEncryptionKeys` | in Development the user's profile; elsewhere the API does not start without it. The folder must survive a new version and be shared by all copies of the API (ADR-0021) |
 
 The development connection string and the absence of secrets are deliberate: the
@@ -210,6 +210,8 @@ change (tests, specification), not as configuration.
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
 | Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
+| Circuit breaker in front of SEF | `Invoicing/EInvoicing/SefCircuit.cs` | opens after 3 requests in a row without an answer; at most one request a minute while open; the invoice that made it waits 2 to 10 minutes |
+| A request to SEF may still be on its way | `EInvoiceSubmission.MayBeOnItsWay` | 2 minutes after it left; must stay longer than the maximum of `EInvoicing:Timeout` (1 minute) |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `platform.outbox.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |

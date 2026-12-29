@@ -60,6 +60,11 @@ internal sealed class OutboxProcessor(
             {
                 message.GiveBack(clock.GetUtcNow()); // the API is stopping, whatever type of error that became in the handler
             }
+            else if (error is OutboxPostponedException postponed)
+            {
+                message.Postpone(clock.GetUtcNow() + postponed.Delay, postponed.Message);
+                logger.LogInformation("Outbox message {MessageId} of type {Type} waits: {Reason}", message.Id, message.Type, postponed.Message);
+            }
             else
             {
                 FailAttempt(message, error);

@@ -16,6 +16,16 @@ public interface IOutboxHandler
     Task HandleAsync(OutboxDelivery delivery, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// The handler cannot work now for a reason that is not the message's, for example because the other system is down. The
+/// message comes back after <paramref name="delay"/> and the attempt does not count, so the handler has to make sure
+/// that this cannot go on for ever unnoticed.
+/// </summary>
+public sealed class OutboxPostponedException(string message, TimeSpan delay) : Exception(message)
+{
+    public TimeSpan Delay => delay;
+}
+
 /// <summary>What a handler gets. The id is the same at every attempt.</summary>
 /// <param name="IsLastAttempt">When this attempt fails, the message is failed and waits for someone to restart it.</param>
 public sealed record OutboxDelivery(Guid MessageId, string Payload, bool IsLastAttempt);

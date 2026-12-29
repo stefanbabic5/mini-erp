@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MiniErp.IntegrationTests.Catalog;
@@ -46,7 +47,7 @@ public class EInvoiceTests(ApiFactory api)
 
     private sealed record Attempt(Guid RequestId, string RequestedBy, string Outcome, int? HttpStatus, string? ErrorCode, string? Error);
 
-    private sealed record EInvoice(Guid InvoiceId, string InvoiceNo, string Status, long? SalesInvoiceId, string RequestedBy, Attempt[] Attempts);
+    private sealed record EInvoice(Guid InvoiceId, string InvoiceNo, string Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset? PausedSince, Attempt[] Attempts);
 
     private sealed record Page(EInvoice[] EInvoices, Guid? Next);
 
@@ -377,6 +378,345 @@ public class EInvoiceTests(ApiFactory api)
         sef.RequestIds.Distinct().ShouldHaveSingleItem();
     }
 
+    /// <summary>An outage of two hours, which is longer than eight attempts take. Nobody has to start anything afterwards.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public async Task BR29_invoices_wait_out_an_outage_of_SEF_and_are_sent_when_it_answers_again(int invoices)
+    {
+        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var posted = await PostManyAsync(company, invoices);
+
+        var start = clock.Now;
+        while (clock.Now < start.AddMinutes(5))
+        {
+            await AttemptAsync(host, clock);
+            clock.Now = clock.Now.AddSeconds(5);
+        }
+
+        var requests = sef.RequestIds.Count;
+        while (clock.Now < start.AddHours(2))
+        {
+            await AttemptAsync(host, clock);
+            clock.Now = clock.Now.AddSeconds(30);
+        }
+
+        (sef.RequestIds.Count - requests).ShouldBeInRange(10, 116, "from one request in ten minutes for a single invoice to one a minute, to see whether SEF is back");
+        foreach (var invoice in posted)
+        {
+            var waiting = await ReadAsync(company, invoice);
+            waiting.Status.ShouldBe("Pending");
+            waiting.PausedSince.ShouldNotBeNull().ShouldBeInRange(start.AddSeconds(-1), start.AddMinutes(5));
+        }
+
+        sef.Answer = _ => Accepted(1);
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(11));
+
+        foreach (var invoice in posted)
+        {
+            var sent = await ReadAsync(company, invoice);
+            (sent.Status, sent.PausedSince).ShouldBe(("Sent", null));
+            sent.Attempts.Select(attempt => attempt.RequestId).Distinct().ShouldHaveSingleItem();
+        }
+    }
+
+    /// <summary>SEF fails at some invoices and is well otherwise. If those always went first, no other would ever leave.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task BR29_invoices_that_SEF_always_fails_at_do_not_hold_up_the_others(int failingInvoices)
+    {
+        var bad = new HashSet<string>();
+        var sef = new FakeSef(_ => Accepted(1));
+        sef.Answer = _ => bad.Contains(sef.Documents.Last().Element(Cbc + "ID")!.Value) ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : Accepted(1);
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var failing = await PostManyAsync(company, failingInvoices);
+        foreach (var invoice in failing)
+        {
+            bad.Add((await ReadAsync(company, invoice)).InvoiceNo);
+        }
+
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(5));
+        foreach (var invoice in failing)
+        {
+            (await ReadAsync(company, invoice)).PausedSince.ShouldNotBeNull();
+        }
+
+        var others = await PostManyAsync(company, 3);
+        var othersPosted = clock.Now;
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(12));
+
+        foreach (var invoice in others)
+        {
+            (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        }
+
+        // SEF has answered the others, so the old wait of a single one is over and its attempt counts. Several keep the circuit open.
+        if (failingInvoices == 1)
+        {
+            await AttemptForAsync(host, clock, TimeSpan.FromMinutes(11));
+            var pausedSince = (await ReadAsync(company, failing[0])).PausedSince;
+            (pausedSince is null || pausedSince > othersPosted).ShouldBeTrue($"{pausedSince:O}");
+        }
+
+        await FinishAsync(company);
+    }
+
+    /// <summary>The state is in memory, so after the restart the outage is found out again, by one invoice that has used attempts already.</summary>
+    [Fact]
+    public async Task BR29_an_invoice_waits_out_an_outage_also_when_the_api_restarts_in_the_middle()
+    {
+        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        for (var restart = 0; restart < 4; restart++)
+        {
+            await using var host = Host(sef, clock);
+            await AttemptForAsync(host, clock, TimeSpan.FromMinutes(30));
+            var waiting = await ReadAsync(company, invoice);
+            (waiting.Status, waiting.PausedSince is not null).ShouldBe(("Pending", true));
+        }
+
+        sef.Answer = _ => Accepted(1);
+        await using var last = Host(sef, clock);
+        await AttemptForAsync(last, clock, TimeSpan.FromMinutes(11));
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+    }
+
+    /// <summary>The request that would find out whether SEF is back never left, so nothing is known.</summary>
+    [Fact]
+    public async Task BR29_an_error_of_our_own_does_not_end_the_outage()
+    {
+        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(5));
+        var requests = sef.RequestIds.Count;
+
+        // PostgreSQL refuses to save that the request leaves.
+        await ExecuteAsync($"ALTER TABLE invoicing.e_invoice_submissions ADD CONSTRAINT test_refuses CHECK (invoice_id <> '{invoice}') NOT VALID", company, null);
+        try
+        {
+            clock.Now = clock.Now.AddMinutes(11); // the longest wait is over
+            await AttemptAsync(host, clock);
+        }
+        finally
+        {
+            await ExecuteAsync("ALTER TABLE invoicing.e_invoice_submissions DROP CONSTRAINT test_refuses", company, null);
+        }
+
+        clock.Now = clock.Now.AddSeconds(55);
+        await AttemptAsync(host, clock);
+        sef.RequestIds.Count.ShouldBe(requests, "a minute has not passed");
+        await FinishAsync(company);
+    }
+
+    /// <summary>The outbox gives up before SEF had its full time to answer, so nothing is known about SEF.</summary>
+    [Fact]
+    public async Task BR29_a_request_that_we_cut_off_ourselves_is_no_sign_of_an_outage()
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Delay = TimeSpan.FromSeconds(10) };
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        await PostManyAsync(company, 4);
+
+        await AttemptAsync(host, handlerTimeout: TimeSpan.FromSeconds(1.5));
+
+        sef.RequestIds.Count.ShouldBe(4);
+        await FinishAsync(company);
+    }
+
+    /// <summary>429 is about one company and its key; the others can still send.</summary>
+    [Theory]
+    [InlineData(400)]
+    [InlineData(429)]
+    public async Task BR29_an_answer_to_one_company_does_not_stop_the_others(int status)
+    {
+        var sef = new FakeSef(_ => Json((HttpStatusCode)status, "{}"));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        await PostManyAsync(company, 6);
+
+        await AttemptAsync(host);
+
+        sef.RequestIds.Count.ShouldBe(6);
+        await FinishAsync(company);
+    }
+
+    /// <summary>Without a connection nothing was sent, so a refusal of the next request is a refusal of the invoice.</summary>
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError)]
+    [InlineData(HttpRequestError.NameResolutionError)]
+    [InlineData(HttpRequestError.SecureConnectionError)]
+    public async Task BR27_a_request_that_never_left_does_not_keep_a_refused_invoice_from_being_corrected(HttpRequestError error)
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException(error, "No connection."));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        sef.Answer = _ => Json(HttpStatusCode.BadRequest, """{"ErrorCode":"UBLPayeeFinancialAccountIdNotDefined"}""");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Refused");
+
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Bank", accountNo = BankAccountTests.First }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        sef.Answer = _ => Accepted(1);
+        (await SubmitAsync(admin, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await AttemptAsync(host);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        sef.RequestIds.Distinct().Count().ShouldBe(2);
+        Texts(sef.Documents.Last(), "PaymentMeans/PayeeFinancialAccount/ID").ShouldBe([BankAccountTests.First]);
+    }
+
+    /// <summary>The earlier request may have arrived, whatever happened to the later one.</summary>
+    [Fact]
+    public async Task BR27_a_request_that_never_left_does_not_make_an_earlier_lost_answer_forgotten()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut."));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        sef.Answer = _ => throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection.");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+        sef.Answer = _ => Json(HttpStatusCode.BadRequest, "{}");
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(3));
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Unanswered");
+    }
+
+    /// <summary>
+    /// Two messages with one request id: the failed one was restarted, and the submission started too. One gets no
+    /// connection, but only after the other has sent the invoice and lost the answer.
+    /// </summary>
+    [Fact]
+    public async Task BR27_a_request_that_never_left_does_not_hide_one_sent_at_the_same_time()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection."));
+        var clock = new MovingTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        await AttemptAsync(host, clock, maxAttempts: 1);
+        var failed = (await finance.GetFromJsonAsync<JsonElement>(FailedUrl, Ct)).GetProperty("messages")[0].GetProperty("id").GetGuid();
+        (await finance.PostAsync($"/api/platform/outbox/{failed}/restart", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await SubmitAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        sef.Answer = _ =>
+        {
+            sef.Answer = _ => throw new HttpRequestException("Cut.");
+            Task.Run(() => AttemptAsync(host, clock)).GetAwaiter().GetResult();
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection.");
+        };
+        await AttemptAsync(host, clock);
+        sef.RequestIds.Count.ShouldBe(3);
+
+        sef.Answer = _ => Json(HttpStatusCode.BadRequest, "{}");
+        clock.Now = clock.Now.AddMinutes(3); // three requests without an answer: an outage
+        await AttemptAsync(host, clock);
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Unanswered");
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR27_finance_confirms_that_SEF_does_not_have_an_unanswered_invoice_and_it_is_sent_as_a_new_one()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut."));
+        await using var host = Host(sef, new FixedTimeProvider(DateTimeOffset.UtcNow.AddMinutes(-3))); // its requests are over
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        using var sales = api.CreateClientFor(company.Tenant, "Sales");
+        using var intruder = api.CreateClientFor(Guid.NewGuid(), "Admin");
+        await ShouldBeConflictAsync(await ConfirmAsync(finance, invoice), "invoicing.e_invoice_not_unanswered");
+        await AttemptAsync(host, maxAttempts: 1);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Unanswered");
+
+        (await ConfirmAsync(sales, invoice)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ConfirmAsync(intruder, invoice)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        (await admin.PostAsJsonAsync(BankAccountTests.Url, new { bankName = "Bank", accountNo = BankAccountTests.First }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await ConfirmAsync(finance, invoice)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await ShouldBeConflictAsync(await ConfirmAsync(finance, invoice), "invoicing.e_invoice_not_unanswered");
+        sef.Answer = _ => Accepted(5);
+        await AttemptAsync(host);
+
+        var sent = await ReadAsync(company, invoice);
+        (sent.Status, sent.SalesInvoiceId).ShouldBe(("Sent", 5));
+        sent.Attempts.Select(attempt => attempt.Outcome).ShouldBe(["NoAnswer", "ConfirmedNotReceived", "Sent"]);
+        sent.Attempts[1].RequestedBy.ShouldBe(sent.RequestedBy);
+        sent.Attempts[1].RequestId.ShouldBe(sent.Attempts[0].RequestId);
+        sent.Attempts[2].RequestId.ShouldNotBe(sent.Attempts[0].RequestId);
+        Texts(sef.Documents.Last(), "PaymentMeans/PayeeFinancialAccount/ID").ShouldBe([BankAccountTests.First]);
+        await ShouldBeConflictAsync(await ConfirmAsync(finance, invoice), "invoicing.e_invoice_not_unanswered");
+    }
+
+    /// <summary>Another message may have sent it too, and that request can still arrive although this one has ended.</summary>
+    [Fact]
+    public async Task BR27_nobody_can_confirm_that_SEF_does_not_have_an_invoice_right_after_a_request()
+    {
+        await using var host = Host(new FakeSef(_ => throw new HttpRequestException("Cut.")));
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, maxAttempts: 1);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+
+        await ShouldBeConflictAsync(await ConfirmAsync(finance, invoice), "invoicing.e_invoice_sent_just_now");
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Unanswered");
+    }
+
+    /// <summary>The failed message was restarted, and its request is on the way while someone looks at SEF and does not find the invoice yet.</summary>
+    [Fact]
+    public async Task BR27_nobody_can_confirm_that_SEF_does_not_have_an_invoice_that_is_being_sent()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut."));
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = api.CreateClientFor(company.Tenant, "Finance");
+        await AttemptAsync(host, maxAttempts: 1);
+        var failed = (await finance.GetFromJsonAsync<JsonElement>(FailedUrl, Ct)).GetProperty("messages")[0].GetProperty("id").GetGuid();
+        (await finance.PostAsync($"/api/platform/outbox/{failed}/restart", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        HttpStatusCode? meanwhile = null;
+        sef.Answer = _ =>
+        {
+            meanwhile ??= Task.Run(() => ConfirmAsync(finance, invoice)).GetAwaiter().GetResult().StatusCode;
+            return Accepted(1);
+        };
+
+        await AttemptAsync(host, after: TimeSpan.FromMinutes(1));
+
+        meanwhile.ShouldBe(HttpStatusCode.Conflict);
+        sef.RequestIds.Distinct().ShouldHaveSingleItem();
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+    }
+
     /// <summary>Only an answer about the invoice may end the attempts. After anything else SEF may have it.</summary>
     [Theory]
     [InlineData(200, "{}", "NoAnswer", "Pending")]
@@ -645,6 +985,8 @@ public class EInvoiceTests(ApiFactory api)
     [InlineData("EInvoicing:BaseUrl", "http://efaktura.example")]
     [InlineData("EInvoicing:Timeout", "15")]
     [InlineData("EInvoicing:Timeout", "00:00:00")]
+    [InlineData("EInvoicing:Timeout", "00:00:26")] // too close to the 30 seconds of Outbox:HandlerTimeout
+    [InlineData("Outbox:HandlerTimeout", "00:00:19")]
     public void The_api_does_not_start_with_a_wrong_setting(string setting, string value)
     {
         using var misconfigured = api.WithWebHostBuilder(builder => builder.UseSetting(setting, value));
@@ -666,6 +1008,10 @@ public class EInvoiceTests(ApiFactory api)
     private SimulatorFactory Simulator(params (string Name, string Value)[] settings) =>
         new(api.SimulatorConnectionString, TimeProvider.System, Random.Shared, settings);
 
+    /// <summary>The same, at the time that the test sets: the pause during an outage goes by the clock of the API.</summary>
+    private WebApplicationFactory<Program> Host(HttpMessageHandler sef, TimeProvider clock) =>
+        Host(sef).WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton(clock))));
+
     /// <summary>The API with <paramref name="sef"/> at the other end of its connection to SEF.</summary>
     private WebApplicationFactory<Program> Host(HttpMessageHandler sef, params (string Name, string Value)[] settings) =>
         api.WithWebHostBuilder(builder =>
@@ -679,12 +1025,24 @@ public class EInvoiceTests(ApiFactory api)
         });
 
     /// <summary>One attempt for every message that is due so much later than now.</summary>
-    private static async Task AttemptAsync(WebApplicationFactory<Program> host, TimeSpan after = default, int maxAttempts = 8, TimeSpan? handlerTimeout = null)
+    private static Task AttemptAsync(WebApplicationFactory<Program> host, TimeSpan after = default, int maxAttempts = 8, TimeSpan? handlerTimeout = null) =>
+        AttemptAsync(host, new FixedTimeProvider(DateTimeOffset.UtcNow + after), maxAttempts, handlerTimeout);
+
+    /// <summary>The dispatcher as it runs, looking for messages every 5 seconds.</summary>
+    private static async Task AttemptForAsync(WebApplicationFactory<Program> host, MovingTimeProvider clock, TimeSpan time)
+    {
+        for (var end = clock.Now + time; clock.Now < end; clock.Now = clock.Now.AddSeconds(5))
+        {
+            await AttemptAsync(host, clock);
+        }
+    }
+
+    private static async Task AttemptAsync(WebApplicationFactory<Program> host, TimeProvider clock, int maxAttempts = 8, TimeSpan? handlerTimeout = null)
     {
         var processor = new OutboxProcessor(
             host.Services.GetRequiredService<IServiceScopeFactory>(),
             host.Services.GetServices<OutboxHandlerRegistration>(),
-            new FixedTimeProvider(DateTimeOffset.UtcNow + after),
+            clock,
             Options.Create(new OutboxOptions { MaxAttempts = maxAttempts, HandlerTimeout = handlerTimeout ?? TimeSpan.FromSeconds(30) }),
             NullLogger<OutboxProcessor>.Instance);
         while (await processor.ProcessNextAsync(Ct))
@@ -721,6 +1079,21 @@ public class EInvoiceTests(ApiFactory api)
         posted.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
+
+    private async Task<List<Guid>> PostManyAsync(Company company, int count)
+    {
+        var item = await _invoices.CreateItemAsync(company, $"ITEM-{Guid.NewGuid():N}"[..20], 1m, "Standard");
+        var posted = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            posted.Add(await PostAsync(company, item));
+        }
+
+        return posted;
+    }
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, Guid invoiceId) =>
+        client.PostAsync($"/api/invoicing/invoices/{invoiceId}/e-invoice/confirm-not-received", null, Ct);
 
     private async Task<EInvoice> ReadAsync(Company company, Guid invoiceId)
     {

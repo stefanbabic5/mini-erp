@@ -1,7 +1,7 @@
 namespace MiniErp.Platform.Outbox;
 
 /// <summary>Settings of the dispatcher, from the configuration section <c>Outbox</c>. Every one has a default.</summary>
-internal sealed class OutboxOptions
+public sealed class OutboxOptions
 {
     public const string Section = "Outbox";
 

@@ -15,7 +15,11 @@ internal abstract record SefAnswer
     public sealed record Refused(int HttpStatus, string? Code, string Message) : SefAnswer;
 
     /// <summary>No proper answer: SEF may or may not have the invoice. The same request is repeated, with the same id.</summary>
-    public sealed record None(int? HttpStatus, string Message) : SefAnswer;
+    /// <param name="NeverLeft">There was no connection, so SEF certainly did not get this request.</param>
+    public sealed record None(int? HttpStatus, string Message, bool NeverLeft = false) : SefAnswer;
+
+    /// <summary>Nothing was sent, because SEF does not answer at the moment (BR-29).</summary>
+    public sealed record Paused(TimeSpan RetryAfter) : SefAnswer;
 }
 
 /// <summary>
@@ -42,7 +46,7 @@ internal sealed class SefClient(HttpClient http)
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
-            return new SefAnswer.None(null, exception.Message);
+            return new SefAnswer.None(null, exception.Message, IsWithoutConnection(exception));
         }
         catch (OperationCanceledException)
         {
@@ -50,6 +54,12 @@ internal sealed class SefClient(HttpClient http)
             return new SefAnswer.None(null, "The connection was cut, or no answer came in time.");
         }
     }
+
+    // Only the errors of setting a connection up. Any other can come after the request was sent, also an unknown one.
+    private static bool IsWithoutConnection(Exception exception) => exception is HttpRequestException
+    {
+        HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError,
+    };
 
     private static SefAnswer Read(int status, string body)
     {

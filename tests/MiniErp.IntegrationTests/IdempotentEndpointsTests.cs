@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MiniErp.IntegrationTests.Inventory;
+using MiniErp.IntegrationTests.Invoicing;
 using MiniErp.IntegrationTests.Sales;
 using MiniErp.Platform.Idempotency;
 using Shouldly;
@@ -84,6 +85,11 @@ public class IdempotentEndpointsTests(ApiFactory api)
         var invoiceId = (await JsonAsync(await client.GetAsync("/api/invoicing/e-invoices", Ct)))!["eInvoices"]![0]!["invoiceId"]!.GetValue<Guid>();
         (await client.PutAsJsonAsync("/api/invoicing/e-invoicing-key", new { apiKey = "key" }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
         await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/submit", $"/api/invoicing/invoices/{invoiceId}/e-invoice/submit", null, null);
+
+        // As if its attempts had got no answer. The repeat would answer 409: it is no longer unanswered.
+        await new InvoiceTestData(api).ExecuteAsOwnerAsync(
+            "UPDATE invoicing.e_invoice_submissions SET status = 'Unanswered' WHERE invoice_id = @id AND tenant_id = @tenant", invoiceId, new(tenant, warehouseId, customerId));
+        await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/confirm-not-received", $"/api/invoicing/invoices/{invoiceId}/e-invoice/confirm-not-received", null, null);
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);

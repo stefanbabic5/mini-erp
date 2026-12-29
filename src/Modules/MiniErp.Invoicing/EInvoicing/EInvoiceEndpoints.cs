@@ -17,17 +17,20 @@ internal sealed record EInvoiceAttemptResponse(
     Guid RequestId, string RequestedBy, EInvoiceAttemptOutcome Outcome, int? HttpStatus, string? ErrorCode, string? Error, DateTimeOffset StartedAt, DateTimeOffset EndedAt);
 
 internal sealed record EInvoiceResponse(
-    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt, IReadOnlyList<EInvoiceAttemptResponse> Attempts);
+    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt,
+    DateTimeOffset? PausedSince, IReadOnlyList<EInvoiceAttemptResponse> Attempts);
 
+/// <param name="PausedSince">Since when it waits because SEF answers nobody (BR-29). It is sent by itself afterwards.</param>
 internal sealed record EInvoiceSummaryResponse(
-    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt);
+    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt, DateTimeOffset? PausedSince);
 
 /// <param name="Next">Pass it as <c>after</c> to get the next page; null on the last page.</param>
 internal sealed record EInvoicePage(IReadOnlyList<EInvoiceSummaryResponse> EInvoices, Guid? Next);
 
 /// <summary>
 /// The submission of a posted invoice to SEF (BR-27): <c>/api/invoicing/e-invoices</c> lists them,
-/// <c>/api/invoicing/invoices/{id}/e-invoice</c> shows one with its attempts, and <c>/submit</c> starts one that waits.
+/// <c>/api/invoicing/invoices/{id}/e-invoice</c> shows one with its attempts, <c>/submit</c> starts one that waits, and
+/// <c>/confirm-not-received</c> sends an unanswered one as new.
 /// </summary>
 internal static class EInvoiceEndpoints
 {
@@ -50,6 +53,12 @@ internal static class EInvoiceEndpoints
             .RequireAuthorization(Permissions.InvoicesWrite)
             .WithName("SubmitEInvoice")
             .WithSummary("Starts a submission that waits for the API key, was refused or got no answer. It is sent in the background.")
+            .AcceptsIdempotencyKey();
+
+        invoicing.MapPost("/invoices/{id:guid}/e-invoice/confirm-not-received", ConfirmNotReceivedAsync)
+            .RequireAuthorization(Permissions.InvoicesWrite)
+            .WithName("ConfirmEInvoiceNotReceived")
+            .WithSummary("For an unanswered submission, after someone has looked at SEF and did not find the invoice: sends it as a new one. If SEF does have it, it can get it twice.")
             .AcceptsIdempotencyKey();
 
         return invoicing;
@@ -75,7 +84,7 @@ internal static class EInvoiceEndpoints
         var rows = await query.OrderByDescending(submission => submission.InvoiceId).Take(size + 1).ToListAsync(cancellationToken);
 
         var page = rows.Take(size)
-            .Select(s => new EInvoiceSummaryResponse(s.InvoiceId, s.InvoiceNo, s.Status, s.SalesInvoiceId, s.RequestedBy, s.UpdatedAt))
+            .Select(s => new EInvoiceSummaryResponse(s.InvoiceId, s.InvoiceNo, s.Status, s.SalesInvoiceId, s.RequestedBy, s.UpdatedAt, s.PausedSince))
             .ToList();
         return TypedResults.Ok(new EInvoicePage(page, rows.Count > size ? page[^1].InvoiceId : null));
     }
@@ -94,10 +103,10 @@ internal static class EInvoiceEndpoints
             .Select(a => new EInvoiceAttemptResponse(a.RequestId, a.RequestedBy, a.Outcome, a.HttpStatus, a.ErrorCode, a.Error, a.StartedAt, a.EndedAt))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(new EInvoiceResponse(
-            submission.InvoiceId, submission.InvoiceNo, submission.Status, submission.SalesInvoiceId, submission.RequestedBy, submission.UpdatedAt, attempts));
+            submission.InvoiceId, submission.InvoiceNo, submission.Status, submission.SalesInvoiceId, submission.RequestedBy, submission.UpdatedAt, submission.PausedSince, attempts));
     }
 
-    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> SubmitAsync(
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> SubmitAsync(
         Guid id,
         InvoicingDbContext db,
         IOutbox outbox,
@@ -106,6 +115,31 @@ internal static class EInvoiceEndpoints
         IdempotentResponse idempotentResponse,
         TimeProvider clock,
         ClaimsPrincipal user,
+        CancellationToken cancellationToken) =>
+        StartAsync(id, db, outbox, ownCompany, transaction, idempotentResponse, clock, user, confirmedNotReceived: false, cancellationToken);
+
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> ConfirmNotReceivedAsync(
+        Guid id,
+        InvoicingDbContext db,
+        IOutbox outbox,
+        IOwnCompany ownCompany,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        TimeProvider clock,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken) =>
+        StartAsync(id, db, outbox, ownCompany, transaction, idempotentResponse, clock, user, confirmedNotReceived: true, cancellationToken);
+
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> StartAsync(
+        Guid id,
+        InvoicingDbContext db,
+        IOutbox outbox,
+        IOwnCompany ownCompany,
+        CrossModuleTransaction transaction,
+        IdempotentResponse idempotentResponse,
+        TimeProvider clock,
+        ClaimsPrincipal user,
+        bool confirmedNotReceived,
         CancellationToken cancellationToken)
     {
         var started = TypedResults.NoContent();
@@ -125,6 +159,21 @@ internal static class EInvoiceEndpoints
                 return false;
             }
 
+            if (confirmedNotReceived && submission.Status != EInvoiceStatus.Unanswered)
+            {
+                refusal = Conflict(
+                    "invoicing.e_invoice_not_unanswered", "The submission is not unanswered.",
+                    $"It is {submission.Status}. Only for one that got no answer can a person confirm that SEF does not have it (BR-27).");
+                return false;
+            }
+
+            if (confirmedNotReceived && submission.MayBeOnItsWay(clock.GetUtcNow()))
+            {
+                refusal = Conflict(
+                    "invoicing.e_invoice_sent_just_now", "A request may still be on its way to SEF.", "Look at SEF again two minutes after the last attempt.");
+                return false;
+            }
+
             if (!submission.CanStart)
             {
                 refusal = Conflict(
@@ -140,7 +189,18 @@ internal static class EInvoiceEndpoints
                 return false;
             }
 
-            submission.Start(user.Identity?.Name ?? string.Empty, bankAccount?.AccountNo, clock.GetUtcNow());
+            var userName = user.Identity?.Name ?? string.Empty;
+            var now = clock.GetUtcNow();
+            if (confirmedNotReceived)
+            {
+                db.EInvoiceAttempts.Add(EInvoiceAttempt.ConfirmedNotReceived(submission, userName, now));
+                submission.StartAsNew(userName, bankAccount?.AccountNo, now);
+            }
+            else
+            {
+                submission.Start(userName, bankAccount?.AccountNo, now);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             await outbox.AddAsync(SubmitEInvoice.MessageType, new SubmitEInvoice(submission.InvoiceId, submission.RequestId), cancellationToken);
             await idempotentResponse.StoreAsync(started, cancellationToken);

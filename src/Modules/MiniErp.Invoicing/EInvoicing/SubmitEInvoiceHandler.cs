@@ -18,8 +18,10 @@ internal sealed class EInvoiceNotSentException(string invoiceNo, string message)
 /// Makes one attempt to send an invoice to SEF and records how it ended (BR-27, ADR-0021). It can run twice for one
 /// message: SEF recognises the repeated request id, and a submission that is already sent is left alone.
 /// </summary>
-internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKeyProtector protector, SefClient sef, TimeProvider clock) : IOutboxHandler
+internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKeyProtector protector, SefClient sef, SefCircuit circuit, TimeProvider clock) : IOutboxHandler
 {
+    private const string NobodyIsAnswered = "SEF does not answer at the moment. The invoice is sent when it does.";
+
     public async Task HandleAsync(OutboxDelivery delivery, CancellationToken cancellationToken)
     {
         var message = JsonSerializer.Deserialize<SubmitEInvoice>(delivery.Payload, JsonSerializerOptions.Web)!;
@@ -52,16 +54,25 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
             .SingleAsync(i => i.Id == message.InvoiceId, cancellationToken);
         var ubl = EInvoiceDocument.Create(invoice, submission.BankAccountNo);
 
-        // Committed on its own, on purpose: it has to be true before the request leaves.
         var isRepeated = submission.RequestMayHaveArrived;
-        if (!isRepeated)
+        var answer = await circuit.SendAsync(async () =>
         {
-            submission.RequestLeaves();
+            // Committed on its own, on purpose: it has to be true before the request leaves.
+            // The row changes every time, also twice in one moment: of two messages that send the invoice at once, the
+            // one that ends first then cannot save as if there were no other.
+            submission.RequestLeaves(clock.GetUtcNow());
+            db.Entry(submission).Property(s => s.LastRequestAt).IsModified = true;
             await db.SaveChangesAsync(cancellationToken);
-        }
+            return await sef.SubmitAsync(apiKey, submission.RequestId, ubl, cancellationToken);
+        }, cancellationToken);
 
-        switch (await sef.SubmitAsync(apiKey, submission.RequestId, ubl, cancellationToken))
+        switch (answer)
         {
+            case SefAnswer.Paused paused:
+                submission.Pause(clock.GetUtcNow());
+                await db.SaveChangesAsync(cancellationToken);
+                throw new OutboxPostponedException(NobodyIsAnswered, paused.RetryAfter);
+
             case SefAnswer.Sent sent:
                 submission.Sent(sent.SalesInvoiceId, clock.GetUtcNow());
                 await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.Sent, sent.HttpStatus, null, null, startedAt);
@@ -83,6 +94,21 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
                 return;
 
             case SefAnswer.None none:
+                if (none.NeverLeft && !isRepeated)
+                {
+                    submission.FirstRequestNeverLeft();
+                }
+
+                // An outage, not a problem of this invoice: also its last attempt is not lost (BR-29).
+                if (circuit.IsOutage(submission.PausedSince))
+                {
+                    submission.Pause(clock.GetUtcNow());
+                    await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NoAnswer, none.HttpStatus, null, none.Message, startedAt);
+
+                    throw new OutboxPostponedException(NobodyIsAnswered, SefCircuit.WaitAfterFailure(submission.PausedSince, clock.GetUtcNow()));
+                }
+
+                submission.Resume();
                 if (delivery.IsLastAttempt)
                 {
                     submission.Unanswered(clock.GetUtcNow());
