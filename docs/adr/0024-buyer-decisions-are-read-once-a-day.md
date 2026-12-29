@@ -1,6 +1,6 @@
 # ADR-0024: The buyers' decisions are read once a day
 
-**Status:** Proposed · **Date:** 2026-12-29
+**Status:** Accepted · **Date:** 2026-12-29
 
 ## Context
 After SEF has an invoice, the buyer accepts or rejects it, usually days later. SEF does not call anyone; the seller has to ask. Its documentation offers two ways: the status of one invoice, and the list of everything that changed on one day. The list works only for a day that is over, and SEF keeps the changes for a month.
