@@ -10,7 +10,7 @@ The outbox dispatcher is the only code that may work for every tenant ([ADR-0019
 ## Decision
 - **Every company reads the changes of a day once, the next morning at 4:00.** One request a day covers all its invoices.
 - **Each reading leaves the message for the next one** in the outbox, in the transaction that saves what was read (`ReadStatusChangesHandler`). The first message comes with the company's API key. So nothing new works across tenants, and there is one message per company.
-- **`EInvoiceStatusReading` remembers the next day to read.** Missed days are read one after another, at most 30 days back. When older days were missed too, each invoice that is still open since then is asked about by itself.
+- **`EInvoiceStatusReading` remembers the next day to read.** Missed days are read one after another, at most 28 days back, because a month can be that short. When older days were missed too, each invoice that is still open since then is asked about by itself.
 - **A day that could not be read is tried again the next day**, and `GET /api/invoicing/e-invoices/status-reading` shows why. The message does not fail, because without it nothing would be read any more: whatever goes wrong on the last attempt, the day is put off. During an outage the reading waits like the invoices do ([ADR-0023](0023-sending-stops-while-sef-does-not-answer.md)), and shows the reason.
 - **Each request of SEF has its own circuit breaker** (`SefCircuits`). Every company reads the changes at the same hour; if only that request is down, invoices are still sent.
 - **A person can ask about one invoice at once** (`POST .../e-invoice/check-status`), for an order that cannot wait until the morning. The answer comes in the same request.
@@ -25,7 +25,7 @@ The outbox dispatcher is the only code that may work for every tenant ([ADR-0019
 ## Consequences
 - A decision is known the next morning, unless somebody asks.
 - The documentation does not name the time zone of a day. We assume Belgrade. If SEF counted in UTC, changes in the first hour or two after midnight would be listed under the day before; they are not missed, because every day is read when it is over in both.
-- One change that cannot be read makes the whole day unread, so that no decision is lost without a trace. If it stays unreadable, the reading stops at that day for up to 30 days, and its error is the only sign.
+- One change that cannot be read makes the whole day unread, so that no decision is lost without a trace. If it stays unreadable, the reading stops at that day for up to 28 days, and its error is the only sign.
 - A cancellation of an invoice at SEF is not read. It belongs to credit memos, which are not built.
 - When the database cannot save even that the day is put off, the message fails. Then the company's reading stops until someone restarts the message, which is listed with the failed ones.
 - When SEF fails at the changes of the only company that asks, it looks like an outage: the day is tried again every 10 minutes, and `status-reading` shows the reason.

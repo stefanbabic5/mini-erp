@@ -110,7 +110,9 @@ internal static class EInvoicingKeyEndpoints
                 else
                 {
                     key.Change(protector.Encrypt(apiKey!), now);
-                    firstDayToRead = firstDayToRead.AddDays(-EInvoiceStatusReading.MaxDaysBack); // only for a key from before BR-30
+
+                    // Only for a key from before BR-30. A day too old to be read, so that the invoices from before it are asked about.
+                    firstDayToRead = firstDayToRead.AddDays(-EInvoiceStatusReading.MaxDaysBack - 1);
                 }
 
                 // With the first key the company starts to read what its buyers decide (BR-30).

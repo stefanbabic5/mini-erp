@@ -211,7 +211,7 @@ change (tests, specification), not as configuration.
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
 | Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
 | Circuit breakers in front of SEF, one for each kind of request | `Invoicing/EInvoicing/SefCircuit.cs` | opens after 3 requests in a row without an answer; at most one request a minute while open; the invoice that made it waits 2 to 10 minutes |
-| Reading the buyers' decisions | `Invoicing/EInvoicing/EInvoiceStatusReading.cs` | at 4:00 in Belgrade, every past day once, at most 30 days back |
+| Reading the buyers' decisions | `Invoicing/EInvoicing/EInvoiceStatusReading.cs` | at 4:00 in Belgrade, every past day once, at most 28 days back |
 | A request to SEF may still be on its way | `EInvoiceSubmission.MayBeOnItsWay` | 2 minutes after it left; must stay longer than the maximum of `EInvoicing:Timeout` (1 minute) |
 | Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `platform.outbox.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |

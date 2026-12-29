@@ -11,8 +11,8 @@ internal sealed record CheckEInvoiceStatus(Guid InvoiceId)
 }
 
 /// <summary>
-/// Asks for the status of one invoice whose first answer was lost (BR-30): the buyer can have decided before we knew that
-/// SEF has the invoice, on a day whose changes are read already.
+/// Asks for the status of one invoice whose decision the daily reading can have missed (BR-30): its first answer was lost, so
+/// the buyer can have decided before we knew that SEF has it, or it is from days that SEF no longer lists.
 /// </summary>
 internal sealed class CheckEInvoiceStatusHandler(
     InvoicingDbContext db, EInvoicingKeyReader keys, SefClient sef, SefCircuits circuits, TimeProvider clock) : IOutboxHandler
@@ -28,7 +28,7 @@ internal sealed class CheckEInvoiceStatusHandler(
 
         if (await keys.FindAsync(cancellationToken) is not { } apiKey)
         {
-            throw new EInvoiceNotCheckedException(submission.InvoiceNo, EInvoicingKeyReader.Unreadable);
+            throw await FailedAsync(submission, EInvoicingKeyReader.Unreadable);
         }
 
         switch (await circuits.Status.SendAsync(() => sef.ReadStatusAsync(apiKey, salesInvoiceId, cancellationToken), cancellationToken))
@@ -40,7 +40,7 @@ internal sealed class CheckEInvoiceStatusHandler(
                 return;
 
             case SefAnswer.Refused refused:
-                throw new EInvoiceNotCheckedException(submission.InvoiceNo, refused.Message);
+                throw await FailedAsync(submission, refused.Message);
 
             case SefAnswer.Paused paused:
                 submission.Pause(clock.GetUtcNow());
@@ -54,8 +54,16 @@ internal sealed class CheckEInvoiceStatusHandler(
 
             case SefAnswer.None none:
                 cancellationToken.ThrowIfCancellationRequested(); // the outbox tells a stopping API from a failed attempt
-                throw new EInvoiceNotCheckedException(submission.InvoiceNo, none.Message);
+                throw await FailedAsync(submission, none.Message);
         }
+    }
+
+    /// <summary>This attempt counts, so the invoice does not wait for an outage to end: after the last one the message is failed.</summary>
+    private async Task<EInvoiceNotCheckedException> FailedAsync(EInvoiceSubmission submission, string reason)
+    {
+        submission.Resume();
+        await db.SaveChangesAsync(CancellationToken.None);
+        return new EInvoiceNotCheckedException(submission.InvoiceNo, reason);
     }
 }
 

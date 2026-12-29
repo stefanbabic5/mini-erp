@@ -1022,7 +1022,7 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BR30_missed_days_are_read_one_by_one_at_most_30_days_back()
+    public async Task BR30_missed_days_are_read_one_by_one_at_most_28_days_back()
     {
         var sef = new FakeSef(_ => Accepted(1));
         var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
@@ -1041,7 +1041,7 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
         await AttemptAsync(host, clock);
 
         var today = BusinessCalendar.Today(clock);
-        sef.DaysReadWith(key).Skip(expected.Count).ShouldBe(Days(today.AddDays(-30), today.AddDays(-1)));
+        sef.DaysReadWith(key).Skip(expected.Count).ShouldBe(Days(today.AddDays(-28), today.AddDays(-1)));
         (await ReadingAsync(company)).ReadUntil.ShouldBe(today.AddDays(-1));
         await FinishAsync(company);
     }
@@ -1148,6 +1148,51 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
         (await ReadAsync(company, invoice)).PausedSince.ShouldBeNull();
     }
 
+    /// <summary>Also for an invoice that was not asked about, because the circuit was open already.</summary>
+    [Theory]
+    [InlineData(200)]
+    [InlineData(401)]
+    public async Task BR29_BR30_the_wait_of_a_check_ends_with_any_answer(int status)
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Status = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError) };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoices = new List<Guid>();
+        for (var pair = 0; pair < 2; pair++) // two lost answers at a time: three in a row would stop the submissions
+        {
+            invoices.AddRange(await PostManyAsync(company, 2));
+            sef.Answer = _ => throw new HttpRequestException("Cut.");
+            await AttemptAsync(host, clock);
+            sef.Answer = _ => Accepted(1);
+            clock.Now = clock.Now.AddMinutes(1);
+            await AttemptAsync(host, clock);
+        }
+
+        foreach (var invoice in invoices)
+        {
+            var waiting = await ReadAsync(company, invoice);
+            (waiting.Status, waiting.PausedSince is not null).ShouldBe(("Sent", true));
+        }
+
+        sef.Status = _ => Json((HttpStatusCode)status, """{"Status":"Sent"}""");
+        clock.Now = clock.Now.AddMinutes(2);
+        if (status == 200)
+        {
+            using var finance = ClientFor(host, company.Tenant, "Finance");
+            (await StatusAsync(await CheckAsync(finance, invoices[^1]))).ShouldBe("Sent");
+            (await ReadAsync(company, invoices[^1])).PausedSince.ShouldBeNull();
+        }
+
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(11));
+
+        foreach (var invoice in invoices)
+        {
+            (await ReadAsync(company, invoice)).PausedSince.ShouldBeNull();
+        }
+    }
+
     /// <summary>SEF keeps the changes for a month. What was decided before that can only be asked for each invoice.</summary>
     [Fact]
     public async Task BR30_an_invoice_from_days_that_can_no_longer_be_read_is_asked_about_by_itself()
@@ -1204,15 +1249,25 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
     {
         var (company, _) = await CreateSellerAsync();
         await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
         await ExecuteAsync("DELETE FROM invoicing.e_invoice_status_readings WHERE tenant_id = @tenant AND @value::uuid IS NULL", company, null);
         await FinishAsync(company);
+        await ExecuteAsync(
+            "UPDATE invoicing.e_invoice_submissions SET status = 'Sent', sales_invoice_id = 1, updated_at = now() - interval '45 days' WHERE tenant_id = @tenant AND invoice_id = @value",
+            company, invoice);
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
         var etag = (await admin.GetAsync(KeyUrl, Ct)).Headers.ETag!.Tag;
 
         (await SendAsync(admin, HttpMethod.Put, KeyUrl, etag, new { apiKey = "again" })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        (await ReadingAsync(company)).ReadUntil.ShouldBe(BusinessCalendar.Today(TimeProvider.System).AddDays(-31));
         (await ScalarAsync("SELECT count(*) FROM platform.outbox_messages WHERE tenant_id = @tenant AND processed_at IS NULL", company)).ShouldBe(1);
+        var sef = new FakeSef(_ => Accepted(1)) { Status = _ => Json(HttpStatusCode.OK, """{"Status":"Rejected"}""") };
+        await using var host = Host(sef);
+        await AttemptAsync(host);
+        await AttemptAsync(host); // the message that asks about the invoice came from the first round
+        var today = BusinessCalendar.Today(TimeProvider.System);
+        sef.DaysReadWith("again").First().ShouldBe(today.AddDays(-28));
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Rejected", "it was decided on a day that SEF no longer lists");
     }
 
     [Fact]

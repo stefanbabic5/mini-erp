@@ -9,8 +9,8 @@ namespace MiniErp.Invoicing.EInvoicing;
 /// </summary>
 internal sealed class EInvoiceStatusReading : ITenantOwned
 {
-    /// <summary>SEF keeps the changes for a month.</summary>
-    public const int MaxDaysBack = 30;
+    /// <summary>SEF keeps the changes for a month, and the shortest one has 28 days. An older day could come back empty.</summary>
+    public const int MaxDaysBack = 28;
 
     // For EF Core, which materialises rows through this constructor and private setters.
     private EInvoiceStatusReading()

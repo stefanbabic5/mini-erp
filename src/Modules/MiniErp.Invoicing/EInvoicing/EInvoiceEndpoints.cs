@@ -20,7 +20,7 @@ internal sealed record EInvoiceResponse(
     Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt,
     DateTimeOffset? PausedSince, string? DecisionComment, IReadOnlyList<EInvoiceAttemptResponse> Attempts);
 
-/// <param name="PausedSince">Since when it waits because SEF answers nobody (BR-29). It is sent by itself afterwards.</param>
+/// <param name="PausedSince">Since when it waits because SEF answers nobody (BR-29). It is sent, or asked about when it is sent already, by itself afterwards.</param>
 /// <param name="DecisionComment">What the buyer wrote when they accepted or rejected it (BR-30).</param>
 internal sealed record EInvoiceSummaryResponse(
     Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt,
