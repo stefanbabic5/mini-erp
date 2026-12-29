@@ -18,12 +18,21 @@ internal abstract record SefAnswer
     /// <param name="NeverLeft">There was no connection, so SEF certainly did not get this request.</param>
     public sealed record None(int? HttpStatus, string Message, bool NeverLeft = false) : SefAnswer;
 
+    /// <summary>The status of one invoice, by its name at SEF.</summary>
+    public sealed record Status(string Value, string? Comment) : SefAnswer;
+
+    /// <summary>What changed on one day, in the order of SEF.</summary>
+    public sealed record Changes(IReadOnlyList<SefStatusChange> List) : SefAnswer;
+
     /// <summary>Nothing was sent, because SEF does not answer at the moment (BR-29).</summary>
     public sealed record Paused(TimeSpan RetryAfter) : SefAnswer;
 }
 
+/// <param name="Status">The new status, by its name at SEF.</param>
+internal sealed record SefStatusChange(long SalesInvoiceId, string Status, string? Comment);
+
 /// <summary>
-/// The part of the public API of SEF that sends an invoice, with the paths and names of its documentation of 2 July 2026
+/// The part of the public API of SEF that sends an invoice and reads its status, with the paths and names of its documentation of 2 July 2026
 /// (ADR-0020). It never throws because of what the other side did.
 /// </summary>
 internal sealed class SefClient(HttpClient http)
@@ -36,13 +45,32 @@ internal sealed class SefClient(HttpClient http)
         {
             Content = new ByteArrayContent(ubl) { Headers = { ContentType = new MediaTypeHeaderValue("application/xml") } },
         };
+        return await SendAsync(apiKey, request, ReadSubmitted, cancellationToken);
+    }
+
+    public async Task<SefAnswer> ReadStatusAsync(string apiKey, long salesInvoiceId, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/publicApi/sales-invoice?invoiceId={salesInvoiceId}");
+        return await SendAsync(apiKey, request, ReadStatus, cancellationToken);
+    }
+
+    /// <param name="day">A day that is over: SEF does not list today's changes.</param>
+    public async Task<SefAnswer> ReadChangesAsync(string apiKey, DateOnly day, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/publicApi/sales-invoice/changes?date={day:yyyy-MM-dd}");
+        return await SendAsync(apiKey, request, ReadChanges, cancellationToken);
+    }
+
+    /// <param name="readOk">Reads the body of an answer with status 200; null when it does not say what it should.</param>
+    private async Task<SefAnswer> SendAsync(string apiKey, HttpRequestMessage request, Func<JsonElement?, SefAnswer?> readOk, CancellationToken cancellationToken)
+    {
         request.Headers.Add(ApiKeyHeader, apiKey);
 
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
             var body = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(cancellationToken));
-            return Read((int)response.StatusCode, body);
+            return Read((int)response.StatusCode, body, readOk);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
@@ -61,15 +89,41 @@ internal sealed class SefClient(HttpClient http)
         HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError,
     };
 
-    private static SefAnswer Read(int status, string body)
+    private static SefAnswer.Sent? ReadSubmitted(JsonElement? json) =>
+        // The answer has three ids; this is the seller's.
+        WholeNumber(json, "SalesInvoiceId") is { } salesInvoiceId ? new SefAnswer.Sent((int)HttpStatusCode.OK, salesInvoiceId) : null;
+
+    private static SefAnswer.Status? ReadStatus(JsonElement? json) =>
+        Text(json, "Status") is { } status ? new SefAnswer.Status(status, Text(json, "Comment")) : null;
+
+    // One change that cannot be read makes the whole day unread: skipping it could lose a decision without a trace.
+    private static SefAnswer.Changes? ReadChanges(JsonElement? json)
+    {
+        if (json is not { ValueKind: JsonValueKind.Array } list)
+        {
+            return null;
+        }
+
+        var changes = new List<SefStatusChange>();
+        foreach (var change in list.EnumerateArray())
+        {
+            if (WholeNumber(change, "SalesInvoiceId") is not { } salesInvoiceId || Text(change, "NewInvoiceStatus") is not { } status)
+            {
+                return null;
+            }
+
+            changes.Add(new SefStatusChange(salesInvoiceId, status, Text(change, "Comment")));
+        }
+
+        return new SefAnswer.Changes(changes);
+    }
+
+    private static SefAnswer Read(int status, string body, Func<JsonElement?, SefAnswer?> readOk)
     {
         var json = Parse(body);
         if (status == (int)HttpStatusCode.OK)
         {
-            // The answer has three ids; this is the seller's.
-            return WholeNumber(json, "SalesInvoiceId") is { } salesInvoiceId
-                ? new SefAnswer.Sent(status, salesInvoiceId)
-                : new SefAnswer.None(status, "The answer has no SalesInvoiceId.");
+            return readOk(json) ?? new SefAnswer.None(status, "The answer cannot be read.");
         }
 
         // "Try again later" is not an answer about the invoice.
@@ -79,13 +133,12 @@ internal sealed class SefClient(HttpClient http)
             : new SefAnswer.None(status, Text(json, "Message") ?? $"SEF answered {status}.");
     }
 
-    /// <summary>The JSON object in the body, or null when there is none.</summary>
+    /// <summary>The JSON in the body, or null when it is none.</summary>
     private static JsonElement? Parse(string body)
     {
         try
         {
-            var json = JsonElement.Parse(body);
-            return json.ValueKind == JsonValueKind.Object ? json : null;
+            return JsonElement.Parse(body);
         }
         catch (JsonException)
         {
@@ -103,7 +156,7 @@ internal sealed class SefClient(HttpClient http)
     {
         try
         {
-            return json is { } answer && answer.TryGetProperty(name, out var value) ? read(value) : default;
+            return json is { ValueKind: JsonValueKind.Object } answer && answer.TryGetProperty(name, out var value) ? read(value) : default;
         }
         catch (InvalidOperationException)
         {

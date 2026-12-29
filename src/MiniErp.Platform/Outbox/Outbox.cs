@@ -12,14 +12,20 @@ public interface IOutbox
     /// documents that do not change, not copies of them.
     /// </summary>
     Task AddAsync(string type, object payload, CancellationToken cancellationToken);
+
+    /// <summary>The same, for work that must not start before <paramref name="notBefore"/>. BC: Earliest Start Date/Time.</summary>
+    Task AddAsync(string type, object payload, DateTimeOffset notBefore, CancellationToken cancellationToken);
 }
 
 internal sealed class Outbox(PlatformDbContext db, CrossModuleTransaction transaction, TimeProvider clock) : IOutbox
 {
-    public async Task AddAsync(string type, object payload, CancellationToken cancellationToken)
+    public Task AddAsync(string type, object payload, CancellationToken cancellationToken) =>
+        AddAsync(type, payload, clock.GetUtcNow(), cancellationToken);
+
+    public async Task AddAsync(string type, object payload, DateTimeOffset notBefore, CancellationToken cancellationToken)
     {
         await transaction.JoinAsync(db, cancellationToken);
-        db.OutboxMessages.Add(new OutboxMessage(type, JsonSerializer.Serialize(payload, JsonSerializerOptions.Web), clock.GetUtcNow()));
+        db.OutboxMessages.Add(new OutboxMessage(type, JsonSerializer.Serialize(payload, JsonSerializerOptions.Web), clock.GetUtcNow(), notBefore));
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -90,6 +90,11 @@ public class IdempotentEndpointsTests(ApiFactory api)
         await new InvoiceTestData(api).ExecuteAsOwnerAsync(
             "UPDATE invoicing.e_invoice_submissions SET status = 'Unanswered' WHERE invoice_id = @id AND tenant_id = @tenant", invoiceId, new(tenant, warehouseId, customerId));
         await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/confirm-not-received", $"/api/invoicing/invoices/{invoiceId}/e-invoice/confirm-not-received", null, null);
+
+        // As if the buyer had decided, so that nobody asks SEF.
+        await new InvoiceTestData(api).ExecuteAsOwnerAsync(
+            "UPDATE invoicing.e_invoice_submissions SET status = 'Accepted' WHERE invoice_id = @id AND tenant_id = @tenant", invoiceId, new(tenant, warehouseId, customerId));
+        await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/check-status", $"/api/invoicing/invoices/{invoiceId}/e-invoice/check-status", null, null);
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);

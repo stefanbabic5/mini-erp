@@ -18,11 +18,17 @@ internal sealed record EInvoiceAttemptResponse(
 
 internal sealed record EInvoiceResponse(
     Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt,
-    DateTimeOffset? PausedSince, IReadOnlyList<EInvoiceAttemptResponse> Attempts);
+    DateTimeOffset? PausedSince, string? DecisionComment, IReadOnlyList<EInvoiceAttemptResponse> Attempts);
 
-/// <param name="PausedSince">Since when it waits because SEF answers nobody (BR-29). It is sent by itself afterwards.</param>
+/// <param name="PausedSince">Since when it waits because SEF answers nobody (BR-29). It is sent, or asked about when it is sent already, by itself afterwards.</param>
+/// <param name="DecisionComment">What the buyer wrote when they accepted or rejected it (BR-30).</param>
 internal sealed record EInvoiceSummaryResponse(
-    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt, DateTimeOffset? PausedSince);
+    Guid InvoiceId, string InvoiceNo, EInvoiceStatus Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset UpdatedAt,
+    DateTimeOffset? PausedSince, string? DecisionComment)
+{
+    public static EInvoiceSummaryResponse From(EInvoiceSubmission s) =>
+        new(s.InvoiceId, s.InvoiceNo, s.Status, s.SalesInvoiceId, s.RequestedBy, s.UpdatedAt, s.PausedSince, s.DecisionComment);
+}
 
 /// <param name="Next">Pass it as <c>after</c> to get the next page; null on the last page.</param>
 internal sealed record EInvoicePage(IReadOnlyList<EInvoiceSummaryResponse> EInvoices, Guid? Next);
@@ -30,7 +36,7 @@ internal sealed record EInvoicePage(IReadOnlyList<EInvoiceSummaryResponse> EInvo
 /// <summary>
 /// The submission of a posted invoice to SEF (BR-27): <c>/api/invoicing/e-invoices</c> lists them,
 /// <c>/api/invoicing/invoices/{id}/e-invoice</c> shows one with its attempts, <c>/submit</c> starts one that waits, and
-/// <c>/confirm-not-received</c> sends an unanswered one as new.
+/// <c>/confirm-not-received</c> sends an unanswered one as new. What the buyer decided: <see cref="EInvoiceStatusEndpoints"/>.
 /// </summary>
 internal static class EInvoiceEndpoints
 {
@@ -84,7 +90,7 @@ internal static class EInvoiceEndpoints
         var rows = await query.OrderByDescending(submission => submission.InvoiceId).Take(size + 1).ToListAsync(cancellationToken);
 
         var page = rows.Take(size)
-            .Select(s => new EInvoiceSummaryResponse(s.InvoiceId, s.InvoiceNo, s.Status, s.SalesInvoiceId, s.RequestedBy, s.UpdatedAt, s.PausedSince))
+            .Select(EInvoiceSummaryResponse.From)
             .ToList();
         return TypedResults.Ok(new EInvoicePage(page, rows.Count > size ? page[^1].InvoiceId : null));
     }
@@ -103,7 +109,7 @@ internal static class EInvoiceEndpoints
             .Select(a => new EInvoiceAttemptResponse(a.RequestId, a.RequestedBy, a.Outcome, a.HttpStatus, a.ErrorCode, a.Error, a.StartedAt, a.EndedAt))
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(new EInvoiceResponse(
-            submission.InvoiceId, submission.InvoiceNo, submission.Status, submission.SalesInvoiceId, submission.RequestedBy, submission.UpdatedAt, submission.PausedSince, attempts));
+            submission.InvoiceId, submission.InvoiceNo, submission.Status, submission.SalesInvoiceId, submission.RequestedBy, submission.UpdatedAt, submission.PausedSince, submission.DecisionComment, attempts));
     }
 
     private static Task<Results<NoContent, NotFound, ProblemHttpResult>> SubmitAsync(

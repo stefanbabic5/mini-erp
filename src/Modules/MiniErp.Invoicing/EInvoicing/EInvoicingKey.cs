@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
 
@@ -45,6 +47,26 @@ internal sealed class EInvoicingKey : ITenantOwned
     }
 }
 
+/// <summary>Finds the key of the current tenant for a request to SEF.</summary>
+internal sealed class EInvoicingKeyReader(InvoicingDbContext db, EInvoicingKeyProtector protector)
+{
+    public const string Unreadable = "The saved API key cannot be read: the encryption keys are missing. If they are lost, an Admin has to enter it again.";
+
+    /// <summary>Null when there is none, or when it was encrypted with keys that this installation does not have.</summary>
+    public async Task<string?> FindAsync(CancellationToken cancellationToken)
+    {
+        var key = await db.EInvoicingKeys.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        try
+        {
+            return key is null ? null : protector.Decrypt(key.Encrypted);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+}
+
 /// <summary>
 /// Encrypts the API key with ASP.NET Core Data Protection, whose own keys are outside the database: a copy of the
 /// database alone does not give the API key away.
@@ -53,7 +75,7 @@ internal sealed class EInvoicingKeyProtector(IDataProtectionProvider dataProtect
 {
     public string Encrypt(string apiKey) => Protector().Protect(apiKey);
 
-    /// <summary>Throws <see cref="System.Security.Cryptography.CryptographicException"/> when the keys that encrypted it are gone.</summary>
+    /// <summary>Throws <see cref="CryptographicException"/> when the keys that encrypted it are gone.</summary>
     public string Decrypt(string encrypted) => Protector().Unprotect(encrypted);
 
     // The tenant is part of the encryption, so a row copied to another tenant cannot be read there.

@@ -85,6 +85,37 @@ namespace MiniErp.Invoicing.Migrations
                     b.ToTable("e_invoice_attempts", "invoicing");
                 });
 
+            modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceStatusReading", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<DateTimeOffset?>("LastReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_read_at");
+
+                    b.Property<DateOnly>("NextDay")
+                        .HasColumnType("date")
+                        .HasColumnName("next_day");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("TenantId")
+                        .HasName("pk_e_invoice_status_readings");
+
+                    b.ToTable("e_invoice_status_readings", "invoicing");
+                });
+
             modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", b =>
                 {
                     b.Property<Guid>("InvoiceId")
@@ -99,6 +130,11 @@ namespace MiniErp.Invoicing.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("DecisionComment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("decision_comment");
 
                     b.Property<string>("InvoiceNo")
                         .IsRequired()
@@ -154,6 +190,9 @@ namespace MiniErp.Invoicing.Migrations
 
                     b.HasKey("InvoiceId")
                         .HasName("pk_e_invoice_submissions");
+
+                    b.HasIndex("TenantId", "SalesInvoiceId")
+                        .HasDatabaseName("ix_e_invoice_submissions_tenant_id_sales_invoice_id");
 
                     b.HasIndex("TenantId", "Status", "InvoiceId")
                         .HasDatabaseName("ix_e_invoice_submissions_tenant_id_status_invoice_id");

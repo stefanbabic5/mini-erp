@@ -50,15 +50,18 @@ public static class InvoicingModule
                 var options = provider.GetRequiredService<IOptions<EInvoicingOptions>>().Value;
                 http.BaseAddress = options.BaseUrl;
                 http.Timeout = options.Timeout;
-                http.MaxResponseContentBufferSize = 1024 * 1024; // the answers are short
+                http.MaxResponseContentBufferSize = 10 * 1024 * 1024; // the longest answer is the list of a day's changes
             })
             // A redirect would carry the API key to another address.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
             .RedactLoggedHeaders([SefClient.ApiKeyHeader]);
 
-        services.AddSingleton<SefCircuit>();
+        services.AddSingleton<SefCircuits>();
         services.AddScoped<EInvoicingKeyProtector>();
+        services.AddScoped<EInvoicingKeyReader>();
         services.AddOutboxHandler<SubmitEInvoiceHandler>(SubmitEInvoice.MessageType);
+        services.AddOutboxHandler<ReadStatusChangesHandler>(ReadStatusChanges.MessageType);
+        services.AddOutboxHandler<CheckEInvoiceStatusHandler>(CheckEInvoiceStatus.MessageType);
         return services;
     }
 
@@ -68,6 +71,7 @@ public static class InvoicingModule
         endpoints.MapModuleGroup(Name)
             .MapInvoiceEndpoints()
             .MapEInvoiceEndpoints()
+            .MapEInvoiceStatusEndpoints()
             .MapEInvoicingKeyEndpoints();
         endpoints.MapPostInvoice();
 

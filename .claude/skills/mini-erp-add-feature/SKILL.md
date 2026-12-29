@@ -342,7 +342,10 @@ once, in `Invoicing/EInvoicing/`:
    `OutboxPostponedException`, which does not count the attempt (ADR-0023). The current tenant is the message's.
 3. Register it with `AddOutboxHandler<T>(type)`, one per type, in a method that only the API calls: the migrator
    has no settings for it (`InvoicingModule.AddEInvoicing`).
-4. Tests run `OutboxProcessor` themselves, with a clock moved over the pauses (`EInvoiceTests.AttemptAsync`).
+4. Work that repeats leaves the message for the next time in the transaction that saves its result, with
+   `AddAsync(type, payload, notBefore)`. Its last attempt must not fail, or the chain ends
+   (`ReadStatusChangesHandler`, ADR-0024).
+5. Tests run `OutboxProcessor` themselves, with a clock moved over the pauses (`EInvoiceTests.AttemptAsync`).
 
 **A posted document** (built twice: `Inventory/Receipts/`, then `Inventory/Adjustments/`;
 copy the second when stock can go down). Every posting leaves an immutable document with

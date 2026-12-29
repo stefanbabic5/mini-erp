@@ -12,8 +12,14 @@ internal enum EInvoiceStatus
     /// <summary>It is sent in the background, again after a pause when no answer came.</summary>
     Pending,
 
-    /// <summary>SEF has it and gave it an id.</summary>
+    /// <summary>SEF has it and gave it an id. The buyer has not decided yet, as far as we know.</summary>
     Sent,
+
+    /// <summary>The buyer accepted it.</summary>
+    Accepted,
+
+    /// <summary>The buyer rejected it. Nothing happens automatically: a person decides what follows.</summary>
+    Rejected,
 
     /// <summary>SEF does not have it: it refused the first request. Nothing happens until someone starts the submission again.</summary>
     Refused,
@@ -78,13 +84,17 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     public DateTimeOffset? LastRequestAt { get; private set; }
 
     /// <summary>
-    /// Since when this invoice waits for SEF to answer anyone at all (BR-29); null when it does not. Its attempts do not
+    /// Since when this invoice waits for SEF to answer anyone at all (BR-29), to be sent or, when it is sent, to be asked
+    /// about after a lost answer (BR-30); null when it does not. Its attempts do not
     /// count meanwhile, so nothing fails, and this is where a person sees the outage.
     /// </summary>
     public DateTimeOffset? PausedSince { get; private set; }
 
     /// <summary>The id SEF gave the invoice (<c>SalesInvoiceId</c>).</summary>
     public long? SalesInvoiceId { get; private set; }
+
+    /// <summary>What the buyer wrote with the decision.</summary>
+    public string? DecisionComment { get; private set; }
 
     /// <summary>
     /// The account the buyer is asked to pay to; one that was missing is added at a later start. Kept from the posting, because the attempts can be days apart and all have
@@ -164,13 +174,28 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     /// <summary>SEF answers nobody at the moment.</summary>
     public void Pause(DateTimeOffset now) => PausedSince ??= now;
 
-    /// <summary>A request was sent again and got no answer, but SEF answers others.</summary>
+    /// <summary>SEF answers again, this invoice or others.</summary>
     public void Resume() => PausedSince = null;
 
     public void Sent(long salesInvoiceId, DateTimeOffset now)
     {
         SalesInvoiceId = salesInvoiceId;
         Change(EInvoiceStatus.Sent, now);
+    }
+
+    /// <summary>The names of SEF for the two decisions of a buyer.</summary>
+    public static bool IsDecision(string sefStatus) => sefStatus is "Approved" or "Rejected";
+
+    /// <summary>Takes over what SEF says about a sent invoice, when it is a decision. A decision is final (BR-30).</summary>
+    public void Decide(string sefStatus, string? comment, DateTimeOffset now)
+    {
+        if (Status != EInvoiceStatus.Sent || !IsDecision(sefStatus))
+        {
+            return;
+        }
+
+        DecisionComment = AnswerText.Clean(comment, EInvoiceAttempt.MaxErrorLength);
+        Change(sefStatus == "Approved" ? EInvoiceStatus.Accepted : EInvoiceStatus.Rejected, now);
     }
 
     public void Refused(DateTimeOffset now) => Change(EInvoiceStatus.Refused, now);

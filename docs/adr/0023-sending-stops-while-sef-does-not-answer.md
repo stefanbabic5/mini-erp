@@ -1,6 +1,6 @@
 # ADR-0023: Sending e-invoices stops while SEF does not answer
 
-**Status:** Proposed · **Date:** 2026-12-28
+**Status:** Accepted · **Date:** 2026-12-28
 
 ## Context
 An outbox message has eight attempts, about 20 minutes ([ADR-0019](0019-outbox-messages-are-leased.md)). When SEF is down for longer, every waiting invoice uses them up and somebody has to start each one again, although nothing is wrong with any of them. Meanwhile every attempt can take the full 15 seconds of the timeout and holds up the messages of every tenant.

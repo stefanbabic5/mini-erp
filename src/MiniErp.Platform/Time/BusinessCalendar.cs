@@ -20,4 +20,8 @@ public static class BusinessCalendar
     /// <summary>The date in Belgrade at the given moment.</summary>
     public static DateOnly DateOf(DateTimeOffset moment) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, TimeZone).DateTime);
+
+    /// <summary>The moment of a date and time in Belgrade. Not for the hour between 2 and 3, which one night in spring does not have.</summary>
+    public static DateTimeOffset At(DateOnly date, TimeOnly time) =>
+        new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time), TimeZone), TimeSpan.Zero);
 }

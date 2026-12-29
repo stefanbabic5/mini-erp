@@ -4,12 +4,29 @@ using Microsoft.Extensions.Logging;
 namespace MiniErp.Invoicing.EInvoicing;
 
 /// <summary>
+/// One circuit for each request that SEF offers, because one of them can fail while the others work: every company reads
+/// the changes at the same hour, and that must not stop the invoices (ADR-0024).
+/// </summary>
+internal sealed class SefCircuits(TimeProvider clock, ILogger<SefCircuit> logger)
+{
+    public SefCircuit Submissions { get; } = new("the submission of invoices", clock, logger);
+
+    public SefCircuit Changes { get; } = new("the changes of a day", clock, logger);
+
+    public SefCircuit Status { get; } = new("the status of an invoice", clock, logger);
+}
+
+/// <summary>
 /// A circuit breaker: stops the requests to SEF while it does not answer, for every tenant, because there is one SEF
-/// (BR-29, ADR-0023). After a minute one request is let through; when it gets an answer, the others follow. One object
+/// (BR-29, ADR-0023). After a minute one request is let through; when it gets an answer, the others follow. One set of objects
 /// for the whole API, in memory: after a restart the outage is found out again.
 /// </summary>
-internal sealed class SefCircuit(TimeProvider clock, ILogger<SefCircuit> logger)
+/// <param name="request">Which request of SEF it guards, for the log.</param>
+internal sealed class SefCircuit(string request, TimeProvider clock, ILogger<SefCircuit> logger)
 {
+    /// <summary>Why a message was postponed.</summary>
+    public const string NobodyIsAnswered = "SEF does not answer at the moment. This is done when it does.";
+
     public static readonly TimeSpan BreakDuration = TimeSpan.FromMinutes(1);
 
     /// <summary>In a row, however far apart: the attempts of a single invoice are minutes apart after the first few.</summary>
@@ -92,7 +109,7 @@ internal sealed class SefCircuit(TimeProvider clock, ILogger<SefCircuit> logger)
             _nextRequestAt = clock.GetUtcNow() + BreakDuration;
             if (_failuresInARow == FailuresToOpen)
             {
-                logger.LogWarning("SEF does not answer. From now on one request a minute finds out whether it is back.");
+                logger.LogWarning("SEF does not answer to {Request}. From now on one request a minute finds out whether it is back.", request);
             }
         }
     }
@@ -103,7 +120,7 @@ internal sealed class SefCircuit(TimeProvider clock, ILogger<SefCircuit> logger)
         {
             if (_failuresInARow >= FailuresToOpen)
             {
-                logger.LogInformation("SEF answers again.");
+                logger.LogInformation("SEF answers again to {Request}.", request);
             }
 
             _failuresInARow = 0;
