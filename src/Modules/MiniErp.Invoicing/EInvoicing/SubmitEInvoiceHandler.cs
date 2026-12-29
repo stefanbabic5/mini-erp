@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Outbox;
 
 namespace MiniErp.Invoicing.EInvoicing;
@@ -18,10 +18,9 @@ internal sealed class EInvoiceNotSentException(string invoiceNo, string message)
 /// Makes one attempt to send an invoice to SEF and records how it ended (BR-27, ADR-0021). It can run twice for one
 /// message: SEF recognises the repeated request id, and a submission that is already sent is left alone.
 /// </summary>
-internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKeyProtector protector, SefClient sef, SefCircuit circuit, TimeProvider clock) : IOutboxHandler
+internal sealed class SubmitEInvoiceHandler(
+    InvoicingDbContext db, EInvoicingKeyReader keys, SefClient sef, SefCircuits circuits, CrossModuleTransaction transaction, IOutbox outbox, TimeProvider clock) : IOutboxHandler
 {
-    private const string NobodyIsAnswered = "SEF does not answer at the moment. The invoice is sent when it does.";
-
     public async Task HandleAsync(OutboxDelivery delivery, CancellationToken cancellationToken)
     {
         var message = JsonSerializer.Deserialize<SubmitEInvoice>(delivery.Payload, JsonSerializerOptions.Web)!;
@@ -32,19 +31,18 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
         }
 
         var startedAt = clock.GetUtcNow();
-        if (await FindApiKeyAsync(cancellationToken) is not { } apiKey)
+        if (await keys.FindAsync(cancellationToken) is not { } apiKey)
         {
-            const string Unreadable = "The saved API key cannot be read: the encryption keys are missing. If they are lost, an Admin has to enter it again.";
             if (delivery.IsLastAttempt)
             {
                 submission.WaitForApiKey(clock.GetUtcNow());
-                await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NotSent, null, null, Unreadable, startedAt);
+                await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NotSent, null, null, EInvoicingKeyReader.Unreadable, startedAt);
                 return;
             }
 
             // The folder with the encryption keys may only be missing for a moment.
-            await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NotSent, null, null, Unreadable, startedAt);
-            throw new EInvoiceNotSentException(submission.InvoiceNo, Unreadable);
+            await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NotSent, null, null, EInvoicingKeyReader.Unreadable, startedAt);
+            throw new EInvoiceNotSentException(submission.InvoiceNo, EInvoicingKeyReader.Unreadable);
         }
 
         var invoice = await db.Invoices.AsNoTracking()
@@ -55,7 +53,7 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
         var ubl = EInvoiceDocument.Create(invoice, submission.BankAccountNo);
 
         var isRepeated = submission.RequestMayHaveArrived;
-        var answer = await circuit.SendAsync(async () =>
+        var answer = await circuits.Submissions.SendAsync(async () =>
         {
             // Committed on its own, on purpose: it has to be true before the request leaves.
             // The row changes every time, also twice in one moment: of two messages that send the invoice at once, the
@@ -71,9 +69,15 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
             case SefAnswer.Paused paused:
                 submission.Pause(clock.GetUtcNow());
                 await db.SaveChangesAsync(cancellationToken);
-                throw new OutboxPostponedException(NobodyIsAnswered, paused.RetryAfter);
+                throw new OutboxPostponedException(SefCircuit.NobodyIsAnswered, paused.RetryAfter);
 
             case SefAnswer.Sent sent:
+                if (isRepeated)
+                {
+                    await SaveSentAfterLostAnswerAsync(message, sent, startedAt);
+                    return;
+                }
+
                 submission.Sent(sent.SalesInvoiceId, clock.GetUtcNow());
                 await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.Sent, sent.HttpStatus, null, null, startedAt);
                 return;
@@ -100,12 +104,12 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
                 }
 
                 // An outage, not a problem of this invoice: also its last attempt is not lost (BR-29).
-                if (circuit.IsOutage(submission.PausedSince))
+                if (circuits.Submissions.IsOutage(submission.PausedSince))
                 {
                     submission.Pause(clock.GetUtcNow());
                     await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.NoAnswer, none.HttpStatus, null, none.Message, startedAt);
 
-                    throw new OutboxPostponedException(NobodyIsAnswered, SefCircuit.WaitAfterFailure(submission.PausedSince, clock.GetUtcNow()));
+                    throw new OutboxPostponedException(SefCircuit.NobodyIsAnswered, SefCircuit.WaitAfterFailure(submission.PausedSince, clock.GetUtcNow()));
                 }
 
                 submission.Resume();
@@ -120,21 +124,29 @@ internal sealed class SubmitEInvoiceHandler(InvoicingDbContext db, EInvoicingKey
         }
     }
 
-    private async Task<string?> FindApiKeyAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// SEF may have it since the first request, and the buyer may have decided on a day whose changes are read already. So
+    /// its status is asked for, by a message that exists exactly when the invoice is saved as sent.
+    /// </summary>
+    private async Task SaveSentAfterLostAnswerAsync(SubmitEInvoice message, SefAnswer.Sent sent, DateTimeOffset startedAt)
     {
-        var key = await db.EInvoicingKeys.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (key is null)
+        var outcome = await transaction.RunAsync(async () =>
         {
-            return null;
-        }
+            await transaction.JoinAsync(db, CancellationToken.None);
+            var submission = await db.EInvoiceSubmissions.SingleAsync(s => s.InvoiceId == message.InvoiceId, CancellationToken.None);
+            if (submission.RequestId != message.RequestId || submission.Status is not (EInvoiceStatus.Pending or EInvoiceStatus.Unanswered))
+            {
+                return false; // another message has finished it
+            }
 
-        try
+            submission.Sent(sent.SalesInvoiceId, clock.GetUtcNow());
+            await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.Sent, sent.HttpStatus, null, null, startedAt);
+            await outbox.AddAsync(CheckEInvoiceStatus.MessageType, new CheckEInvoiceStatus(message.InvoiceId), CancellationToken.None);
+            return true;
+        }, CancellationToken.None);
+        if (outcome == CrossModuleOutcome.Conflict)
         {
-            return protector.Decrypt(key.Encrypted);
-        }
-        catch (CryptographicException)
-        {
-            return null; // encrypted with keys that this installation does not have
+            throw new InvalidOperationException("The submission was being changed at the same time."); // the repeated request gets the same answer
         }
     }
 

@@ -16,6 +16,7 @@ using MiniErp.IntegrationTests.Sales;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Outbox;
+using MiniErp.Platform.Time;
 using Npgsql;
 using Shouldly;
 using static MiniErp.IntegrationTests.Invoicing.InvoiceTestData;
@@ -29,10 +30,11 @@ namespace MiniErp.IntegrationTests.Invoicing;
 /// The tests make the attempts themselves, with a clock that they move over the pauses. All tests that make attempts are
 /// in this class, so they run one after another and never take each other's messages.
 /// </summary>
-public class EInvoiceTests(ApiFactory api)
+public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
 {
     private const string KeyUrl = "/api/invoicing/e-invoicing-key";
     private const string ListUrl = "/api/invoicing/e-invoices";
+    private const string ReadingUrl = "/api/invoicing/e-invoices/status-reading";
     private const string FailedUrl = "/api/platform/outbox/failed";
 
     private static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
@@ -47,11 +49,26 @@ public class EInvoiceTests(ApiFactory api)
 
     private sealed record Attempt(Guid RequestId, string RequestedBy, string Outcome, int? HttpStatus, string? ErrorCode, string? Error);
 
-    private sealed record EInvoice(Guid InvoiceId, string InvoiceNo, string Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset? PausedSince, Attempt[] Attempts);
+    private sealed record EInvoice(Guid InvoiceId, string InvoiceNo, string Status, long? SalesInvoiceId, string RequestedBy, DateTimeOffset? PausedSince, string? DecisionComment, Attempt[] Attempts);
+
+    private sealed record StatusReading(DateOnly ReadUntil, DateTimeOffset? LastReadAt, string? Error);
 
     private sealed record Page(EInvoice[] EInvoices, Guid? Next);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Takes the messages of earlier tests out of the way. Every company with an API key has one that is due every morning,
+    /// and its requests would meet the fake SEF of a test that moves the clock over the night.
+    /// </summary>
+    public async ValueTask InitializeAsync()
+    {
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        await using var command = owner.CreateCommand("UPDATE platform.outbox_messages SET processed_at = now() WHERE type LIKE 'invoicing.%' AND processed_at IS NULL");
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task The_api_key_is_entered_by_an_admin_saved_encrypted_and_never_returned()
@@ -380,11 +397,12 @@ public class EInvoiceTests(ApiFactory api)
 
     /// <summary>An outage of two hours, which is longer than eight attempts take. Nobody has to start anything afterwards.</summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(6)]
-    public async Task BR29_invoices_wait_out_an_outage_of_SEF_and_are_sent_when_it_answers_again(int invoices)
+    [InlineData(1, 503)]
+    [InlineData(6, 503)]
+    [InlineData(6, 200)] // a page of a gateway in front of SEF, not an answer of SEF
+    public async Task BR29_invoices_wait_out_an_outage_of_SEF_and_are_sent_when_it_answers_again(int invoices, int status)
     {
-        var sef = new FakeSef(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var sef = new FakeSef(_ => Json((HttpStatusCode)status, "<html></html>"));
         var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
         await using var host = Host(sef, clock);
         var (company, _) = await CreateSellerAsync();
@@ -891,7 +909,7 @@ public class EInvoiceTests(ApiFactory api)
         ubl.Descendants(Cbc + "InvoicedQuantity").ShouldAllBe(quantity => quantity.Attribute("unitCode")!.Value == "H87");
         ubl.Descendants().Where(element => element.Name.LocalName.EndsWith("Amount", StringComparison.Ordinal)).ShouldAllBe(amount => amount.Attribute("currencyID")!.Value == "RSD");
         sef.Paths.ShouldHaveSingleItem().ShouldBe("/api/publicApi/sales-invoice/ubl");
-        sef.ApiKeys.ShouldBe(["key"]);
+        sef.ApiKeys.ShouldBe([$"key-{company.Tenant}"]);
     }
 
     /// <summary>SEF refuses the date on which VAT is due when there is no VAT, and an account without a number.</summary>
@@ -978,6 +996,395 @@ public class EInvoiceTests(ApiFactory api)
         (await ReadAsync(company, invoice)).Status.ShouldBe("WaitingForApiKey");
     }
 
+    [Theory]
+    [InlineData("approve", "Accepted", null)]
+    [InlineData("reject", "Rejected", "The simulated buyer rejected the invoice.")]
+    public async Task BR30_the_decision_of_the_buyer_is_read_the_next_day(string decision, string status, string? comment)
+    {
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var simulator = Simulator(clock, Random.Shared, ("DecisionDelaySeconds", "86400"));
+        await using var host = Host(simulator.Server.CreateHandler(), clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, clock);
+        using var control = simulator.CreateClient();
+        (await control.PostAsync($"/simulator/invoices/{(await ReadAsync(company, invoice)).SalesInvoiceId}/{decision}", null, Ct)).EnsureSuccessStatusCode();
+        await AttemptAsync(host, clock);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent", "today's changes can be read tomorrow");
+
+        clock.Now = Morning(clock, 1);
+        await AttemptAsync(host, clock);
+
+        var decided = await ReadAsync(company, invoice);
+        (decided.Status, decided.DecisionComment).ShouldBe((status, comment));
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR30_missed_days_are_read_one_by_one_at_most_30_days_back()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        var key = await EnterKeyAsync(company);
+        var first = BusinessCalendar.Today(clock);
+
+        clock.Now = Morning(clock, 3);
+        await AttemptAsync(host, clock);
+
+        var expected = Days(first, BusinessCalendar.Today(clock).AddDays(-1));
+        sef.DaysReadWith(key).ShouldBe(expected);
+
+        clock.Now = clock.Now.AddDays(100);
+        await AttemptAsync(host, clock);
+
+        var today = BusinessCalendar.Today(clock);
+        sef.DaysReadWith(key).Skip(expected.Count).ShouldBe(Days(today.AddDays(-30), today.AddDays(-1)));
+        (await ReadingAsync(company)).ReadUntil.ShouldBe(today.AddDays(-1));
+        await FinishAsync(company);
+    }
+
+    /// <summary>The next day is tried again, and nobody has to restart anything.</summary>
+    [Theory]
+    [InlineData(401)]
+    [InlineData(500)]
+    public async Task BR30_a_day_that_could_not_be_read_is_read_the_next_day(int status)
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        var key = await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, clock);
+        var day = BusinessCalendar.Today(clock);
+        sef.Changes = (_, _) => Json((HttpStatusCode)status, "{}");
+        clock.Now = Morning(clock, 1);
+        await AttemptAsync(host, clock, maxAttempts: 1);
+
+        var failed = await ReadingAsync(company);
+        failed.ReadUntil.ShouldBe(day.AddDays(-1));
+        failed.Error.ShouldNotBeNull().ShouldContain($"{status}");
+
+        sef.Changes = (_, asked) => asked == day ? Changes((1, "Approved")) : Changes();
+        clock.Now = clock.Now.AddDays(1);
+        await AttemptAsync(host, clock);
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Accepted");
+        (await ReadingAsync(company)).Error.ShouldBeNull();
+        await FinishAsync(company);
+    }
+
+    /// <summary>With all eight attempts: the failures of one company alone look like an outage, and the reason has to be seen all the same.</summary>
+    [Theory]
+    [InlineData(500)]
+    [InlineData(200)]
+    public async Task BR30_the_reason_is_shown_while_SEF_fails_only_at_the_changes(int status)
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Changes = (_, _) => Json((HttpStatusCode)status, """{"Message":"Not a list."}""") };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        clock.Now = Morning(clock, 1);
+
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(45));
+
+        (await ReadingAsync(company)).Error.ShouldNotBeNull();
+    }
+
+    /// <summary>Every company reads at the same hour. If only that request of SEF is down, the invoices must go on.</summary>
+    [Fact]
+    public async Task BR29_BR30_a_failure_of_the_changes_alone_stops_neither_sending_nor_checking()
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Changes = (_, _) => new HttpResponseMessage(HttpStatusCode.InternalServerError) };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var companies = new List<Company>();
+        for (var i = 0; i < 5; i++)
+        {
+            var (company, _) = await CreateSellerAsync();
+            await EnterKeyAsync(company);
+            companies.Add(company);
+        }
+
+        clock.Now = Morning(clock, 1);
+        await AttemptAsync(host, clock);
+        foreach (var company in companies) // also those that were not asked for any more
+        {
+            (await ReadingAsync(company)).Error.ShouldNotBeNull();
+        }
+
+        var invoice = await PostAsync(companies[0]);
+        await AttemptAsync(host, clock);
+
+        (await ReadAsync(companies[0], invoice)).Status.ShouldBe("Sent");
+        using var finance = ClientFor(host, companies[0].Tenant, "Finance");
+        (await StatusAsync(await CheckAsync(finance, invoice))).ShouldBe("Sent");
+    }
+
+    /// <summary>The check after a lost answer is repeated until SEF answers, so the invoice has to show that it waits.</summary>
+    [Fact]
+    public async Task BR29_BR30_a_check_that_waits_for_SEF_is_shown_on_the_invoice()
+    {
+        var sef = new FakeSef(_ => throw new HttpRequestException("Cut.")) { Status = _ => new HttpResponseMessage(HttpStatusCode.InternalServerError) };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, clock);
+        sef.Answer = _ => Accepted(1);
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(45));
+
+        var waiting = await ReadAsync(company, invoice);
+        (waiting.Status, waiting.PausedSince is not null).ShouldBe(("Sent", true));
+
+        sef.Status = _ => Json(HttpStatusCode.OK, """{"Status":"Sent"}""");
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(11));
+
+        (await ReadAsync(company, invoice)).PausedSince.ShouldBeNull();
+    }
+
+    /// <summary>SEF keeps the changes for a month. What was decided before that can only be asked for each invoice.</summary>
+    [Fact]
+    public async Task BR30_an_invoice_from_days_that_can_no_longer_be_read_is_asked_about_by_itself()
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Changes = (_, _) => Json(HttpStatusCode.Unauthorized, "{}") };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, clock);
+        clock.Now = Morning(clock, 35);
+        await AttemptAsync(host, clock);
+
+        sef.Changes = (_, _) => Changes();
+        sef.Status = _ => Json(HttpStatusCode.OK, """{"Status":"Rejected","Comment":"Wrong price."}""");
+        clock.Now = Morning(clock, 1);
+        await AttemptAsync(host, clock);
+
+        var decided = await ReadAsync(company, invoice);
+        (decided.Status, decided.DecisionComment).ShouldBe(("Rejected", "Wrong price."));
+    }
+
+    /// <summary>If the message failed here, this company would never read again.</summary>
+    [Fact]
+    public async Task BR30_the_reading_goes_on_after_a_day_that_could_not_be_saved()
+    {
+        var sef = new FakeSef(_ => Accepted(1));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        clock.Now = Morning(clock, 1);
+        await ExecuteAsync($"ALTER TABLE invoicing.e_invoice_status_readings ADD CONSTRAINT test_refuses CHECK (tenant_id <> '{company.Tenant}' OR last_read_at IS NULL)", company, null);
+        try
+        {
+            await AttemptAsync(host, clock, maxAttempts: 1);
+        }
+        finally
+        {
+            await ExecuteAsync("ALTER TABLE invoicing.e_invoice_status_readings DROP CONSTRAINT test_refuses", company, null);
+        }
+
+        (await ReadingAsync(company)).Error.ShouldNotBeNull().ShouldContain("log");
+        clock.Now = clock.Now.AddDays(1);
+        await AttemptAsync(host, clock);
+
+        (await ReadingAsync(company)).ReadUntil.ShouldBe(BusinessCalendar.Today(clock).AddDays(-1));
+    }
+
+    /// <summary>A company from before BR-30 has a key and no reading. Its invoices can have been decided in the last month.</summary>
+    [Fact]
+    public async Task BR30_a_key_from_before_the_reading_starts_it_when_it_is_entered_again()
+    {
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        await ExecuteAsync("DELETE FROM invoicing.e_invoice_status_readings WHERE tenant_id = @tenant AND @value::uuid IS NULL", company, null);
+        await FinishAsync(company);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var etag = (await admin.GetAsync(KeyUrl, Ct)).Headers.ETag!.Tag;
+
+        (await SendAsync(admin, HttpMethod.Put, KeyUrl, etag, new { apiKey = "again" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await ReadingAsync(company)).ReadUntil.ShouldBe(BusinessCalendar.Today(TimeProvider.System).AddDays(-31));
+        (await ScalarAsync("SELECT count(*) FROM platform.outbox_messages WHERE tenant_id = @tenant AND processed_at IS NULL", company)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BR29_BR30_reading_waits_out_an_outage_too()
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Changes = (_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) };
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (company, _) = await CreateSellerAsync();
+        var key = await EnterKeyAsync(company);
+        clock.Now = Morning(clock, 1);
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(45));
+
+        var asked = sef.DaysReadWith(key).Count;
+        asked.ShouldBeInRange(4, 20);
+        sef.Changes = (_, _) => Changes();
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(11));
+
+        (await ReadingAsync(company)).ReadUntil.ShouldBe(BusinessCalendar.Today(clock).AddDays(-1));
+        await FinishAsync(company);
+    }
+
+    /// <summary>SEF reports every change of a status; only a decision matters, and only about this company's invoice.</summary>
+    [Fact]
+    public async Task BR13_BR30_only_a_decision_changes_only_the_invoice_of_the_company_that_asked()
+    {
+        var sef = new FakeSef(_ => Accepted(77));
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var host = Host(sef, clock);
+        var (alfa, _) = await CreateSellerAsync();
+        var (beta, _) = await CreateSellerAsync();
+        var alfaKey = await EnterKeyAsync(alfa);
+        await EnterKeyAsync(beta);
+        var ofAlfa = await PostAsync(alfa);
+        var ofBeta = await PostAsync(beta);
+        await AttemptAsync(host, clock);
+
+        sef.Changes = (_, _) => Changes((77, "Seen"), (78, "Approved"));
+        clock.Now = Morning(clock, 1);
+        await AttemptAsync(host, clock);
+        (await ReadAsync(alfa, ofAlfa)).Status.ShouldBe("Sent");
+
+        sef.Changes = (apiKey, _) => apiKey == alfaKey ? Changes((77, "Approved")) : Changes();
+        clock.Now = clock.Now.AddDays(1);
+        await AttemptAsync(host, clock);
+
+        (await ReadAsync(alfa, ofAlfa)).Status.ShouldBe("Accepted");
+        (await ReadAsync(beta, ofBeta)).Status.ShouldBe("Sent");
+        await FinishAsync(alfa);
+        await FinishAsync(beta);
+    }
+
+    [Fact]
+    public async Task BR30_replacing_the_api_key_starts_no_second_reading()
+    {
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var etag = (await admin.GetAsync(KeyUrl, Ct)).Headers.ETag!.Tag;
+
+        (await SendAsync(admin, HttpMethod.Put, KeyUrl, etag, new { apiKey = "new" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await ScalarAsync("SELECT count(*) FROM platform.outbox_messages WHERE tenant_id = @tenant", company)).ShouldBe(1);
+        await FinishAsync(company);
+    }
+
+    /// <summary>The day of the decision can have been read before we knew that SEF has the invoice.</summary>
+    [Fact]
+    public async Task BR30_a_decision_made_while_the_answer_was_lost_is_not_missed()
+    {
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var simulator = Simulator(clock, Random.Shared, ("LostResponseRate", "1"), ("DecisionDelaySeconds", "0"));
+        await using var host = Host(simulator.Server.CreateHandler(), clock);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host, clock);
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Pending");
+        using var control = simulator.CreateClient();
+        (await control.PatchAsJsonAsync("/simulator/settings", new { lostResponseRate = 0 }, Ct)).EnsureSuccessStatusCode();
+
+        clock.Now = clock.Now.AddMinutes(1);
+        await AttemptAsync(host, clock);
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Accepted");
+        await FinishAsync(company);
+    }
+
+    [Fact]
+    public async Task BR30_finance_asks_for_the_decision_about_one_invoice_at_once()
+    {
+        await using var simulator = Simulator(TimeProvider.System, Random.Shared);
+        await using var host = Host(simulator.Server.CreateHandler());
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        using var finance = ClientFor(host, company.Tenant, "Finance");
+        await ShouldBeConflictAsync(await CheckAsync(finance, invoice), "invoicing.e_invoice_not_sent");
+        await AttemptAsync(host);
+        (await StatusAsync(await CheckAsync(finance, invoice))).ShouldBe("Sent");
+
+        using var control = simulator.CreateClient();
+        (await control.PostAsync($"/simulator/invoices/{(await ReadAsync(company, invoice)).SalesInvoiceId}/reject", null, Ct)).EnsureSuccessStatusCode();
+        (await StatusAsync(await CheckAsync(finance, invoice))).ShouldBe("Rejected");
+        (await StatusAsync(await CheckAsync(finance, invoice))).ShouldBe("Rejected");
+
+        (await ReadAsync(company, invoice)).DecisionComment.ShouldNotBeNull();
+        using var stranger = ClientFor(host, Guid.NewGuid(), "Finance");
+        (await CheckAsync(stranger, invoice)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await stranger.GetAsync(ReadingUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await FinishAsync(company);
+    }
+
+    [Theory]
+    [InlineData(503, HttpStatusCode.ServiceUnavailable, "invoicing.sef_does_not_answer")]
+    [InlineData(401, HttpStatusCode.BadGateway, "invoicing.sef_refused")]
+    public async Task BR30_a_check_that_SEF_does_not_answer_changes_nothing(int sefStatus, HttpStatusCode expected, string code)
+    {
+        var sef = new FakeSef(_ => Accepted(1)) { Status = _ => Json((HttpStatusCode)sefStatus, "{}") };
+        await using var host = Host(sef);
+        var (company, _) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var invoice = await PostAsync(company);
+        await AttemptAsync(host);
+        using var finance = ClientFor(host, company.Tenant, "Finance");
+
+        for (var i = 0; i < 4; i++) // the fourth meets an open circuit when nobody answers
+        {
+            var answer = await CheckAsync(finance, invoice);
+            answer.StatusCode.ShouldBe(expected);
+            (await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString().ShouldBe(code);
+        }
+
+        (await ReadAsync(company, invoice)).Status.ShouldBe("Sent");
+        await FinishAsync(company);
+    }
+
+    /// <summary>The acceptance test of phase 3 (specification §8): 30 % of the requests fail, half before and half after the work is done.</summary>
+    [Fact]
+    public async Task BR24_BR27_BR30_with_30_percent_failures_every_invoice_arrives_once_and_gets_its_decision()
+    {
+        const int Invoices = 25;
+        var clock = new MovingTimeProvider(DateTimeOffset.UtcNow.AddSeconds(30));
+        await using var simulator = Simulator(
+            clock, new Random(20261229), ("FailureRate", "0.15"), ("LostResponseRate", "0.15"), ("RejectionRate", "0.3"), ("DecisionDelaySeconds", "7200"));
+        await using var host = Host(simulator.Server.CreateHandler(), clock);
+        var (company, pib) = await CreateSellerAsync();
+        await EnterKeyAsync(company);
+        var posted = await PostManyAsync(company, Invoices);
+
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(40));
+        clock.Now = Morning(clock, 2); // the decisions can fall on the day after the posting
+        await AttemptForAsync(host, clock, TimeSpan.FromMinutes(40));
+
+        var received = await ReceivedAsync(simulator, pib);
+        received.Count.ShouldBe(Invoices);
+        var decisions = received.ToDictionary(r => r.GetProperty("invoiceNumber").GetString()!, r => r.GetProperty("status").GetString() == "Approved" ? "Accepted" : "Rejected");
+        var outcomes = new HashSet<string>();
+        var failures = 0;
+        foreach (var invoice in posted)
+        {
+            var read = await ReadAsync(company, invoice);
+            read.Status.ShouldBe(decisions[read.InvoiceNo]);
+            outcomes.Add(read.Status);
+            failures += read.Attempts.Count(attempt => attempt.Outcome == "NoAnswer");
+        }
+
+        outcomes.Count.ShouldBe(2, "both decisions have to occur");
+        failures.ShouldBeGreaterThan(4, "without failures the test proves nothing");
+        await FinishAsync(company);
+    }
+
     /// <summary>The API key is in every request, so it never goes unencrypted to another computer.</summary>
     [Theory]
     [InlineData("EInvoicing:BaseUrl", "")]
@@ -1006,7 +1413,10 @@ public class EInvoiceTests(ApiFactory api)
     }
 
     private SimulatorFactory Simulator(params (string Name, string Value)[] settings) =>
-        new(api.SimulatorConnectionString, TimeProvider.System, Random.Shared, settings);
+        Simulator(TimeProvider.System, Random.Shared, settings);
+
+    private SimulatorFactory Simulator(TimeProvider clock, Random random, params (string Name, string Value)[] settings) =>
+        new(api.SimulatorConnectionString, clock, random, settings);
 
     /// <summary>The same, at the time that the test sets: the pause during an outage goes by the clock of the API.</summary>
     private WebApplicationFactory<Program> Host(HttpMessageHandler sef, TimeProvider clock) =>
@@ -1065,10 +1475,49 @@ public class EInvoiceTests(ApiFactory api)
         return (company, pib);
     }
 
-    private async Task EnterKeyAsync(Company company)
+    private async Task<string> EnterKeyAsync(Company company)
     {
+        var key = $"key-{company.Tenant}";
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await admin.PutAsJsonAsync(KeyUrl, new { apiKey = "key" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PutAsJsonAsync(KeyUrl, new { apiKey = key }, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        return key;
+    }
+
+    private static HttpClient ClientFor(WebApplicationFactory<Program> host, Guid tenant, params string[] roles)
+    {
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", TestTokens.For(tenant, roles));
+        return client;
+    }
+
+    /// <summary>5:00 in Belgrade so many days later: the readings of 4:00 are due, at whatever hour the tests run.</summary>
+    private static DateTimeOffset Morning(TimeProvider clock, int daysLater) =>
+        BusinessCalendar.At(BusinessCalendar.Today(clock).AddDays(daysLater), new TimeOnly(5, 0));
+
+    private static List<DateOnly> Days(DateOnly first, DateOnly last) =>
+        Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).ToList();
+
+    private async Task<StatusReading> ReadingAsync(Company company)
+    {
+        using var client = api.CreateClientFor(company.Tenant, "Finance");
+        return (await client.GetFromJsonAsync<StatusReading>(ReadingUrl, Ct))!;
+    }
+
+    private static Task<HttpResponseMessage> CheckAsync(HttpClient client, Guid invoiceId) =>
+        client.PostAsync($"/api/invoicing/invoices/{invoiceId}/e-invoice/check-status", null, Ct);
+
+    private static async Task<string?> StatusAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("status").GetString();
+    }
+
+    private async Task<long> ScalarAsync(string sql, Company company)
+    {
+        await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
+        await using var command = owner.CreateCommand(sql);
+        command.Parameters.AddWithValue("tenant", company.Tenant);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     private async Task<Guid> PostAsync(Company company, Guid? itemId = null)
@@ -1143,12 +1592,25 @@ public class EInvoiceTests(ApiFactory api)
     private static HttpResponseMessage Accepted(long salesInvoiceId) =>
         Json(HttpStatusCode.OK, $$"""{"InvoiceId":1000001,"PurchaseInvoiceId":1000001,"SalesInvoiceId":{{salesInvoiceId}}}""");
 
+    private static HttpResponseMessage Changes(params (long SalesInvoiceId, string Status)[] changes) =>
+        Json(HttpStatusCode.OK, JsonSerializer.Serialize(changes.Select(change =>
+            new { EventId = 1, Date = "2026-12-29T09:19:44.1400377", NewInvoiceStatus = change.Status, change.SalesInvoiceId, Comment = (string?)null })));
+
     /// <summary>Answers what the test says and keeps what it was sent by <see cref="Sellers"/>.</summary>
     private sealed class FakeSef(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<(Uri Url, string ApiKey, XElement Document)> _requests = new();
 
         public Func<HttpRequestMessage, HttpResponseMessage> Answer { get; set; } = answer;
+
+        /// <summary>The changes of a day, by the API key and the day that is asked for. Other tests' companies ask too.</summary>
+        public Func<string, DateOnly, HttpResponseMessage> Changes { get; set; } = (_, _) => EInvoiceTests.Changes();
+
+        public Func<HttpRequestMessage, HttpResponseMessage> Status { get; set; } = _ => Json(HttpStatusCode.OK, """{"Status":"Sent"}""");
+
+        private readonly ConcurrentQueue<(string ApiKey, DateOnly Day)> _daysRead = new();
+
+        public List<DateOnly> DaysReadWith(string apiKey) => _daysRead.Where(read => read.ApiKey == apiKey).Select(read => read.Day).ToList();
 
         public TimeSpan Delay { get; set; }
 
@@ -1162,6 +1624,20 @@ public class EInvoiceTests(ApiFactory api)
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/sales-invoice/changes", StringComparison.Ordinal))
+            {
+                var apiKey = request.Headers.GetValues("ApiKey").Single();
+                var day = DateOnly.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["date"]!, System.Globalization.CultureInfo.InvariantCulture);
+                _daysRead.Enqueue((apiKey, day));
+                return Changes(apiKey, day);
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                return Status(request);
+            }
+
             var document = XElement.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             if (!Sellers.ContainsKey(document.Element(Cac + "AccountingSupplierParty")!.Element(Cac + "Party")!.Element(Cbc + "EndpointID")!.Value))
             {

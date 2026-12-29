@@ -198,6 +198,36 @@ public class EInvoiceSimulatorTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task The_changes_of_a_past_day_are_listed_for_the_key_that_sent_the_invoice()
+    {
+        _clock.Now = new DateTimeOffset(2026, 12, 10, 23, 30, 0, TimeSpan.Zero); // half past midnight on the 11th in Belgrade
+        using var simulator = Simulator(("DecisionDelaySeconds", "86400"), ("RejectionRate", "1"));
+        using var client = Client(simulator);
+        var id = await SubmitOkAsync(client, "r-1", Ubl("INV-1"));
+
+        await ShouldBeRefusedAsync(await ChangesAsync(client, "2026-12-11"), "SimulatorInvalidDate"); // today
+        await ShouldBeRefusedAsync(await ChangesAsync(client, ""), "SimulatorInvalidDate");
+        _clock.Now = _clock.Now.AddDays(2);
+
+        (await ListAsync("2026-12-10")).ShouldBeEmpty();
+        (await ListAsync("2026-12-11")).ShouldBe([(id, "Sent", null)]);
+        (await ListAsync("2026-12-12")).ShouldBe([(id, "Rejected", "The simulated buyer rejected the invoice.")]);
+        using var stranger = simulator.CreateClient();
+        stranger.DefaultRequestHeaders.Add("ApiKey", "another key");
+        (await (await ChangesAsync(stranger, "2026-12-12")).Content.ReadFromJsonAsync<List<JsonElement>>(Ct))!.ShouldBeEmpty();
+        _clock.Now = _clock.Now.AddDays(40);
+        (await ListAsync("2026-12-12")).ShouldBeEmpty("SEF keeps the changes for a month");
+
+        async Task<List<(long, string?, string?)>> ListAsync(string date) =>
+            (await (await ChangesAsync(client, date)).Content.ReadFromJsonAsync<List<JsonElement>>(Ct))!
+                .Select(change => (change.GetProperty("SalesInvoiceId").GetInt64(), change.GetProperty("NewInvoiceStatus").GetString(), change.GetProperty("Comment").GetString()))
+                .ToList();
+    }
+
+    private static Task<HttpResponseMessage> ChangesAsync(HttpClient client, string date) =>
+        client.PostAsync($"/api/publicApi/sales-invoice/changes?date={date}", null, Ct);
+
+    [Fact]
     public async Task A_failure_happens_before_the_invoice_is_received()
     {
         using var simulator = Simulator(("FailureRate", "1"));

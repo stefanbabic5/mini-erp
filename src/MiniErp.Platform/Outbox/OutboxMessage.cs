@@ -21,13 +21,14 @@ internal sealed class OutboxMessage : ITenantOwned
         Payload = string.Empty;
     }
 
-    public OutboxMessage(string type, string payload, DateTimeOffset occurredAt)
+    /// <param name="notBefore">When the work may start. A moment in the past puts the message before no other.</param>
+    public OutboxMessage(string type, string payload, DateTimeOffset occurredAt, DateTimeOffset? notBefore = null)
     {
         Id = Guid.CreateVersion7();
         Type = type;
         Payload = payload;
         OccurredAt = occurredAt;
-        NextAttemptAt = occurredAt;
+        NextAttemptAt = notBefore > occurredAt ? notBefore.Value : occurredAt;
     }
 
     public Guid Id { get; private set; }

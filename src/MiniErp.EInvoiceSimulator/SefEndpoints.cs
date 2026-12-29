@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,8 @@ internal static class SefEndpoints
 
     private const int MaxKeyLength = 100;
 
+    private static readonly TimeZoneInfo Belgrade = TimeZoneInfo.FindSystemTimeZoneById("Europe/Belgrade");
+
     // In SEF the invoice has one id for the seller and another for the buyer. The difference shows a sender
     // that keeps the wrong one.
     private const long PurchaseIdOffset = 1_000_000;
@@ -23,6 +26,7 @@ internal static class SefEndpoints
         var sef = app.MapGroup(PathPrefix).WithTags("SEF").AddEndpointFilter(RequireApiKeyAsync);
         sef.MapPost("/sales-invoice/ubl", SubmitAsync).Accepts<string>("application/xml");
         sef.MapGet("/sales-invoice", GetAsync);
+        sef.MapPost("/sales-invoice/changes", ListChangesAsync);
     }
 
     // Every key is accepted and stands for one sender, so a key needs no registration.
@@ -72,8 +76,42 @@ internal static class SefEndpoints
         InvoiceStore invoices,
         CancellationToken cancellationToken) =>
         await invoices.FindAsync(apiKey!, invoiceId, cancellationToken) is { } invoice
-            ? TypedResults.Ok(new SalesInvoice(invoice.Status, invoice.SalesInvoiceId, invoice.StatusChangedAt))
+            ? TypedResults.Ok(new SalesInvoice(invoice.Status, invoice.SalesInvoiceId, CommentOn(invoice.Status), invoice.StatusChangedAt))
             : TypedResults.NotFound();
+
+    /// <summary>
+    /// The changes of one day that is over. The documentation names neither the time zone of a day nor what happens with
+    /// today or an older day; here it is Belgrade, today is refused, and a day more than a month ago is empty.
+    /// </summary>
+    private static async Task<Results<Ok<List<ChangedInvoice>>, BadRequest<SefError>, UnauthorizedHttpResult>> ListChangesAsync(
+        [FromHeader(Name = "ApiKey")] string? apiKey,
+        string? date,
+        InvoiceStore invoices,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Belgrade).DateTime);
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day >= today)
+        {
+            return Refused(new Refusal("SimulatorInvalidDate", "date is mandatory, as yyyy-MM-dd, and in the past."));
+        }
+
+        if (day < today.AddMonths(-1))
+        {
+            return TypedResults.Ok(new List<ChangedInvoice>());
+        }
+
+        var changes = await invoices.ListChangesAsync(apiKey!, StartOf(day), StartOf(day.AddDays(1)), cancellationToken);
+        return TypedResults.Ok(changes
+            .Select(change => new ChangedInvoice(
+                change.EventId, TimeZoneInfo.ConvertTime(change.ChangedAt, Belgrade).DateTime, change.Status, change.SalesInvoiceId, CommentOn(change.Status)))
+            .ToList());
+    }
+
+    private static DateTimeOffset StartOf(DateOnly day) => new(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), Belgrade), TimeSpan.Zero);
+
+    private static string? CommentOn(InvoiceStatus status) => status == InvoiceStatus.Rejected ? "The simulated buyer rejected the invoice." : null;
 
     private static BadRequest<SefError> Refused(Refusal refusal) => TypedResults.BadRequest(new SefError(refusal.Message, refusal.Code));
 
@@ -86,7 +124,15 @@ internal static class SefEndpoints
     private sealed record SalesInvoice(
         [property: JsonPropertyName("Status")] InvoiceStatus Status,
         [property: JsonPropertyName("InvoiceId")] long InvoiceId,
+        [property: JsonPropertyName("Comment")] string? Comment,
         [property: JsonPropertyName("LastModifiedUtc")] DateTimeOffset LastModifiedUtc);
+
+    private sealed record ChangedInvoice(
+        [property: JsonPropertyName("EventId")] long EventId,
+        [property: JsonPropertyName("Date")] DateTime Date,
+        [property: JsonPropertyName("NewInvoiceStatus")] InvoiceStatus NewInvoiceStatus,
+        [property: JsonPropertyName("SalesInvoiceId")] long SalesInvoiceId,
+        [property: JsonPropertyName("Comment")] string? Comment);
 
     private sealed record SefError(
         [property: JsonPropertyName("Message")] string Message,

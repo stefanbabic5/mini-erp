@@ -23,6 +23,8 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
 
     public DbSet<EInvoiceSubmission> EInvoiceSubmissions => Set<EInvoiceSubmission>();
 
+    public DbSet<EInvoiceStatusReading> EInvoiceStatusReadings => Set<EInvoiceStatusReading>();
+
     public DbSet<EInvoiceAttempt> EInvoiceAttempts => Set<EInvoiceAttempt>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -115,11 +117,22 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
             submission.Property(s => s.InvoiceId).ValueGeneratedNever();
             submission.HasOne<PostedInvoice>().WithOne().HasForeignKey<EInvoiceSubmission>(s => s.InvoiceId).OnDelete(DeleteBehavior.Restrict);
             submission.HasIndex(s => new { s.TenantId, s.Status, s.InvoiceId });
+            submission.HasIndex(s => new { s.TenantId, s.SalesInvoiceId });
+            submission.Property(s => s.DecisionComment).HasMaxLength(EInvoiceAttempt.MaxErrorLength);
             submission.Property(s => s.InvoiceNo).HasMaxLength(PostedInvoice.MaxNoLength);
             submission.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
             submission.Property(s => s.BankAccountNo).HasMaxLength(EInvoiceSubmission.MaxBankAccountNoLength);
             submission.Property(s => s.RequestedBy).HasMaxLength(PostedInvoice.MaxPostedByLength);
             submission.Property(s => s.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<EInvoiceStatusReading>(reading =>
+        {
+            reading.ToTable("e_invoice_status_readings");
+            reading.HasKey(r => r.TenantId); // one per tenant
+            reading.Property(r => r.TenantId).ValueGeneratedNever(); // the tenant interceptor sets it
+            reading.Property(r => r.Error).HasMaxLength(EInvoiceAttempt.MaxErrorLength);
+            reading.Property(r => r.Version).IsRowVersion();
         });
 
         modelBuilder.Entity<EInvoiceAttempt>(attempt =>

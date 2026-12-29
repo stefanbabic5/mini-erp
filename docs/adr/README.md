@@ -28,7 +28,8 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0020](0020-e-invoice-simulator.md) | The e-invoice simulator is a separate service that follows the API of SEF | Accepted |
 | [0021](0021-e-invoice-submission.md) | E-invoices are submitted through the outbox, with every attempt recorded | Accepted |
 | [0022](0022-items-know-that-they-were-posted.md) | An item knows that it was posted, so its unit of measure stays | Accepted |
-| [0023](0023-sending-stops-while-sef-does-not-answer.md) | Sending e-invoices stops while SEF does not answer | Proposed |
+| [0023](0023-sending-stops-while-sef-does-not-answer.md) | Sending e-invoices stops while SEF does not answer | Accepted |
+| [0024](0024-buyer-decisions-are-read-once-a-day.md) | The buyers' decisions are read once a day | Proposed |
 
 ## Template
 

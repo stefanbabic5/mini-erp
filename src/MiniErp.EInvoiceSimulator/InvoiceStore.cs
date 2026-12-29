@@ -28,6 +28,9 @@ internal sealed record StoredInvoice(
     DateTimeOffset ReceivedAt,
     DateTimeOffset StatusChangedAt);
 
+/// <summary>One change of a status: that an invoice was received, or that the buyer decided.</summary>
+internal sealed record StatusChange(long EventId, DateTimeOffset ChangedAt, InvoiceStatus Status, long SalesInvoiceId);
+
 /// <summary>
 /// The received invoices, in the simulator's own database. The decision about an invoice is saved when it is
 /// received, with the time from which it counts: until then the status is <see cref="InvoiceStatus.Sent"/>. So
@@ -113,6 +116,35 @@ internal sealed class InvoiceStore(NpgsqlDataSource database, TimeProvider clock
         command.Parameters.AddWithValue("id", salesInvoiceId);
         command.Parameters.AddWithValue("apiKey", apiKey);
         return (await ReadAsync(command, cancellationToken)).SingleOrDefault();
+    }
+
+    /// <summary>What changed from one moment to another for the invoices sent with this API key, oldest first.</summary>
+    public async Task<List<StatusChange>> ListChangesAsync(string apiKey, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+    {
+        // Every invoice has at most two changes, so their ids follow from the id of the invoice.
+        await using var command = database.CreateCommand("""
+            SELECT event_id, changed_at, status, sales_invoice_id
+            FROM (
+                SELECT sales_invoice_id * 2 AS event_id, received_at AS changed_at, 'Sent' AS status, sales_invoice_id FROM invoices WHERE api_key = @apiKey
+                UNION ALL
+                SELECT sales_invoice_id * 2 + 1, decided_at, decision, sales_invoice_id FROM invoices WHERE api_key = @apiKey AND decided_at <= @now) changes
+            WHERE changed_at >= @from AND changed_at < @to
+            ORDER BY changed_at, event_id
+            """);
+        command.Parameters.AddWithValue("apiKey", apiKey);
+        command.Parameters.AddWithValue("now", clock.GetUtcNow());
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("to", to);
+
+        var changes = new List<StatusChange>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            changes.Add(new StatusChange(
+                reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), Enum.Parse<InvoiceStatus>(reader.GetString(2)), reader.GetInt64(3)));
+        }
+
+        return changes;
     }
 
     /// <summary>The last 100 invoices, newest first, of every sender.</summary>

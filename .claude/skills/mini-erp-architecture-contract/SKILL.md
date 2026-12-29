@@ -25,8 +25,8 @@ test that proves the invariant, and the ways a change can break it.
 
 State on 2026-12-28: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
-Invoicing has posted invoices and submits them as e-invoices through Platform's outbox (ADR-0021). The e-invoice simulator is a separate program (ADR-0020). Reading
-what the buyer decided is **not built** (§6).
+Invoicing has posted invoices and submits them as e-invoices through Platform's outbox (ADR-0021). The e-invoice simulator is a separate program (ADR-0020). What
+the buyers decided is read once a day (ADR-0024). Credit memos are **not built** (§6).
 
 Terms, defined once:
 
@@ -67,6 +67,7 @@ Terms, defined once:
 | Invoices are printed with the company's current logo and main bank account, not copies | [0018](../../../docs/adr/0018-invoices-print-the-current-logo-and-main-bank-account.md) | `Platform/Companies/OwnCompany.cs` | Company Information (picture), Company Bank Account Code |
 | E-invoices are submitted by an outbox message; the kind of answer decides whether the request is repeated; the API key is encrypted | [0021](../../../docs/adr/0021-e-invoice-submission.md) | `Invoicing/EInvoicing/` | E-Document |
 | While SEF answers nobody nothing is sent and no attempt counts | [0023](../../../docs/adr/0023-sending-stops-while-sef-does-not-answer.md) | `Invoicing/EInvoicing/SefCircuit.cs`, `Platform/Outbox/` | none |
+| Buyers' decisions are read once a day, by a message that leaves the next one | [0024](../../../docs/adr/0024-buyer-decisions-are-read-once-a-day.md) | `Invoicing/EInvoicing/ReadStatusChangesHandler.cs` | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -204,7 +205,6 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| What the buyer decided about an e-invoice | [0021](../../../docs/adr/0021-e-invoice-submission.md) | Invoices are sent; their status at SEF is not read |
 | Gapless numbers of credit memos | [0009](../../../docs/adr/0009-document-numbering.md) | Invoices have theirs; the series `CM` comes with credit memos |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
