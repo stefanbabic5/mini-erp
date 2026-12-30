@@ -33,7 +33,7 @@ internal static class ShipmentEndpoints
         sales.MapGet("/shipments/{id:guid}", GetAsync)
             .RequireAuthorization(Permissions.OrdersRead)
             .WithName("GetShipment")
-            .WithSummary("One posted shipment with its lines.");
+            .WithSummary("One posted shipment with its lines and how much of each came back.");
 
         return sales;
     }
@@ -44,7 +44,9 @@ internal static class ShipmentEndpoints
         CancellationToken cancellationToken)
     {
         var shipment = await db.Shipments.AsNoTracking().Include(s => s.Lines).SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
-        return shipment is null ? TypedResults.NotFound() : TypedResults.Ok(ShipmentResponse.From(shipment));
+        return shipment is null
+            ? TypedResults.NotFound()
+            : TypedResults.Ok(ShipmentResponse.From(shipment, await ReversedQuantities.OfShipmentAsync(db, id, cancellationToken)));
     }
 
     private static async Task<Results<Created<ShipmentResponse>, NotFound, ValidationProblem, ProblemHttpResult>> PostAsync(
@@ -142,7 +144,7 @@ internal static class ShipmentEndpoints
                     shipment.Lines.Select(line => new StockShipmentLine(line.SalesOrderLineId, line.Quantity)).ToList()),
                 cancellationToken);
 
-            created = TypedResults.Created($"/api/sales/shipments/{shipment.Id}", ShipmentResponse.From(shipment));
+            created = TypedResults.Created($"/api/sales/shipments/{shipment.Id}", ShipmentResponse.From(shipment, new Dictionary<Guid, decimal>()));
             await idempotentResponse.StoreAsync(created, cancellationToken);
             return true;
         }, cancellationToken);

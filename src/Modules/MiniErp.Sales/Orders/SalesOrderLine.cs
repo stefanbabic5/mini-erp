@@ -77,11 +77,11 @@ internal sealed class SalesOrderLine : ITenantOwned
 
     public string? UnitOfMeasureOfficialCode { get; private set; }
 
-    /// <summary>How much of <see cref="Quantity"/> has left the warehouse, over all shipments.</summary>
+    /// <summary>How much of <see cref="Quantity"/> has left the warehouse, over all shipments, less what came back (BR-35).</summary>
     public decimal QuantityShipped { get; private set; }
 
     /// <summary>How much was given up: it was ordered and will not be shipped, because the remainder was closed
-    /// or the order cancelled (BR-16).</summary>
+    /// or the order cancelled (BR-16), or because it came back after that (BR-35).</summary>
     public decimal QuantityClosed { get; private set; }
 
     /// <summary>How much of <see cref="QuantityShipped"/> is on posted invoices.</summary>
@@ -127,6 +127,19 @@ internal sealed class SalesOrderLine : ITenantOwned
     }
 
     public void Ship(decimal quantity) => QuantityShipped += quantity;
+
+    /// <summary>
+    /// Goods that were shipped are back (BR-35). They are to be shipped again, unless the order's remainder was closed:
+    /// then nobody waits for them any more, and they are closed too (BR-16).
+    /// </summary>
+    public void Reverse(decimal quantity, bool isClosed)
+    {
+        QuantityShipped -= quantity;
+        if (isClosed)
+        {
+            QuantityClosed += quantity;
+        }
+    }
 
     public void Invoice(decimal quantity) => QuantityInvoiced += quantity;
 

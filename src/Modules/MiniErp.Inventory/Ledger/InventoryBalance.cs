@@ -59,4 +59,14 @@ internal sealed class InventoryBalance : ITenantOwned
         OnHand -= quantity;
         Reserved -= quantity;
     }
+
+    /// <summary>Takes a positive quantity that was shipped back in: the opposite of <see cref="ShipReserved"/>, or without a reservation, so that it is available.</summary>
+    public void TakeBack(decimal quantity, bool isReserved)
+    {
+        OnHand += quantity;
+        if (isReserved)
+        {
+            Reserved += quantity;
+        }
+    }
 }

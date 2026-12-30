@@ -212,6 +212,15 @@ internal static class SalesOrderLineEndpoints
             return problem;
         }
 
+        // Its goods all came back, or the order would not be a draft (BR-35), but the posted shipment still names the line.
+        // A draft cannot be shipped, so this stays true as long as the order has the version that is compared below.
+        if (await db.Shipments.AnyAsync(shipment => shipment.Lines.Any(line => line.SalesOrderLineId == lineId), cancellationToken))
+        {
+            return SalesOrderProblems.Conflict(
+                "sales.order_line_was_shipped", "The line was shipped before.",
+                "A posted shipment names it, so it stays, also after its goods came back (BR-06). Change its quantity, or cancel the order.");
+        }
+
         Ok<SalesOrderResponse> ok = null!;
 
         var outcome = await ChangeOrderAsync(id, draft.Version, db, transaction, async order =>

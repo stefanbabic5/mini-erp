@@ -53,8 +53,8 @@ public sealed record OrderToInvoice(
     IReadOnlyList<OrderLineToInvoice> Lines);
 
 /// <summary>
-/// An order line with its copy of the item and price (BR-08), and everything that was shipped of it, the oldest shipment
-/// first. <paramref name="UnitOfMeasure"/> is null only when neither the line nor its item has one (BR-25).
+/// An order line with its copy of the item and price (BR-08), and its shipments with what did not come back of them
+/// (BR-35), the oldest first. <paramref name="UnitOfMeasure"/> is null only when neither the line nor its item has one (BR-25).
 /// </summary>
 public sealed record OrderLineToInvoice(
     Guid Id,
@@ -79,5 +79,8 @@ public sealed record OrderLineVatExemption(string Code, string? Category, string
 /// <summary>What a line's quantity is in: the tenant's own code (e.g. kom) and the official one for e-invoices (e.g. H87).</summary>
 public sealed record OrderLineUnitOfMeasure(string Code, string OfficialCode);
 
-/// <summary>How much of an order line one posted shipment took.</summary>
-public sealed record ShippedQuantity(Guid ShipmentId, string ShipmentNo, DateTimeOffset ShippedAt, decimal Quantity);
+/// <summary>
+/// How much of an order line one posted shipment delivered: what it took out less <paramref name="QuantityReversed"/>, which
+/// came back (BR-35). A shipment of which everything came back is listed too, with nothing delivered.
+/// </summary>
+public sealed record ShippedQuantity(Guid ShipmentId, string ShipmentNo, DateTimeOffset ShippedAt, decimal Quantity, decimal QuantityReversed);

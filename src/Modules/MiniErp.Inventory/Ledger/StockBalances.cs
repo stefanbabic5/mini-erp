@@ -120,9 +120,18 @@ internal static class StockBalances
         CancellationToken cancellationToken) =>
         ChangeReservedAsync(db, warehouseId, quantities, (balance, quantity) => balance.ShipReserved(quantity), cancellationToken);
 
+    /// <summary>Takes shipped quantities back into one warehouse, reserved again or available (BR-35).</summary>
+    public static Task TakeBackAsync(
+        InventoryDbContext db,
+        Guid warehouseId,
+        IEnumerable<(Guid ItemId, decimal Quantity)> quantities,
+        bool areReserved,
+        CancellationToken cancellationToken) =>
+        ChangeReservedAsync(db, warehouseId, quantities, (balance, quantity) => balance.TakeBack(quantity, areReserved), cancellationToken);
+
     /// <summary>
-    /// Lines of the same item are summed first. The quantities come from reservations, so every item has a
-    /// balance row with at least that much reserved.
+    /// Lines of the same item are summed first. The quantities come from reservations, or were shipped from one, so every
+    /// item has a balance row.
     /// </summary>
     private static async Task ChangeReservedAsync(
         InventoryDbContext db,

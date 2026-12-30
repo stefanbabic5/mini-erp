@@ -26,7 +26,7 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-30: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
+State on 2026-12-30: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, posted shipments and their reversals;
 Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing has
 posted invoices and credit memos. For a document that posts stock, start from §7, "A posted document"; for one made from
 another module's document, from `Invoicing/Invoices/`.
@@ -381,7 +381,7 @@ lines next to its ledger entries.
     `BR06_the_database_refuses_...` test in `DatabasePrivilegeTests`.
 
 A shipment (`Sales/Shipments/`) does not fit this recipe whole: the document is in Sales, and Inventory
-writes the ledger and the balances behind `IStockShipments`, so it also uses the next recipe.
+writes the ledger and the balances behind `IStockShipments`, so it also uses the next recipe. A shipment reversal is the same in the other direction.
 
 **One transaction across two modules** (ADR-0013; reference:
 `Sales/Orders/SalesOrderActionEndpoints.ReleaseAsync` and
