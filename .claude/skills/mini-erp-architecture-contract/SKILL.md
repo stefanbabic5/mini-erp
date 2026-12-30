@@ -290,7 +290,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    could ask for more connections than PostgreSQL accepts**, and under load requests failed with `53300`. The limit
    is for one copy of the API: with more than three, their sum is above what PostgreSQL accepts (100), and the limit has to be set lower.
 9. **E-invoices leave one after another**, about 3 a second in the load test, while 40 invoices a second were posted
-   (load/README.md, ADR-0019). None is lost, but after a busy hour they are late.
+   (load/README.md, ADR-0019). None is lost, but after a busy hour they are late. Kept on purpose
+   (2026-12-31): it is over 10,000 an hour, and another copy of the API adds a dispatcher.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 

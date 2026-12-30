@@ -38,6 +38,8 @@ The API, PostgreSQL, Keycloak, the simulator and Locust on one computer: AMD Ryz
 
 p95 is the time within which 95 of 100 requests were answered. The times are of all requests of the orders started at that rate, also of those answered after it ended, so at 80 they include a few from the time when the load was already falling. After 12,600 orders all checks of the data passed.
 
+**The speed limit of the second run, after the protection:** at 40 orders a second, 95% of the requests are answered within 100 ms in each of the three minutes.
+
 What it showed:
 
 - **The limit of this computer is about 70 orders a second.** At 60 it mostly keeps up, but not always: in one of two other runs with the same settings it finished 36 a second, with a p95 of 1.3 s.
