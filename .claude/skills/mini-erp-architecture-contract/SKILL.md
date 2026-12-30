@@ -214,7 +214,8 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
+| Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | All of it: phase 4, step 3 (specification §8) |
+| Audit trail with old and new values, and a switch for the Admin | none yet | All of it: phase 4, step 3 (specification §8) |
 
 ### Open design questions
 

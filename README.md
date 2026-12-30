@@ -170,7 +170,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
 | 3 | Invoices with gapless numbers and their PDF, with the company, payment terms, units of measure and VAT exemption reasons they need; a transactional outbox; a deliberately flaky e-invoice simulator, sending to it with a circuit breaker and reading what the buyer decided; credit memos and shipment reversals | done |
-| 4 | Load test with published numbers, row-level security, rate limiting, a small React admin UI | planned |
+| 4 | Traces and metrics, a load test with published numbers, rate limiting, an audit trail, row-level security, demo data, a small React UI | planned |
 
 ## License
 
