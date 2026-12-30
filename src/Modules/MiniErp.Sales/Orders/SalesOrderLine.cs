@@ -130,6 +130,9 @@ internal sealed class SalesOrderLine : ITenantOwned
 
     public void Invoice(decimal quantity) => QuantityInvoiced += quantity;
 
+    /// <summary>A credit memo took the quantity off an invoice, so it can be invoiced again (BR-31).</summary>
+    public void Credit(decimal quantity) => QuantityInvoiced -= quantity;
+
     /// <summary>Fills in what a line from before BR-23 or BR-25 lacks. What it already has stays.</summary>
     public void Complete(OrderLineUnitOfMeasure? unitOfMeasure, OrderLineVatExemption? vatExemption)
     {

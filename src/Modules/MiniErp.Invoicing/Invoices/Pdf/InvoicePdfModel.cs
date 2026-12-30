@@ -1,4 +1,4 @@
-using System.Globalization;
+using MiniErp.Invoicing.Printing;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Time;
 
@@ -67,13 +67,13 @@ internal sealed record InvoicePdfModel(
             .Select(shipment => new InvoicePdfShipment(shipment.ShipmentNo, Date(BusinessCalendar.DateOf(shipment.ShippedAt), labels)))
             .ToList());
 
-    private static string Amount(decimal amount, InvoicePdfLabels labels) => amount.ToString("#,##0.00", labels.Numbers);
+    private static string Amount(decimal amount, InvoicePdfLabels labels) => PrintedText.Amount(amount, labels.Numbers);
 
-    private static string Quantity(decimal quantity, InvoicePdfLabels labels) => quantity.ToString("#,##0.###", labels.Numbers);
+    private static string Quantity(decimal quantity, InvoicePdfLabels labels) => PrintedText.Quantity(quantity, labels.Numbers);
 
-    private static string Percent(decimal percent, InvoicePdfLabels labels) => percent.ToString("0.##", labels.Numbers) + "%";
+    private static string Percent(decimal percent, InvoicePdfLabels labels) => PrintedText.Percent(percent, labels.Numbers);
 
-    private static string Date(DateOnly date, InvoicePdfLabels labels) => date.ToString(labels.DateFormat, CultureInfo.InvariantCulture);
+    private static string Date(DateOnly date, InvoicePdfLabels labels) => PrintedText.Date(date, labels.DateFormat);
 }
 
 internal sealed record InvoicePdfSeller(string Name, string Address, string City, string TaxId, string RegistrationNo);

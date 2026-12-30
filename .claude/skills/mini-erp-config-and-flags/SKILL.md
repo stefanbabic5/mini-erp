@@ -204,10 +204,10 @@ change (tests, specification), not as configuration.
 
 | Constant | Where | Value |
 |---|---|---|
-| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5, `INV` → `INV-` + year (2 digits) + `-` + 5, counted per year |
-| Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order or invoice without a date gets today's date there, and an invoice refuses a later one; the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
+| Number series and default formats | `Platform/Numbering/NumberSeriesCodes.cs` | `CUST` → `CUST-` + 5 digits, `SO` → `SO-` + 5, `SHIP` → `SHIP-` + 5, `RCPT` → `RCPT-` + 5, `ADJ` → `ADJ-` + 5, `INV` → `INV-` and `CM` → `CM-`, each + year (2 digits) + `-` + 5, counted per year |
+| Business day | `Platform/Time/BusinessCalendar.cs` | time zone `Europe/Belgrade`: a new sales order, invoice or credit memo without a date gets today's date there, and an invoice or credit memo refuses a later one; the clock is the `TimeProvider` registered in `Program.cs`, which tests replace |
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
-| Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` |
+| Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` and `CreditMemoPdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
 | Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
 | Circuit breakers in front of SEF, one for each kind of request | `Invoicing/EInvoicing/SefCircuit.cs` | opens after 3 requests in a row without an answer; at most one request a minute while open; the invoice that made it waits 2 to 10 minutes |

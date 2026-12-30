@@ -5,7 +5,7 @@ using Npgsql;
 
 namespace MiniErp.Platform.Numbering;
 
-/// <summary>Hands out the numbers of documents that must have no gaps: invoices (BR-09, ADR-0009).</summary>
+/// <summary>Hands out the numbers of documents that must have no gaps: invoices and credit memos (BR-09, ADR-0009).</summary>
 public interface IGaplessNumberSeries
 {
     /// <summary>

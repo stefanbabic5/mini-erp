@@ -85,6 +85,32 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
         return true;
     }
 
+    public async Task<bool> TryLockForCreditAsync(Guid orderId, uint expectedVersion, CancellationToken cancellationToken)
+    {
+        await transaction.JoinAsync(db, cancellationToken);
+
+        var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == orderId, cancellationToken);
+        if (order.Version != expectedVersion)
+        {
+            return false;
+        }
+
+        // The order's row before its lines, as in every operation on an order (ADR-0016). The changed row is what makes
+        // two credit memos of one invoice wait for each other.
+        order.Touch();
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task CreditAsync(Guid orderId, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken)
+    {
+        await transaction.JoinAsync(db, cancellationToken);
+
+        var order = await db.SalesOrders.Include(o => o.Lines).SingleAsync(o => o.Id == orderId, cancellationToken);
+        order.Credit(quantities);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     private static bool IsIncomplete(SalesOrderLine line) =>
         line.UnitOfMeasureCode is null || (line.VatPercent == 0 && line.VatExemptionCategory is null);
 

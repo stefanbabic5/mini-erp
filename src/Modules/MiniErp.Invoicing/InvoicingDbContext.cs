@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Invoicing.CreditMemos;
 using MiniErp.Invoicing.EInvoicing;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Platform.Companies;
@@ -18,6 +19,8 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
     protected override string Schema => SchemaName;
 
     public DbSet<PostedInvoice> Invoices => Set<PostedInvoice>();
+
+    public DbSet<PostedCreditMemo> CreditMemos => Set<PostedCreditMemo>();
 
     public DbSet<EInvoicingKey> EInvoicingKeys => Set<EInvoicingKey>();
 
@@ -95,6 +98,81 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
         {
             vat.ToTable("posted_invoice_vat_amounts");
             vat.HasKey(v => new { v.InvoiceId, v.VatRate, v.VatPercent });
+            vat.Property(v => v.VatRate).HasMaxLength(PostedInvoiceLine.MaxVatRateLength);
+            vat.Property(v => v.VatPercent).HasPrecision(5, 2);
+            vat.Property(v => v.NetAmount).HasPrecision(18, 2);
+            vat.Property(v => v.VatAmount).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<PostedCreditMemo>(memo =>
+        {
+            memo.ToTable("posted_credit_memos");
+            memo.HasKey(m => m.Id);
+            memo.HasIndex(m => new { m.TenantId, m.No }).IsUnique();
+            memo.HasIndex(m => m.SalesOrderId);
+            memo.HasOne<PostedInvoice>().WithMany().HasForeignKey(m => m.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            memo.Property(m => m.No).HasMaxLength(PostedInvoice.MaxNoLength);
+            memo.Property(m => m.InvoiceNo).HasMaxLength(PostedInvoice.MaxNoLength);
+            memo.Property(m => m.SalesOrderNo).HasMaxLength(PostedInvoice.MaxSalesOrderNoLength);
+            memo.Property(m => m.Reason).HasMaxLength(PostedCreditMemo.MaxReasonLength);
+            memo.Property(m => m.SellerName).HasMaxLength(PostedInvoice.MaxCompanyNameLength);
+            memo.Property(m => m.SellerTaxId).HasMaxLength(9).IsFixedLength();
+            memo.Property(m => m.SellerRegistrationNo).HasMaxLength(8).IsFixedLength();
+            memo.Property(m => m.SellerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            memo.Property(m => m.SellerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            memo.Property(m => m.SellerCity).HasMaxLength(SerbianAddress.MaxCityLength);
+            memo.Property(m => m.CustomerName).HasMaxLength(PostedInvoice.MaxCompanyNameLength);
+            memo.Property(m => m.CustomerTaxId).HasMaxLength(9).IsFixedLength();
+            memo.Property(m => m.CustomerRegistrationNo).HasMaxLength(8);
+            memo.Property(m => m.CustomerAddress).HasMaxLength(SerbianAddress.MaxAddressLength);
+            memo.Property(m => m.CustomerPostalCode).HasMaxLength(SerbianAddress.PostalCodeLength);
+            memo.Property(m => m.CustomerCity).HasMaxLength(SerbianAddress.MaxCityLength);
+            memo.Property(m => m.CustomerLanguage).HasMaxLength(DocumentLanguages.MaxLength);
+            memo.Property(m => m.NetAmount).HasPrecision(18, 2);
+            memo.Property(m => m.VatAmount).HasPrecision(18, 2);
+            memo.Property(m => m.GrossAmount).HasPrecision(18, 2);
+            memo.Property(m => m.PostedBy).HasMaxLength(PostedInvoice.MaxPostedByLength);
+            memo.HasMany(m => m.Lines).WithOne().HasForeignKey(l => l.CreditMemoId).OnDelete(DeleteBehavior.Restrict);
+            memo.Navigation(m => m.Lines).HasField("_lines");
+            memo.HasMany(m => m.VatAmounts).WithOne().HasForeignKey(v => v.CreditMemoId).OnDelete(DeleteBehavior.Restrict);
+            memo.Navigation(m => m.VatAmounts).HasField("_vatAmounts");
+        });
+
+        modelBuilder.Entity<PostedCreditMemoLine>(line =>
+        {
+            line.ToTable("posted_credit_memo_lines");
+            line.HasKey(l => l.Id);
+            line.HasIndex(l => new { l.CreditMemoId, l.LineNo }).IsUnique();
+            line.Property(l => l.Kind).HasConversion<string>().HasMaxLength(10);
+            line.Property(l => l.Sku).HasMaxLength(PostedInvoiceLine.MaxSkuLength);
+            line.Property(l => l.ItemName).HasMaxLength(PostedInvoiceLine.MaxItemNameLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+            line.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            line.Property(l => l.VatRate).HasMaxLength(PostedInvoiceLine.MaxVatRateLength);
+            line.Property(l => l.UnitOfMeasureCode).HasMaxLength(PostedInvoiceLine.MaxUnitOfMeasureCodeLength);
+            line.Property(l => l.UnitOfMeasureOfficialCode).HasMaxLength(PostedInvoiceLine.MaxUnitOfMeasureOfficialCodeLength);
+            line.Property(l => l.VatExemptionCode).HasMaxLength(PostedInvoiceLine.MaxVatExemptionCodeLength);
+            line.Property(l => l.VatExemptionCategory).HasMaxLength(PostedInvoiceLine.MaxVatExemptionCategoryLength);
+            line.Property(l => l.VatExemptionTextSr).HasMaxLength(PostedInvoiceLine.MaxVatExemptionTextLength);
+            line.Property(l => l.VatExemptionTextEn).HasMaxLength(PostedInvoiceLine.MaxVatExemptionTextLength);
+            line.Property(l => l.VatPercent).HasPrecision(5, 2);
+            line.Property(l => l.NetAmount).HasPrecision(18, 2);
+            line.HasMany(l => l.Shipments).WithOne().HasForeignKey(s => s.CreditMemoLineId).OnDelete(DeleteBehavior.Restrict);
+            line.Navigation(l => l.Shipments).HasField("_shipments");
+        });
+
+        modelBuilder.Entity<PostedCreditMemoLineShipment>(shipment =>
+        {
+            shipment.ToTable("posted_credit_memo_line_shipments");
+            shipment.HasKey(s => new { s.CreditMemoLineId, s.ShipmentId });
+            shipment.Property(s => s.ShipmentNo).HasMaxLength(PostedInvoiceLineShipment.MaxShipmentNoLength);
+            shipment.Property(s => s.Quantity).HasPrecision(18, 3);
+        });
+
+        modelBuilder.Entity<PostedCreditMemoVatAmount>(vat =>
+        {
+            vat.ToTable("posted_credit_memo_vat_amounts");
+            vat.HasKey(v => new { v.CreditMemoId, v.VatRate, v.VatPercent });
             vat.Property(v => v.VatRate).HasMaxLength(PostedInvoiceLine.MaxVatRateLength);
             vat.Property(v => v.VatPercent).HasPrecision(5, 2);
             vat.Property(v => v.NetAmount).HasPrecision(18, 2);

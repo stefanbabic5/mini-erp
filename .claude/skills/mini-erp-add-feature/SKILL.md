@@ -26,9 +26,9 @@ explain in a review (working agreement 7). No mediator and no mapper
 library (ADR-0007). Handlers use the module's DbContext directly, as the reference
 does; there is no repository layer to copy.
 
-State on 2026-12-28: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
+State on 2026-12-30: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, stock adjustments, balances and reservations. Invoicing has
-posted invoices. For a document that posts stock, start from §7, "A posted document"; for one made from
+posted invoices and credit memos. For a document that posts stock, start from §7, "A posted document"; for one made from
 another module's document, from `Invoicing/Invoices/`.
 
 Before starting, on a branch (never `main`; see mini-erp-change-control):
@@ -290,7 +290,7 @@ A number from a series: inject `INumberSeriesService` into the handler and call
 `NextAsync(NumberSeriesCodes.X, cancellationToken)` **after** validation and before
 `SaveChanges` (as `CustomerEndpoints.CreateAsync` does). It commits on its own, so a
 failed save leaves a gap; that is allowed for these series (ADR-0009). Do not use it
-for invoice numbers: they come from `IGaplessNumberSeries.NextAsync(code, documentDate, ...)`, called
+for the numbers of invoices and credit memos: they come from `IGaplessNumberSeries.NextAsync(code, documentDate, ...)`, called
 **inside** `CrossModuleTransaction` and as late as possible, because it holds the counter until the end.
 
 ## 7. Smaller recipes

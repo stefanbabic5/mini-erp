@@ -23,10 +23,10 @@ and why. The decisions themselves live in `docs/adr/`; this skill does not repea
 It maps each decision to the code that implements it, the invariant it creates, the
 test that proves the invariant, and the ways a change can break it.
 
-State on 2026-12-28: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
+State on 2026-12-30: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
 Invoicing has posted invoices and submits them as e-invoices through Platform's outbox (ADR-0021). The e-invoice simulator is a separate program (ADR-0020). What
-the buyers decided is read once a day (ADR-0024). Credit memos are **not built** (§6).
+the buyers decided is read once a day (ADR-0024). Credit memos correct a posted invoice (ADR-0025); SEF is not told about them yet (§6).
 
 Terms, defined once:
 
@@ -55,7 +55,7 @@ Terms, defined once:
 | Keycloak issues tokens; the API only validates them | [0006](../../../docs/adr/0006-keycloak-for-identity.md) | `Platform/Security/SecurityRegistration.cs`, `deploy/keycloak/realm-mini-erp.json` | Like Entra ID in front of BC |
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
 | Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
-| Number series without gaps, one counter per year of the document's date: INV | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/GaplessNumberSeries.cs` | No. Series Line with a Starting Date, one line per year |
+| Number series without gaps, one counter per year of the document's date: INV, CM | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/GaplessNumberSeries.cs` | No. Series Line with a Starting Date, one line per year |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
 | Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`), `src/Modules/MiniErp.Sales.Contracts/` (used by `Invoicing/Invoices/`) | like calling another extension's public codeunit through an interface |
@@ -68,6 +68,7 @@ Terms, defined once:
 | E-invoices are submitted by an outbox message; the kind of answer decides whether the request is repeated; the API key is encrypted | [0021](../../../docs/adr/0021-e-invoice-submission.md) | `Invoicing/EInvoicing/` | E-Document |
 | While SEF answers nobody nothing is sent and no attempt counts | [0023](../../../docs/adr/0023-sending-stops-while-sef-does-not-answer.md) | `Invoicing/EInvoicing/SefCircuit.cs`, `Platform/Outbox/` | none |
 | Buyers' decisions are read once a day, by a message that leaves the next one | [0024](../../../docs/adr/0024-buyer-decisions-are-read-once-a-day.md) | `Invoicing/EInvoicing/ReadStatusChangesHandler.cs` | none |
+| Credit memos correct a posted invoice, by quantity or by price; the state of the e-invoice decides what is allowed | [0025](../../../docs/adr/0025-credit-memos-correct-a-posted-invoice.md) | `Invoicing/CreditMemos/` (`CreditableLine`, `CreditMemoEndpoints.PostAsync`) | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -101,7 +102,7 @@ check (mini-erp-change-control §6).
 | I20 | No release is committed after a block of its customer, item or warehouse was committed (ADR-0014). | `SELECT ... FOR SHARE` on the three inside the release's transaction | `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `A_release_does_not_wait_for_another_release_of_the_same_customer_item_and_warehouse` |
 | I21 | No shipment is committed after a block of its customer was committed (ADR-0014). | The same lock on the customer (`CustomerLock`) inside the shipment's transaction | `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress` |
 | I22 | A stored idempotency key exists exactly when its work was committed (BR-14, ADR-0015). | `IdempotentResponse.StoreAsync` joins the transaction of the work and is its last step; the application role cannot change a record | `BR14_the_key_and_the_posting_are_saved_together_or_not_at_all`, `BR14_parallel_requests_with_one_key_post_once_and_all_get_the_same_answer` |
-| I23 | Every operation on a sales order takes the order's row before its lines, so two of them never hold what the other waits for (a deadlock). | `SalesOrder.Touch` is saved first: `ChangeOrderAsync` for lines, `GiveStockBackAsync`, `ShipmentEndpoints.PostAsync`, `SalesOrderInvoicing.TryInvoiceAsync`. A release changes no lines | `A_line_change_waits_for_the_order_before_it_touches_the_line`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` |
+| I23 | Every operation on a sales order takes the order's row before its lines, so two of them never hold what the other waits for (a deadlock). | `SalesOrder.Touch` is saved first: `ChangeOrderAsync` for lines, `GiveStockBackAsync`, `ShipmentEndpoints.PostAsync`, `SalesOrderInvoicing.TryInvoiceAsync` and `TryLockForCreditAsync`. A release changes no lines | `A_line_change_waits_for_the_order_before_it_touches_the_line`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412` |
 | I24 | A number from `IGaplessNumberSeries` exists exactly when its transaction was committed, so a year has no gaps; its format cannot change once the year has a number (BR-09). | The upsert runs in the caller's `CrossModuleTransaction` and holds the row; the format changes with an `UPDATE` whose condition is `LastNo == 0` | `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`, `BR09_a_posting_that_is_rolled_back_gives_its_number_back`, `BR09_a_format_change_waits_for_the_years_first_posting`; with real invoices `BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap` |
 | I25 | An order line is never invoiced above what was shipped, and an invoice exists exactly when its quantities are recorded on the order (BR-05). | Invoicing leads one `CrossModuleTransaction`; `ISalesOrderInvoicing.TryInvoiceAsync` compares the order's version again inside it; a check constraint on `sales_order_lines` | `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing` |
 | I26 | An outbox message exists exactly when its work was committed, and no two dispatchers process it at the same time (BR-24, ADR-0019). | `IOutbox.AddAsync` joins the transaction of the work; `OutboxProcessor.ClaimAsync` leases with `FOR UPDATE SKIP LOCKED`; the end of an attempt compares the row version of its lease | `BR24_a_message_is_saved_with_the_work_or_not_at_all`, `BR24_parallel_dispatchers_never_process_the_same_message`, `BR24_an_attempt_that_ends_after_its_lease_does_not_overwrite_the_next_one` |
@@ -205,7 +206,7 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Gapless numbers of credit memos | [0009](../../../docs/adr/0009-document-numbering.md) | Invoices have theirs; the series `CM` comes with credit memos |
+| Credit memos at SEF | [0025](../../../docs/adr/0025-credit-memos-correct-a-posted-invoice.md) | They are posted here only; the cancellation and the correction document are not sent |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions

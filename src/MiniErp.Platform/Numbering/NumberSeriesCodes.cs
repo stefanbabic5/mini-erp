@@ -12,6 +12,7 @@ public static class NumberSeriesCodes
     public const string StockReceipt = "RCPT";
     public const string StockAdjustment = "ADJ";
     public const string Invoice = "INV";
+    public const string CreditMemo = "CM";
 
     /// <summary>
     /// A yearly series starts at 1 every year and has no gaps (<see cref="IGaplessNumberSeries"/>); the others
@@ -27,5 +28,6 @@ public static class NumberSeriesCodes
         [StockReceipt] = new("RCPT-", 5),
         [StockAdjustment] = new("ADJ-", 5),
         [Invoice] = new("INV-", 5, Yearly: true),
+        [CreditMemo] = new("CM-", 5, Yearly: true),
     };
 }
