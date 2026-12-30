@@ -9,7 +9,7 @@ Guidance for Claude Code sessions in this repository.
 - Specification (scope, domain model, business rules `BR-xx`, phases): [docs/specification.md](docs/specification.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 
-**Status (2026-12-30):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 complete (inventory and sales orders): warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), sales orders with lines and stored amounts, their release with stock reservation, reopen, cancel, partial shipments and closing the remainder, a cursor-paged order list, the inventory ledger and the database roles that make the ledger and posted documents append-only, and idempotency keys on every state-changing `POST`. Phase 3 (invoicing and e-invoicing) in progress: company information, the issuer of the invoices, the gapless number series that starts again every year, posting invoices for what was shipped of an order, and the invoice PDF in the customer's language and with the company's logo and main bank account, payment terms with the due date of an invoice, the reasons for a VAT exemption with their official category, units of measure, which are fixed once an item was posted, the outbox with its dispatcher, the e-invoice simulator, and the submission of posted invoices to it, with a circuit breaker for an outage, and the daily reading of what the buyers decided, with the acceptance test of the phase, and credit memos with their PDF, which are sent to SEF as a cancellation or a credit note, and shipment reversals. Next: closing the phase (a check on a fresh clone). ADRs 0001–0027 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
+**Status (2026-12-30):** phase 1 complete (specification §8): foundation, auth, tenancy, number series, Catalog items, Sales customers; skill library added. Phase 2 complete (inventory and sales orders): warehouses, stock receipts, stock adjustments, warehouse blocking (BR-17), sales orders with lines and stored amounts, their release with stock reservation, reopen, cancel, partial shipments and closing the remainder, a cursor-paged order list, the inventory ledger and the database roles that make the ledger and posted documents append-only, and idempotency keys on every state-changing `POST`. Phase 3 complete (invoicing and e-invoicing): company information, the issuer of the invoices, the gapless number series that starts again every year, posting invoices for what was shipped of an order, and the invoice PDF in the customer's language and with the company's logo and main bank account, payment terms with the due date of an invoice, the reasons for a VAT exemption with their official category, units of measure, which are fixed once an item was posted, the outbox with its dispatcher, the e-invoice simulator, and the submission of posted invoices to it, with a circuit breaker for an outage, and the daily reading of what the buyers decided, with the acceptance test of the phase, and credit memos with their PDF, which are sent to SEF as a cancellation or a credit note, and shipment reversals. Next: phase 4 (production readiness and a client), not started. ADRs 0001–0027 are `Accepted`. Public repository: https://github.com/stefanbabic5/mini-erp. Work lands through pull requests, squash-merged into `main` (the repository allows only squash merges since 2026-11-15; PRs #1–#10 went in as merge commits).
 
 ## Working agreements
 
@@ -158,7 +158,7 @@ Errors are RFC 9457 Problem Details (`application/problem+json`). Telemetry is e
 
 ## Skill library
 
-`.claude/skills/` holds runbooks grounded in this code, its tests and its git history (last checked against the code on 2026-12-24). This file states the rules; a skill adds the how, the checklists and the traps. If a skill and this file disagree, this file wins and the skill is fixed.
+`.claude/skills/` holds runbooks grounded in this code, its tests and its git history (the end of each skill says when it was written and how to verify it again). This file states the rules; a skill adds the how, the checklists and the traps. If a skill and this file disagree, this file wins and the skill is fixed.
 
 | Skill | Load it for |
 |---|---|
@@ -177,6 +177,6 @@ Planned, not written (each waits for something real to ground it):
 
 | Skill | Waits for |
 |---|---|
-| `mini-erp-debugging-playbook`, `mini-erp-failure-archaeology` | real failure history; phases 1 and 2 have no reverts and no production incidents to record |
-| `mini-erp-domain-reference` | phases 2 to 4 putting posting, the ledger and e-invoicing into code |
+| `mini-erp-debugging-playbook`, `mini-erp-failure-archaeology` | real failure history; phases 1 to 3 have no reverts and no production incidents to record |
+| `mini-erp-domain-reference` | a domain question that the specification and the ADRs do not answer; posting and the ledger are in code since phase 2, e-invoicing since phase 3 |
 | `mini-erp-diagnostics-and-tooling` | measurements to interpret (traces, the phase 4 load test) |

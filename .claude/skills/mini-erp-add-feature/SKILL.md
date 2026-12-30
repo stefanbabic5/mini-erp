@@ -5,8 +5,8 @@ description: >
   Load this when adding a feature folder to a module (entity, request/response
   records, validation, endpoints); when adding, changing or fixing an endpoint, an
   action (POST /{id}/something), a validation rule, an entity or a column; when
-  creating an EF Core migration or the first DbContext of a module (Invoicing); when adding a permission, a number series or an error code; when
-  starting phase 3 work such as invoices, credit memos or the outbox;
+  creating an EF Core migration or the first DbContext of a module; when adding a permission, a number series or an error code; when
+  adding a posted document or work that goes through the outbox;
   when copying src/Modules/MiniErp.Catalog/Items as a template; when dotnet ef
   migrations add or remove fails or produces an unexpected migration. The rules
   behind the recipe: mini-erp-architecture-contract. The tests each change needs:
