@@ -1,6 +1,6 @@
 # Mini ERP: specification
 
-**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-28
+**Status:** draft v0.3 · **Owner:** Stefan · **Last updated:** 2026-12-30
 **Name:** `mini-erp` (code namespace `MiniErp`)
 
 ---
@@ -270,6 +270,9 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 **Acceptance:** a test fires N parallel releases for more units than exist; exactly the stock-covered ones succeed, and `Available` is never negative (BR-02). Ledger and balance always reconcile: a test sums the ledger and compares it with the balances.
 
 ### Phase 3: Invoicing and e-invoicing
+
+**Done (2026-12-30).** The acceptance criteria are covered by `BR24_BR27_BR30_with_30_percent_failures_every_invoice_arrives_once_and_gets_its_decision` (25 invoices) and by the parallel tests of the numbers (`BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap`, `BR09_parallel_postings_of_which_some_fail_leave_no_gap_and_no_duplicate`). On a fresh clone, over HTTP and with the simulator at its start rates of failures, one order was taken from its shipment through the invoice, the buyer's approval and a credit memo to a shipment reversal, and the invoice of another was cancelled.
+
 - Post invoice (partial allowed), gapless numbering, invoice PDF.
 - Transactional outbox and a background dispatcher.
 - E-invoice simulator ([ADR-0020](adr/0020-e-invoice-simulator.md)): a separate small service with the API of SEF, configurable latency and rates of refused requests and lost answers, and a simulated buyer who approves or rejects later. *Built.*

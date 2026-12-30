@@ -10,8 +10,8 @@ description: >
   reference, a public type, a Contracts namespace, a cross-module call or
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
-  allowed here", and when planning phase 3 work (invoices, gapless numbers, the
-  outbox, e-invoicing) to see which decisions are taken, which are not built
+  allowed here", and when planning phase 4 work (row-level security,
+  the limit on database connections) to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
 ---
@@ -298,7 +298,7 @@ Fixing any of these is a normal change through change control, not a silent clea
 ## Provenance and maintenance
 
 Written 2026-11-15 from the ADRs, `src/MiniErp.Platform`, the implemented modules and the
-test suite; updated 2026-12-26. Re-verify what may drift:
+test suite; updated 2026-12-30. Re-verify what may drift:
 
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3
@@ -306,7 +306,7 @@ dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   
 git grep -n "\.IgnoreQueryFilters()" -- src                       # expect two, both in OutboxProcessor.cs
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
-git grep -n "IOutboxHandler" -- src/Modules               # expect SubmitEInvoiceHandler.cs only
+git grep -n "IOutboxHandler" -- src/Modules               # expect SubmitEInvoiceHandler.cs, CheckEInvoiceStatusHandler.cs and ReadStatusChangesHandler.cs
 git grep -n "BeginTransaction\|UseTransaction" -- src            # expect CrossModuleTransaction.cs only
 ls docs/adr/                                                     # a new ADR may change §1 or §6
 ```
