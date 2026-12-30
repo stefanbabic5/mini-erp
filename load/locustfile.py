@@ -11,6 +11,7 @@ import itertools
 import os
 import random
 import time
+import traceback
 import uuid
 
 import gevent
@@ -60,11 +61,13 @@ class Step:
 
     def __init__(self, rate):
         self.rate = rate
-        self.started = self.finished = self.not_started = 0
+        self.ends_at = 0.0
+        self.finished = self.requests = 0  # until ends_at: what the system managed while the rate was held
+        self.not_started = self.never_ended = 0
         self.worst_delay = 0.0
         self.durations = []  # of requests, in ms
         self.by_name = {}
-        self.server_errors = self.other_errors = self.conflicts = 0
+        self.server_errors = self.other_errors = self.conflicts = self.lost = 0
 
 
 steps = []
@@ -106,8 +109,8 @@ class Orders(FastHttpUser):
             self.prepare()
             self.send_arrivals()
         except Exception:
+            traceback.print_exc()
             self.environment.process_exit_code = 1
-            raise
         finally:
             self.environment.runner.quit()  # Locust would start the task again
 
@@ -120,6 +123,7 @@ class Orders(FastHttpUser):
         for step, seconds in [(warm_up, WARM_UP_SECONDS), *((step, STEP_SECONDS) for step in steps)]:
             rate = step.rate
             began = time.perf_counter()
+            step.ends_at = began + seconds
             for number in range(round(rate * seconds)):
                 due = began + number / rate
                 gevent.sleep(max(0, due - time.perf_counter()))
@@ -127,16 +131,19 @@ class Orders(FastHttpUser):
                 if open_arrivals.free_count() == 0:
                     step.not_started += 1
                     continue
-                step.started += 1
                 open_arrivals.spawn(self.arrive, next(tenants), step)
-            gevent.sleep(max(0, began + seconds - time.perf_counter()))
-        open_arrivals.join(timeout=60)
+            gevent.sleep(max(0, step.ends_at - time.perf_counter()))
+            # What is still under way must not slow down the next step.
+            open_arrivals.join(timeout=60)
+            step.never_ended = len(open_arrivals)
+            open_arrivals.kill()
 
     def call(self, step, method, path, name, headers, expected, **more):
         """One request. 409 and 412 are answers of the business rules to competing changes, not faults of the system."""
         with self.client.request(method, path, name=name, headers=headers, catch_response=True, **more) as answer:
             duration = answer.request_meta["response_time"]
             step.durations.append(duration)
+            step.requests += time.perf_counter() <= step.ends_at
             step.by_name.setdefault(name, []).append(duration)
             if answer.status_code == expected:
                 answer.success()
@@ -155,9 +162,12 @@ class Orders(FastHttpUser):
     def arrive(self, tenant, step):
         try:
             self.order(tenant, step)
-            step.finished += 1
+            step.finished += time.perf_counter() <= step.ends_at
         except Failed:
             pass
+        except Exception:  # e.g. no token: without this the order would be missing and nobody would know
+            step.lost += 1
+            traceback.print_exc()
 
     def order(self, tenant, step):
         def key():
@@ -193,14 +203,14 @@ def percentile(values, share):
 def report(environment, **_):
     if not steps:
         return
-    print("\norders/s  finished/s  requests/s   p50 ms   p95 ms   p99 ms   max ms  conflicts  5xx or none  other  not started  latest start")
+    print("\norders/s  finished/s  requests/s   p50 ms   p95 ms   p99 ms   max ms  conflicts  5xx or none  other  lost  never ended  not started  latest start")
     for step in steps:
-        print(f"{step.rate:8.1f}  {step.finished / STEP_SECONDS:10.1f}  {len(step.durations) / STEP_SECONDS:10.0f}"
+        print(f"{step.rate:8.1f}  {step.finished / STEP_SECONDS:10.1f}  {step.requests / STEP_SECONDS:10.0f}"
               + "".join(f"  {percentile(step.durations, share):7.0f}" for share in (0.5, 0.95, 0.99, 1))
-              + f"  {step.conflicts:9}  {step.server_errors:11}  {step.other_errors:5}  {step.not_started:11}  {step.worst_delay * 1000:9.0f} ms")
+              + f"  {step.conflicts:9}  {step.server_errors:11}  {step.other_errors:5}  {step.lost:4}  {step.never_ended:11}  {step.not_started:11}  {step.worst_delay * 1000:9.0f} ms")
     last = steps[-1]
     print(f"\nAt {last.rate:g} orders/s:             p50 ms   p95 ms   p99 ms  requests")
     for name, durations in sorted(last.by_name.items()):
         print(f"  {name:28}" + "".join(f"  {percentile(durations, share):7.0f}" for share in (0.5, 0.95, 0.99)) + f"  {len(durations):8}")
-    if any(step.server_errors or step.other_errors for step in steps):
+    if any(step.server_errors or step.other_errors or step.lost or step.never_ended or step.not_started for step in steps):
         environment.process_exit_code = 1

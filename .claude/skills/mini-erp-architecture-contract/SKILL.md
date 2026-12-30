@@ -11,7 +11,7 @@ description: >
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
   allowed here", and when planning phase 4 work (row-level security,
-  the limit on database connections) to see which decisions are taken, which are not built
+  the audit trail) to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
 ---

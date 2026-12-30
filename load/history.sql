@@ -1,5 +1,5 @@
--- History for the load test: :orders sales orders, half for each tenant, each shipped and invoiced in the current
--- year, with the master data, the stock and the ledger behind them. The rows are the ones the API writes; making them
+-- History for the load test: :orders sales orders, half for each tenant, each shipped and invoiced in the last
+-- calendar year, with the master data, the stock and the ledger behind them. The rows are the ones the API writes; making them
 -- through the API would take many times longer. Only for an empty database that is thrown away afterwards.
 
 \set ON_ERROR_STOP on
@@ -44,7 +44,7 @@ INSERT INTO sales.customers (id, tenant_id, no, name, tax_id, registration_no, a
 SELECT id, tenant, 'CUST-' || lpad((k + 1)::text, 5, '0'), name, tax_id, registration_no, 'Bulevar 1', '21000', 'Novi Sad', false, now(), now() FROM customer;
 
 -- The stock comes in once, at the start of the year.
-CREATE TEMP TABLE receipt AS SELECT tenant, uuidv7() AS id, date_trunc('year', now()) AS at FROM company;
+CREATE TEMP TABLE receipt AS SELECT tenant, uuidv7() AS id, date_trunc('year', now()) - interval '1 year' AS at FROM company;
 
 INSERT INTO inventory.posted_receipts (id, tenant_id, no, warehouse_id, posted_at, posted_by)
 SELECT id, tenant, 'RCPT-00001', warehouse_id, at, 'history' FROM receipt JOIN company USING (tenant);
@@ -56,12 +56,13 @@ INSERT INTO inventory.inventory_ledger_entries (id, tenant_id, item_id, warehous
 SELECT uuidv7(), tenant, i.id, warehouse_id, 'Receipt', 10000000, 'Receipt', 'RCPT-00001', at, 'history'
 FROM item i JOIN company USING (tenant) JOIN receipt r USING (tenant);
 
--- Orders spread evenly from the start of the year until now, in the order of their numbers.
+-- Orders spread evenly over the whole of last year, in the order of their numbers, so that the history is the same on
+-- every day of a year. The invoices of the test start the series of this year.
 CREATE TEMP TABLE doc AS
 SELECT c.tenant, n, uuidv7() AS order_id, uuidv7() AS shipment_id, uuidv7() AS invoice_id, warehouse_id,
        lpad(n::text, 5, '0') AS no, cu.id AS customer_id, cu.name AS customer_name, cu.tax_id AS customer_tax_id,
        cu.registration_no AS customer_registration_no, c.name AS seller_name, c.tax_id AS seller_tax_id, c.registration_no AS seller_registration_no,
-       date_trunc('year', now()) + (now() - date_trunc('year', now())) * n / (:orders / 2 + 1) AS at
+       date_trunc('year', now()) - interval '1 year' + interval '364 days' * n / (:orders / 2) AS at
 FROM company c CROSS JOIN generate_series(1, :orders / 2) AS n
 JOIN customer cu ON cu.tenant = c.tenant AND cu.k = n % 1000
 ORDER BY n, c.tenant;
@@ -106,7 +107,7 @@ SELECT tenant_id, item_id, warehouse_id, sum(quantity), 0 FROM inventory.invento
 INSERT INTO invoicing.posted_invoices (id, tenant_id, no, posting_date, due_date, sales_order_id, sales_order_no, seller_name, seller_tax_id,
   seller_registration_no, seller_address, seller_postal_code, seller_city, customer_id, customer_name, customer_tax_id, customer_registration_no,
   customer_address, customer_postal_code, customer_city, net_amount, vat_amount, gross_amount, posted_at, posted_by)
-SELECT invoice_id, tenant, 'INV-' || to_char(now(), 'YY') || '-' || no, at::date, at::date, order_id, 'SO-' || no, seller_name, seller_tax_id,
+SELECT invoice_id, tenant, 'INV-' || to_char(at, 'YY') || '-' || no, at::date, at::date, order_id, 'SO-' || no, seller_name, seller_tax_id,
   seller_registration_no, 'Ulica 1', '11000', 'Beograd', customer_id, customer_name, customer_tax_id, customer_registration_no,
   'Bulevar 1', '21000', 'Novi Sad', net, vat, net + vat, at, 'history'
 FROM doc JOIN doc_total USING (tenant, n) ORDER BY n;
@@ -124,7 +125,7 @@ SELECT invoice_line_id, shipment_id, tenant, 'SHIP-' || no, at, quantity FROM do
 
 INSERT INTO invoicing.e_invoice_submissions (id, invoice_id, tenant_id, invoice_no, status, request_id, request_may_have_arrived, sales_invoice_id,
   requested_by, created_at, updated_at, last_request_at, kind)
-SELECT invoice_id, invoice_id, tenant, 'INV-' || to_char(now(), 'YY') || '-' || no, 'Accepted', gen_random_uuid(), true, 1000000000 + n,
+SELECT invoice_id, invoice_id, tenant, 'INV-' || to_char(at, 'YY') || '-' || no, 'Accepted', gen_random_uuid(), true, 1000000000 + n,
   'history', at, at, at, 'Invoice'
 FROM doc ORDER BY n;
 
@@ -132,9 +133,11 @@ INSERT INTO invoicing.e_invoice_attempts (id, tenant_id, submission_id, request_
 SELECT uuidv7(), tenant_id, id, request_id, 'history', 'Sent', 200, created_at, created_at FROM invoicing.e_invoice_submissions;
 
 INSERT INTO platform.number_series (tenant_id, code, year, prefix, digits, last_no, updated_at)
-SELECT tenant, code, CASE code WHEN 'INV' THEN extract(year FROM now())::int ELSE 0 END, code || '-', 5, last_no, now()
+SELECT tenant, code, CASE code WHEN 'INV' THEN extract(year FROM now())::int - 1 ELSE 0 END, code || '-', 5, last_no, now()
 FROM company CROSS JOIN (VALUES ('CUST', 1000), ('RCPT', 1), ('SO', :orders / 2), ('SHIP', :orders / 2), ('INV', :orders / 2)) AS s (code, last_no);
 
 COMMIT;
 VACUUM ANALYZE;
+-- Written to disk now. Otherwise PostgreSQL does it during the first minutes of the test and slows them down.
+CHECKPOINT;
 SELECT count(*) AS orders, pg_size_pretty(pg_database_size(current_database())) AS database FROM sales.sales_orders;
