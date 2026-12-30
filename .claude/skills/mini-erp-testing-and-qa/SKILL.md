@@ -22,7 +22,7 @@ governing rule is working agreement 4 in `CLAUDE.md`: **evidence over claims**. 
 works until a run shows it; results are reported as they are; the database is never
 mocked.
 
-A full run takes well under a minute with Docker running. No document states how many
+A full run takes about a minute and a half with Docker running (2026-12-30). No document states how many
 tests there are; `dotnet test` prints it.
 
 Terms, defined once:
@@ -56,13 +56,15 @@ Run commands and filters: mini-erp-build-and-run §5.
 
 ## 2. The fixtures
 
-All three are in `tests/MiniErp.IntegrationTests/`.
+All are in `tests/MiniErp.IntegrationTests/`.
 
 | Type | Use it for | Key members |
 |---|---|---|
 | `ApiFactory` | every integration test; received through the class's primary constructor | `CreateClientFor(tenantId, roles...)`, `CreateClientWithToken(token)`, `CreateClient()` (no token), `Services` |
 | `TestTokens` | tokens shaped like Keycloak's, signed with a key only the test host trusts | `For(tenantId, roles...)`, `Create(...)` for negative cases (no tenant, other audience, expired, untrusted key), `Principal(tenantId, roles...)`, `TenantAlfa`, `TenantBeta` |
 | `TenantScope` | tests that call a service or a DbContext directly instead of HTTP | `await using var scope = TenantScope.For(api, tenantId);` then `scope.Get<T>()` |
+| `SimulatorFactory` | the e-invoice simulator in memory, with a clock and a random seed from the test | it never fails and nobody decides, unless a setting says so |
+| `FixedTimeProvider`, `MovingTimeProvider` | a clock that stands still, or that the test moves | `Now` |
 
 How they work, so failures make sense:
 
@@ -77,7 +79,7 @@ How they work, so failures make sense:
   update or delete the ledger or posted documents.
 - All tests share that one database, except a test of a migration that changes existing rows: it creates
   its own database in the same container and migrates it step by step as the owner
-  (`SalesMigrationTests`, with `GaplessNumberSeriesTests` for number series, with `ApiFactory.CreateMigratorServices`). Isolation between tests comes from **tenants**:
+  (`SalesMigrationTests`, `InvoicingMigrationTests`, with `GaplessNumberSeriesTests` for number series, with `ApiFactory.CreateMigratorServices`). Isolation between tests comes from **tenants**:
   every test uses `Guid.NewGuid()` as its tenant, so it never sees another test's rows.
 - The tests run in parallel and share one connection pool. `ApiFactory` keeps it below what PostgreSQL
   accepts (`MaxPoolSize`), so they wait for a connection instead of failing with `53300`
@@ -149,7 +151,7 @@ and are what a sales order must prove. `Sales/SalesOrderTests.cs` proves the hea
 (the customer copy, a blocked customer, another tenant's ids) and `Sales/SalesOrderLineTests.cs`
 the lines of a draft; `Sales/SalesOrderReleaseTests.cs` proves the release and
 `Sales/SalesOrderReopenCancelTests.cs` reopen and cancel; `Sales/ShipmentTests.cs` proves shipments and
-`Sales/SalesOrderCloseRemainderTests.cs` closing the remainder; `Sales/ShipmentReversalTests.cs` goods that come back. All five use `SalesOrderTestData`:
+`Sales/SalesOrderCloseRemainderTests.cs` closing the remainder; `Sales/ShipmentReversalTests.cs` goods that come back. All use `SalesOrderTestData`:
 
 | Proves | Rule |
 |---|---|
@@ -309,16 +311,16 @@ locking the balances in line order could deadlock. Its two techniques, for the n
 
 ## 6. Which rules have a proof today
 
-From the test names on 2026-12-27 (`dotnet test --no-build --list-tests`):
+From the test names on 2026-12-30 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
 | BR-09 | `BR09_parallel_requests_never_get_the_same_number`; `GaplessNumberSeriesTests`; `BR09_the_format_of_a_year_with_invoices_cannot_be_changed`, `BR09_a_format_change_waits_for_the_years_first_posting` | the series of both kinds, and invoices: `BR09_parallel_postings_of_which_some_are_rolled_back_leave_no_gap`, `BR09_the_posting_date_can_be_earlier_and_its_year_gives_the_number`; credit memos: `BR09_credit_memos_posted_in_parallel_have_no_gap_and_their_own_series` |
-| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | orders and shipments (`BR11_an_order_of_a_blocked_customer_is_shipped_only_after_unblocking`, `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment`), with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`; invoices: `BR11_what_was_shipped_to_a_blocked_customer_can_be_invoiced` |
+| BR-11 | `BR11_block_and_unblock_change_the_flag` (items, customers), `BR11_a_blocked_customer_gets_no_new_order`, `BR11_a_blocked_item_cannot_be_added_until_it_is_unblocked`, `BR11_a_line_whose_item_was_blocked_later_can_still_be_changed_and_removed`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back` | orders and shipments (`BR11_an_order_of_a_blocked_customer_is_shipped_only_after_unblocking`, `BR11_a_shipment_waits_for_a_block_of_the_customer_in_progress_and_then_refuses`, `BR11_a_block_of_the_customer_waits_for_a_shipment_in_progress`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment`), with the release: `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, and in parallel: `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`; invoices: `BR11_what_was_shipped_to_a_blocked_customer_can_be_invoiced`; credit memos and reversals, which nothing blocked stops: `BR11_a_blocked_customer_can_be_credited`, `BR11_BR17_BR35_nothing_blocked_stops_goods_from_coming_back` |
 | BR-12 | `BR12_items_cannot_be_deleted`, `BR12_warehouses_cannot_be_deleted` | no delete endpoint |
 | BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment` | complete |
 | BR-08 | `BR08_an_order_and_its_invoice_keep_the_language_the_customer_had`, `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes`, `BR08_a_shipment_keeps_its_copies_when_the_customer_and_the_item_change`, `BR08_a_shipment_copies_the_customer_and_the_items_from_the_order_not_from_the_master_data` | sales orders, shipments and invoices (`BR08_an_invoice_keeps_its_copies_when_the_seller_the_customer_and_the_item_change`) |
-| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, shipment reversals, invoices, credit memos, number series, company information and its logo, payment terms, bank accounts, units of measure, VAT exemption reasons | per feature; a new entity is unproven until its own test exists |
+| BR-13 | the `BR13_` tests: data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, shipment reversals, invoices, credit memos, e-invoices and the API key, failed outbox messages, idempotency keys, number series, company information and its logo, payment terms, bank accounts, units of measure, VAT exemption reasons | per feature; a new entity is unproven until its own test exists |
 | BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits`, `BR15_the_company_needs_a_valid_pib_and_registration_number` | complete: customers and the tenant's own company |
 | BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_vat_of_an_order_is_calculated_from_the_sum_of_its_lines_not_line_by_line`, `BR10_every_vat_rate_is_rounded_on_its_own_also_after_a_change_and_a_removal`, `BR10_orders_stored_before_the_rule_changed_get_their_vat_per_rate_in_every_tenant`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders, and invoices: `BR10_vat_of_an_invoice_is_calculated_per_rate_from_the_sum_of_its_lines`, `BR10_every_invoice_calculates_its_vat_from_its_own_lines`, `BR10_a_line_invoiced_in_parts_rounds_the_net_amount_of_every_part` |
 | BR-18 | `BR18_an_item_already_on_the_order_answers_409_and_changes_nothing`, `BR18_the_database_refuses_a_second_line_for_the_same_item` | complete |
@@ -347,7 +349,7 @@ From the test names on 2026-12-27 (`dotnet test --no-build --list-tests`):
 | BR-04 | `BR04_more_than_is_outstanding_answers_409_and_ships_nothing`, `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR04_the_database_refuses_to_ship_and_close_more_than_was_ordered_or_less_than_nothing` | complete |
 | BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`, `BR16_a_cancelled_order_has_nothing_outstanding_and_a_reopened_one_has_everything` | complete |
 | BR-14 | `IdempotencyKeyTests` (how the key works), `IdempotentEndpointsTests` (every `POST`) | complete |
-| BR-05 | `BR05_more_than_was_shipped_and_not_invoiced_answers_409_and_posts_nothing`, `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing` | complete |
+| BR-05 | `BR05_more_than_was_shipped_and_not_invoiced_answers_409_and_posts_nothing`, `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing`; with reversals the `BR05_BR35_` tests in `ShipmentReversalTests` | complete |
 
 The ledger and the balances reconcile (specification §8, ADR-0004): `Ledger_and_balances_reconcile`,
 and `ShouldReconcileAsync` at the end of the posting tests. Call it from every new posting test.
@@ -383,6 +385,8 @@ the transaction across modules (`CrossModuleTransactionTests`).
 | `PUT` without `If-Match` in a cross-tenant test | fine today (load comes first, so it is 404), but the test then also depends on handler order | send a valid ETag |
 | Deserialising into the module's internal records | does not compile; and it would hide contract changes | private records in the test class |
 | The `--list-tests` count taken as the number of tests | it lists fewer than a run reports: the validation theories whose rows are anonymous objects are listed once | quote the run total |
+| A test class that runs the real e-invoice handlers, or leaves messages about e-invoices and expects that nobody handles them, outside the collection `EInvoiceTests.OneAtATime` | an attempt takes the due messages of its types from every tenant, so it handles those of a test in another class, and that one fails now and then (seen 2026-12-30 with `IdempotentEndpointsTests`) | `[Collection(EInvoiceTests.OneAtATime)]` |
+| Moving the clock by a number of hours ("30 hours later") to reach a daily job | the test passes in the morning and fails in the evening, when that is two days later | move it to a time of day: `EInvoiceTests.Morning(clock, days)` |
 | Docker stopped | every integration test fails in the fixture, with a container error rather than an assertion | start Docker; mini-erp-build-and-run §7 |
 | Parallel tasks sharing one scope or DbContext | no real concurrency; a DbContext is also not thread-safe | one scope per task |
 | A test that passes with the feature removed | it asserts too little (status code only) | planted-bug check |

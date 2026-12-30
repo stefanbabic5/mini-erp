@@ -87,8 +87,10 @@ also with an order taken to its shipment reversal against the running simulator)
    own empty volume), then `dotnet run --project src/MiniErp.Migrator` and
    `dotnet run --project src/MiniErp.Api`.
 4. Check: `/health/ready` answers 200; the README's token command, copied as written,
-   returns a token; `/api/platform/me` shows `alfa.sales`; `dotnet test` passes.
-5. Remove it: `docker compose -p mini-erp-fresh down -v`, delete the folder, then
+   returns a token; `/api/platform/me` shows `alfa.sales`; `dotnet test` passes. At the end of a
+   phase also take a document through what the phase added, over HTTP; for e-invoices start the
+   simulator from the clone too.
+5. Stop the programs started from the clone (on Windows they hold its files). Remove it: `docker compose -p mini-erp-fresh down -v`, delete the folder, then
    `docker compose start` in the regular checkout.
 
 ## 3. What runs where
@@ -145,7 +147,7 @@ Reading a response code:
 | 403 | the token has no valid `tenant_id`, or the role lacks the permission | `/api/platform/me`; specification §2 |
 | 404 | wrong route, or the id belongs to another tenant (BR-13, by design) | are you using the tenant that created the row? |
 | 412 | `If-Match` does not match the current version | `GET` again, use the new `ETag` |
-| 428 | `PUT`, removing the company's logo, adding or removing an order line, or releasing, reopening, cancelling, closing, shipping or invoicing an order, or crediting an invoice, without `If-Match` | send the `ETag` from the last `GET` |
+| 428 | `PUT`, removing the company's logo, adding or removing an order line, or releasing, reopening, cancelling, closing, shipping or invoicing an order, crediting an invoice, or reversing a shipment, without `If-Match` | send the `ETag` from the last `GET` |
 | 503 on `/health/ready` | PostgreSQL unreachable | `docker compose ps` |
 
 ## 5. Command anatomy

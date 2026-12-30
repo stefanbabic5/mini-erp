@@ -54,11 +54,15 @@ Terms, defined once:
 | Shared tables with a tenant column; tenant only from the token | [0003](../../../docs/adr/0003-multi-tenancy.md) | `Platform/Database/ModuleDbContext.cs`, `TenantSaveChangesInterceptor.cs`, `Platform/Security/TenantContext.cs` | BC separates companies by table name; here it is a column plus a filter |
 | Keycloak issues tokens; the API only validates them | [0006](../../../docs/adr/0006-keycloak-for-identity.md) | `Platform/Security/SecurityRegistration.cs`, `deploy/keycloak/realm-mini-erp.json` | Like Entra ID in front of BC |
 | Permissions, not roles, on endpoints | specification §2 | `Platform/Security/Permissions.cs`, `RolePermissions.cs`, `AuthorizationRequirements.cs` | Permission sets assigned to users |
-| Number series: gaps allowed for CUST/SO/SHIP/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
+| Number series: gaps allowed for CUST/SO/SHIP/SHIPR/RCPT/ADJ | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/NumberSeriesService.cs` | No. Series |
 | Number series without gaps, one counter per year of the document's date: INV, CM | [0009](../../../docs/adr/0009-document-numbering.md) | `Platform/Numbering/GaplessNumberSeries.cs` | No. Series Line with a Starting Date, one line per year |
+| Append-only inventory ledger with a balance projection, written in one transaction | [0004](../../../docs/adr/0004-append-only-inventory-ledger.md) | `Inventory/Ledger/` | Item Ledger Entry; BC adds the entries up instead of storing a balance |
+| Stock is reserved with optimistic concurrency and a retry of the whole unit of work | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | `StockWriteRetry`, `CrossModuleTransaction`, `StockBalances` | Reservation Entry; BC locks the rows instead |
+| An item remembers that it was posted, so its unit of measure is fixed | [0022](../../../docs/adr/0022-items-know-that-they-were-posted.md) | `ICatalogItems.FixUnitsOfMeasureAsync`, called by receipts and adjustments | the Base Unit of Measure cannot be changed once there are ledger entries |
+| SEF is replaced by a simulator, a separate program reached only over HTTP | [0020](../../../docs/adr/0020-e-invoice-simulator.md) | `src/MiniErp.EInvoiceSimulator/` | none |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
 | The API connects as `mini_erp_app`; a separate migrator migrates as the owner; privileges granted per table in migrations | [0012](../../../docs/adr/0012-database-roles-and-privileges.md) | `deploy/postgres/init/`, `src/MiniErp.Migrator/`, the `GrantApplicationRole` migrations | like a BC user whose permission set has Insert but not Modify or Delete on Item Ledger Entry, except that here the database enforces it |
-| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/`), `src/Modules/MiniErp.Sales.Contracts/` (used by `Invoicing/Invoices/`), `src/Modules/MiniErp.Invoicing.Contracts/` (used by `Sales/Shipments/`) | like calling another extension's public codeunit through an interface |
+| Modules call each other through separate contracts projects | [0011](../../../docs/adr/0011-module-contracts-projects.md) | `src/Modules/MiniErp.Catalog.Contracts/` (used by `Inventory/Receipts/`, `Adjustments/` and `Sales/Orders/`), `src/Modules/MiniErp.Inventory.Contracts/` (used by `Sales/Orders/` and `Sales/Shipments/`), `src/Modules/MiniErp.Sales.Contracts/` (used by `Invoicing/Invoices/` and `CreditMemos/`), `src/Modules/MiniErp.Invoicing.Contracts/` (used by `Sales/Shipments/`) | like calling another extension's public codeunit through an interface |
 | One transaction across modules, with the retry of ADR-0008 | [0013](../../../docs/adr/0013-cross-module-transactions.md) | `Platform/Database/CrossModuleTransaction.cs`; used by every state-changing `POST`, and by changing and removing an order line (the list is in `CLAUDE.md`) | everything between two Commits is one transaction, whichever codeunit wrote it |
 | A release locks the customer, warehouse and items it checks | [0014](../../../docs/adr/0014-shared-row-locks-for-blocked-checks.md) | `FindAndLockAsync` in `Catalog/Items/CatalogItems.cs` and `Inventory/Warehouses/InventoryWarehouses.cs`; `SalesOrderActionEndpoints.LockAndFindBlockerAsync` | like `LockTable` before a `Get`, but shared: readers with the same lock do not wait for each other |
 | Idempotency keys saved in the transaction of the work | [0015](../../../docs/adr/0015-idempotency-keys.md) | `Platform/Idempotency/`; used by every state-changing `POST` | no equivalent in BC |
@@ -88,7 +92,7 @@ check (mini-erp-change-control §6).
 | I4 | In a request the tenant comes only from the token's `tenant_id` claim; in the background, only from the outbox message. | `CurrentTenantContext`: with an `HttpContext` it reads `User.FindTenantId()` and nothing else, without one `MessageTenant`, which only `OutboxProcessor` sets; no code reads a tenant from route, header or body | `AuthenticationTests` (missing, non-GUID and empty tenant answer 403), `BR24_a_message_is_processed_once_and_for_its_own_tenant` |
 | I5 | Every query on an `ITenantOwned` entity returns only the current tenant's rows. | `ModuleDbContext.OnModelCreating` (sealed) adds the filter to every `ITenantOwned` type | `TenantIsolationTests.BR13_queries_return_only_the_current_tenants_rows`; `Every_entity_of_every_module_is_tenant_owned` (no entity is left out) |
 | I6 | An insert gets the current tenant; an insert, update or delete of another tenant's row throws `CrossTenantWriteException`, even after `IgnoreQueryFilters()`. | `TenantSaveChangesInterceptor`, attached by `AddModuleDbContext<T>()` | `TenantIsolationTests.BR13_insert...`, `BR13_inserting_a_row_for_another_tenant_is_refused`, `BR13_changing...`, `BR13_deleting...` |
-| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed` |
+| I7 | Another tenant's id answers 404, never 403 (BR-13). | Follows from I5: the filtered query finds nothing | `BR13_another_tenants_item_is_not_found_on_any_endpoint`, `BR13_another_tenants_customer_is_not_found_on_any_endpoint`, `BR13_another_tenants_warehouse_is_not_found_on_any_endpoint`, `BR13_another_tenants_order_is_not_found_on_any_endpoint_and_not_listed`; one like them for every other resource (mini-erp-testing-and-qa §6) |
 | I8 | Every endpoint needs an authenticated user with a valid tenant unless it calls `AllowAnonymous()`. | `FallbackPolicy` in `SecurityRegistration` | `AuthenticationTests.Request_without_token_answers_401_as_problem_details`, `Token_without_tenant_answers_403` |
 | I9 | Who may do what is decided only in `RolePermissions`, and matches specification §2. | Endpoints call `.RequireAuthorization(Permissions.X)`, never check a role | `PermissionMatrixTests` (the expected matrix is written out in the test on purpose); `EndpointPermissionTests` (every endpoint names a permission or is a listed exception) |
 | I10 | A number from `INumberSeriesService.NextAsync` is never handed out twice, per tenant and series. | One `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement | `NumberSeriesTests.BR09_parallel_requests_never_get_the_same_number` (50 parallel calls) |
@@ -144,7 +148,7 @@ Consequences you must respect:
   reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter. The exception is
   `OutboxProcessor.ClaimAsync`, which takes the messages of every tenant on purpose (ADR-0019).
   Some migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
-  `VatOfStoredOrdersPerRate` in Sales, `DueDate` in Invoicing, and `MarkItemsWithLedgerEntries` in Inventory, which
+  `VatOfStoredOrdersPerRate` in Sales, `DueDate` and `CreditMemosAtSef` in Invoicing, and `MarkItemsWithLedgerEntries` in Inventory, which
   writes to `catalog.items` (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
   The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
   so in a comment.
@@ -229,8 +233,8 @@ Decided:
    last row seen (UUIDv7 ids are ordered by creation time), one extra row tells whether a
    next page exists.
 3. The cross-module transaction: ADR-0013 (2026-12-25).
-4. Release, reopen, cancel, closing the remainder, posting a shipment and reversing one need `If-Match`, unlike block and unblock: the user
-   releases or ships the content they have seen.
+4. Release, reopen, cancel, closing the remainder, posting a shipment, an invoice or a credit memo and reversing a shipment need `If-Match`, unlike block and unblock: the user
+   releases, ships, invoices or credits the content they have seen.
 5. A blocked customer stops the shipment of an order released before the block; a blocked item or
    warehouse does not (BR-11, BR-17). A shipment lists its lines and quantities; there is no "ship everything".
 6. A posted shipment lives in Sales and keeps its own copy of the customer and the items; Inventory
@@ -242,7 +246,7 @@ receipts); quantities are `numeric(18,3)`; `PostedBy` is the user name from the
 token (`ClaimsPrincipal.Identity.Name`); a test reads module tables with raw SQL that
 filters by tenant itself (`StockReceiptTests.ShouldReconcileAsync`).
 
-Names the documents already fix for phase 2: error code `inventory.insufficient_stock`
+Names that the documents fixed before phase 2 was built: error code `inventory.insufficient_stock`
 (ADR-0008, specification §7); action routes `/release`, `/reopen`, `/cancel`, `/shipments`,
 `/close-remainder` (all built) under `/api/sales/orders/{id}` (specification §7); the
 series `SO` and `SHIP` already exist in `NumberSeriesCodes` (and `RCPT` for receipts, `ADJ` for adjustments).
@@ -259,7 +263,7 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    204 with no ETag and need no `If-Match`. Making a bank account the main one works the same way: the last
    request wins, and one main account remains (BR-21). Only `PUT`,
    removing the company's logo, adding or removing an order line, and releasing,
-   reopening, cancelling, closing or shipping an order and reversing a shipment are protected against lost updates.
+   reopening, cancelling, closing, shipping or invoicing an order, crediting an invoice and reversing a shipment are protected against lost updates.
    A block also does not stop an order or a stock receipt that is being created, or a line being
    added, at the same moment: the blocked flag is read before the save, without a lock. The result
    is the same as if it had been created just before the block. A release does lock (ADR-0014), and a shipment locks the customer.

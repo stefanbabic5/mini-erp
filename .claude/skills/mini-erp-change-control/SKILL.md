@@ -98,9 +98,24 @@ git switch -c feature/<short-name>
 Creating a local branch is not a commit and needs no approval. Everything after it
 (commit, push, PR) does.
 
-**Stacked branches.** PRs #3 and #9 were built on top of an unmerged earlier branch.
-Their descriptions start with a quoted note saying which PR to merge first. Do the same
+**Stacked branches.** PRs #3, #9, #28, #52 and #53 were built on top of an unmerged earlier branch.
+Until the lower PR is merged, the description starts with a quoted note saying which PR to merge first. Do the same
 whenever a branch contains another open PR's commits.
+
+After the lower PR is squash-merged, `main` has its content but not its commits, so the upper branch would
+conflict with it. On the upper branch, before the lower one is deleted:
+
+```bash
+git fetch
+git merge-base --is-ancestor <lower branch> HEAD && echo contained   # the upper branch has every commit of the lower one
+git diff --stat <lower branch> origin/main                           # empty: main is exactly the lower branch
+git merge -s ours origin/main                                        # only when both hold
+```
+
+`-s ours` keeps the branch's files as they are and needs no force push, so it silently drops whatever `main` has
+and the branch does not. If the first check fails (a fix was committed only to the lower branch), merge the lower
+branch in first; if the second one fails, merge `main` normally. Then check that the PR's
+base is `main` and remove the note from its description.
 
 ## 4. Commit and pull request
 
@@ -151,7 +166,7 @@ gh pr create --base main --title "<message>" --body-file <file with the descript
 
 - **Commit message:** an imperative English subject line, as in the history:
   `Add Catalog items with validation, ETags and tenant isolation`. A short body
-  paragraph saying why is fine (three commits on `main` have one).
+  paragraph saying why is fine.
 - **PR title:** the same line.
 - **PR description**, the shape of the feature PRs #3-#8 (headings vary slightly
   between them; PR #9, a docs PR, lists acceptance criteria and a fresh-clone check
@@ -294,7 +309,7 @@ PRs #1-#9. Re-verify what may drift:
 ```bash
 gh api repos/stefanbabic5/mini-erp/rules/branches/main        # deletion, non_fast_forward, pull_request, required_status_checks
 gh api repos/stefanbabic5/mini-erp/rulesets/30379584 --jq '{enforcement,bypass_actors}'   # active, [] (nobody can bypass it)
-git log --oneline -12 main                                    # merge commits up to PR #10, squash commits after it
+git log --oneline main | tail -60                             # merge commits up to PR #10, squash commits after it
 gh api repos/stefanbabic5/mini-erp --jq '{allow_squash_merge,allow_merge_commit,allow_rebase_merge,delete_branch_on_merge,squash_merge_commit_title,squash_merge_commit_message}'
 gh pr list --state merged --limit 20                          # branch prefixes in use
 cat .github/workflows/ci.yml                                  # CI steps and triggers

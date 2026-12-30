@@ -151,7 +151,7 @@ Then:
    without both, that test fails and the API gets `permission denied`.
    **A migration that changes existing rows** needs its own test: the shared test database is
    migrated while empty, so such a statement never meets a row there. Migrate a separate
-   database to the step before, fill it, migrate on (`Sales/SalesMigrationTests.cs`). It runs as
+   database to the step before, fill it, migrate on (`Sales/SalesMigrationTests.cs`, `Invoicing/InvoicingMigrationTests.cs`). It runs as
    the owner and past the tenant filter, for the rows of every tenant, so the test fills two
    tenants. The gate for such SQL: mini-erp-change-control §7.
 4. Run `dotnet test`: every integration test applies all migrations to a fresh database,
@@ -383,6 +383,21 @@ lines next to its ledger entries.
 A shipment (`Sales/Shipments/`) does not fit this recipe whole: the document is in Sales, and Inventory
 writes the ledger and the balances behind `IStockShipments`, so it also uses the next recipe. A shipment reversal is the same in the other direction.
 
+**A document that corrects a posted one** (built twice: `Invoicing/CreditMemos/`, then
+`Sales/Shipments/` with `ShipmentReversalEndpoints`). The original is never changed (BR-06):
+
+1. The correction is a posted document of its own, with its own number series and a required reason; its
+   lines point to the lines of the original.
+2. What is left of the original is **added up** from its earlier corrections, never stored on it
+   (`CreditableLine`, `ReversedQuantities`), and added up inside the transaction, after the order's row was
+   locked (I23). Before that, two corrections at once would both see the same rest.
+3. Find everyone who reads the original's quantities and decide what the correction means to them, also across a
+   contract. A line of which everything came back still has to be in the list: when it was left out, goods could
+   be invoiced again while SEF still had the old invoice (`ISalesOrderInvoicing`, `ShipmentAllocation.Free`).
+4. Ask what must be corrected first: an invoiced shipment comes back only after a credit memo (BR-05).
+5. **Tests**: more than is left over several corrections, 10 in parallel, a correction at the same moment as the
+   posting that uses the same goods, and the next ordinary document after a correction.
+
 **One transaction across two modules** (ADR-0013; reference:
 `Sales/Orders/SalesOrderActionEndpoints.ReleaseAsync` and
 `Inventory/Reservations/StockReservations.cs`):
@@ -437,20 +452,20 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | Adding a package the feature needs | mini-erp-change-control §5 |
 | A setting rather than code | mini-erp-config-and-flags |
 | Updating the specification, README or writing an ADR | mini-erp-docs-and-writing |
-| Stock reservation or the inventory ledger | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §6 (what is not built) and mini-erp-testing-and-qa §5 (the proof standard); for an operation across two modules, §7 here |
+| Stock reservation or the inventory ledger | ADR-0004 and ADR-0008 first, then mini-erp-architecture-contract §2 (I17 to I19) and mini-erp-testing-and-qa §5 (the proof standard); for an operation across two modules, §7 here |
 
 ## Provenance and maintenance
 
 Written 2026-11-15 from `src/Modules/MiniErp.Catalog`, `src/Modules/MiniErp.Sales`,
 `src/MiniErp.Platform` and PRs #6-#8. The `dotnet ef` commands for `list` and
-`has-pending-model-changes` were run that day; `migrations add` was last run for PR #19;
+`has-pending-model-changes` were run that day; `migrations add` was last run for PR #53;
 `migrations remove` fails here (§4). The posted document recipe was written 2026-12-24 from
 receipts and adjustments. Re-verify what may drift:
 
 ```bash
 ls src/Modules/MiniErp.Catalog/Items src/Modules/MiniErp.Sales/Customers   # the file set of a feature
 git grep -n "RequireAuthorization" -- src/Modules                          # every endpoint has a permission
-git grep -nE '"(catalog|sales|inventory|platform)\.[a-z]+_[a-z_]+"' -- src   # existing error codes
+git grep -nE '"(catalog|sales|inventory|invoicing|platform)\.[a-z]+_[a-z_]+"' -- src   # existing error codes
 git grep -n "AddModuleDbContext<" -- src                                   # which modules have a DbContext
 cat src/MiniErp.Platform/Security/Permissions.cs                           # current permissions
 dotnet ef migrations has-pending-model-changes --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext
