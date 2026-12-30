@@ -20,7 +20,9 @@ internal sealed class EInvoicingOptions
 
     /// <summary>
     /// The outbox must not cut a request off before its time is over, or an outage of SEF would never be noticed (BR-29).
-    /// The 5 seconds are for the work before the request.
+    /// The 5 seconds are for the work before the request. The second request that follows a refused cancellation (BR-33) is not
+    /// counted: when both are slow it can be cut off. That counts as a failed attempt, and after the last one the cancellation is
+    /// unanswered and can be started again.
     /// </summary>
     public bool FitsInto(TimeSpan handlerTimeout) => Timeout + TimeSpan.FromSeconds(5) <= handlerTimeout;
 }

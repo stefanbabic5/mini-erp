@@ -62,6 +62,8 @@ public static class InvoicingModule
         services.AddSingleton<SefCircuits>();
         services.AddScoped<EInvoicingKeyProtector>();
         services.AddScoped<EInvoicingKeyReader>();
+        services.AddScoped<EInvoiceStarter>();
+        services.AddScoped<EInvoiceStatusChecker>();
         services.AddOutboxHandler<SubmitEInvoiceHandler>(SubmitEInvoice.MessageType);
         services.AddOutboxHandler<ReadStatusChangesHandler>(ReadStatusChanges.MessageType);
         services.AddOutboxHandler<CheckEInvoiceStatusHandler>(CheckEInvoiceStatus.MessageType);
@@ -76,6 +78,7 @@ public static class InvoicingModule
             .MapCreditMemoEndpoints()
             .MapEInvoiceEndpoints()
             .MapEInvoiceStatusEndpoints()
+            .MapCreditMemoEInvoiceEndpoints()
             .MapEInvoicingKeyEndpoints();
         endpoints.MapPostInvoice();
 

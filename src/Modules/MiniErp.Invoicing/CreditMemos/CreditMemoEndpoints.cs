@@ -12,6 +12,7 @@ using MiniErp.Platform.Database;
 using MiniErp.Platform.Http;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
+using MiniErp.Platform.Outbox;
 using MiniErp.Platform.Security;
 using MiniErp.Platform.Time;
 using MiniErp.Sales.Contracts;
@@ -84,6 +85,7 @@ internal static class CreditMemoEndpoints
         ISalesOrderInvoicing orders,
         IOwnCompany ownCompany,
         IGaplessNumberSeries numberSeries,
+        IOutbox outbox,
         TimeProvider clock,
         ClaimsPrincipal user,
         HttpRequest httpRequest,
@@ -148,8 +150,15 @@ internal static class CreditMemoEndpoints
                 return false;
             }
 
+            var corrections = await db.EInvoiceSubmissions.AsNoTracking().Where(s => s.InvoiceId == id && s.CreditMemoId != null).ToListAsync(cancellationToken);
+            if (corrections.FirstOrDefault(correction => correction.IsInDispute) is { } rejected)
+            {
+                refusal = EarlierRejected(rejected.DocumentNo);
+                return false;
+            }
+
             // An invoice from before e-invoicing has no submission, and nothing to settle with SEF.
-            var submission = await db.EInvoiceSubmissions.SingleOrDefaultAsync(s => s.InvoiceId == id, cancellationToken);
+            var submission = await db.EInvoiceSubmissions.OfInvoice(id).SingleOrDefaultAsync(cancellationToken);
             if (submission is { IsUnsettled: true })
             {
                 refusal = NotSettled(submission.Status);
@@ -175,11 +184,15 @@ internal static class CreditMemoEndpoints
                 await orders.CreditAsync(invoice.SalesOrderId, quantities, cancellationToken);
             }
 
+            var isAtSef = submission is { IsNotAtSef: false };
             if (submission is { IsNotAtSef: true })
             {
                 submission.Withdraw(postedAt);
                 await db.SaveChangesAsync(cancellationToken);
             }
+
+            var bankAccount = await ownCompany.FindMainBankAccountAsync(cancellationToken);
+            var canSend = await db.EInvoicingKeys.AnyAsync(cancellationToken);
 
             // As late as possible: from here on every other credit memo of the tenant waits (ADR-0009).
             var no = await numberSeries.NextAsync(NumberSeriesCodes.CreditMemo, postingDate, cancellationToken);
@@ -192,7 +205,24 @@ internal static class CreditMemoEndpoints
                 });
             var memo = new PostedCreditMemo(no, postingDate, request.Reason!.Trim(), seller, invoice, credits, postedAt, postedBy);
             db.CreditMemos.Add(memo);
+
+            // What SEF does not have needs no correction there. Without an API key the submission waits, as for an invoice (BR-33).
+            var correction = isAtSef ? new EInvoiceSubmission(memo, cancelsInvoice: isWhole, bankAccount?.AccountNo) : null;
+            if (correction is not null)
+            {
+                if (canSend)
+                {
+                    correction.Start(postedBy, bankAccount?.AccountNo, postedAt);
+                }
+
+                db.EInvoiceSubmissions.Add(correction);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
+            if (correction is not null && canSend)
+            {
+                await outbox.AddAsync(SubmitEInvoice.MessageType, new SubmitEInvoice(correction.Id, correction.RequestId), cancellationToken);
+            }
 
             created = TypedResults.Created($"/api/invoicing/credit-memos/{memo.Id}", CreditMemoResponse.From(memo));
             await idempotentResponse.StoreAsync(created, cancellationToken);
@@ -240,6 +270,11 @@ internal static class CreditMemoEndpoints
         Conflict(
             "invoicing.only_whole_invoice", "Only the whole invoice can be credited.",
             $"Its e-invoice is {status}. A part of an invoice, or of its price, can be credited once the buyer has accepted it (BR-32).");
+
+    private static ProblemHttpResult EarlierRejected(string creditMemoNo) =>
+        Conflict(
+            "invoicing.credit_memo_rejected", "An earlier credit memo of the invoice was rejected.",
+            $"{creditMemoNo} was rejected by the buyer or cancelled at SEF. When the case is settled with the buyer, confirm it with POST /api/invoicing/credit-memos/{{id}}/e-invoice/settle (BR-34).");
 
     private static ProblemHttpResult SellerIncomplete() =>
         Conflict(

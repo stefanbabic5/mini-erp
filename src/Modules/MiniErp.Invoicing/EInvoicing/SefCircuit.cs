@@ -11,6 +11,8 @@ internal sealed class SefCircuits(TimeProvider clock, ILogger<SefCircuit> logger
 {
     public SefCircuit Submissions { get; } = new("the submission of invoices", clock, logger);
 
+    public SefCircuit Cancellations { get; } = new("the cancellation of an invoice", clock, logger);
+
     public SefCircuit Changes { get; } = new("the changes of a day", clock, logger);
 
     public SefCircuit Status { get; } = new("the status of an invoice", clock, logger);

@@ -5,14 +5,23 @@ namespace MiniErp.Invoicing.Invoices;
 /// <summary>Which shipments an invoice line charges.</summary>
 internal static class ShipmentAllocation
 {
+    /// <summary>How much of the order line can be charged now.</summary>
+    public static decimal Free(OrderLineToInvoice orderLine, IReadOnlyDictionary<(Guid OrderLineId, Guid ShipmentId), decimal> alreadyCharged) =>
+        orderLine.Shipments.Sum(shipment => Left(orderLine, shipment, alreadyCharged));
+
+    // Not less than nothing: goods that were invoiced again count twice when the buyer rejects their credit memo afterwards.
+    private static decimal Left(
+        OrderLineToInvoice orderLine, ShippedQuantity shipment, IReadOnlyDictionary<(Guid OrderLineId, Guid ShipmentId), decimal> alreadyCharged) =>
+        Math.Max(0, shipment.Quantity - alreadyCharged.GetValueOrDefault((orderLine.Id, shipment.ShipmentId)));
+
     /// <summary>
     /// Divides the quantity over what earlier invoices left of the order line's shipments, the oldest first.
     /// What they left is read, not derived from the order of the shipments: a server clock that was set back
     /// can put a new shipment before one that is already invoiced.
     /// </summary>
     /// <param name="orderLine">The order line with all of its shipments.</param>
-    /// <param name="quantity">What is invoiced. The caller has checked it against what was shipped (BR-05).</param>
-    /// <param name="alreadyCharged">What earlier invoices of the order charged, by order line and shipment.</param>
+    /// <param name="quantity">What is invoiced. The caller has checked it against <see cref="Free"/> (BR-05).</param>
+    /// <param name="alreadyCharged">What earlier invoices of the order charge, by order line and shipment.</param>
     /// <returns>The charged shipments, each with the part of its quantity that this line charges.</returns>
     public static IReadOnlyList<ShippedQuantity> Allocate(
         OrderLineToInvoice orderLine, decimal quantity, IReadOnlyDictionary<(Guid OrderLineId, Guid ShipmentId), decimal> alreadyCharged)
@@ -21,8 +30,7 @@ internal static class ShipmentAllocation
         var left = quantity;
         foreach (var shipment in orderLine.Shipments)
         {
-            var available = shipment.Quantity - alreadyCharged.GetValueOrDefault((orderLine.Id, shipment.ShipmentId));
-            var taken = Math.Min(left, available);
+            var taken = Math.Min(left, Left(orderLine, shipment, alreadyCharged));
             left -= taken;
             if (taken > 0)
             {

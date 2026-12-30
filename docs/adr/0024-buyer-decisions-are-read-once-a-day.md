@@ -26,7 +26,7 @@ The outbox dispatcher is the only code that may work for every tenant ([ADR-0019
 - A decision is known the next morning, unless somebody asks.
 - The documentation does not name the time zone of a day. We assume Belgrade. If SEF counted in UTC, changes in the first hour or two after midnight would be listed under the day before; they are not missed, because every day is read when it is over in both.
 - One change that cannot be read makes the whole day unread, so that no decision is lost without a trace. If it stays unreadable, the reading stops at that day for up to 28 days, and its error is the only sign.
-- A cancellation of an invoice at SEF is not read. It belongs to credit memos, which are not built.
+- A cancellation of an invoice at SEF is not read. What a credit memo does with it: [ADR-0026](0026-corrections-at-sef.md).
 - When the database cannot save even that the day is put off, the message fails. Then the company's reading stops until someone restarts the message, which is listed with the failed ones.
 - When SEF fails at the changes of the only company that asks, it looks like an outage: the day is tried again every 10 minutes, and `status-reading` shows the reason.
 - When the process is killed during the last attempt, the handler cannot put the day off. The message fails, and has to be restarted too; `status-reading` does not show it.

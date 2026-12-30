@@ -414,10 +414,6 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("http_status");
 
-                    b.Property<Guid>("InvoiceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("invoice_id");
-
                     b.Property<string>("Outcome")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -438,6 +434,10 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submission_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -445,8 +445,8 @@ namespace MiniErp.Invoicing.Migrations
                     b.HasKey("Id")
                         .HasName("pk_e_invoice_attempts");
 
-                    b.HasIndex("InvoiceId")
-                        .HasDatabaseName("ix_e_invoice_attempts_invoice_id");
+                    b.HasIndex("SubmissionId")
+                        .HasDatabaseName("ix_e_invoice_attempts_submission_id");
 
                     b.ToTable("e_invoice_attempts", "invoicing");
                 });
@@ -484,9 +484,9 @@ namespace MiniErp.Invoicing.Migrations
 
             modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", b =>
                 {
-                    b.Property<Guid>("InvoiceId")
+                    b.Property<Guid>("Id")
                         .HasColumnType("uuid")
-                        .HasColumnName("invoice_id");
+                        .HasColumnName("id");
 
                     b.Property<string>("BankAccountNo")
                         .HasMaxLength(20)
@@ -497,16 +497,35 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("CreditMemoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credit_memo_id");
+
+                    b.Property<string>("CreditMemoNo")
+                        .HasMaxLength(35)
+                        .HasColumnType("character varying(35)")
+                        .HasColumnName("credit_memo_no");
+
                     b.Property<string>("DecisionComment")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("decision_comment");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
 
                     b.Property<string>("InvoiceNo")
                         .IsRequired()
                         .HasMaxLength(35)
                         .HasColumnType("character varying(35)")
                         .HasColumnName("invoice_no");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
 
                     b.Property<DateTimeOffset?>("LastRequestAt")
                         .HasColumnType("timestamp with time zone")
@@ -534,6 +553,15 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("sales_invoice_id");
 
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<string>("SettledBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("settled_by");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -554,14 +582,21 @@ namespace MiniErp.Invoicing.Migrations
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
-                    b.HasKey("InvoiceId")
+                    b.HasKey("Id")
                         .HasName("pk_e_invoice_submissions");
+
+                    b.HasIndex("CreditMemoId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_e_invoice_submissions_credit_memo_id");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("ix_e_invoice_submissions_invoice_id");
 
                     b.HasIndex("TenantId", "SalesInvoiceId")
                         .HasDatabaseName("ix_e_invoice_submissions_tenant_id_sales_invoice_id");
 
-                    b.HasIndex("TenantId", "Status", "InvoiceId")
-                        .HasDatabaseName("ix_e_invoice_submissions_tenant_id_status_invoice_id");
+                    b.HasIndex("TenantId", "Status", "Id")
+                        .HasDatabaseName("ix_e_invoice_submissions_tenant_id_status_id");
 
                     b.ToTable("e_invoice_submissions", "invoicing");
                 });
@@ -980,17 +1015,23 @@ namespace MiniErp.Invoicing.Migrations
                 {
                     b.HasOne("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", null)
                         .WithMany()
-                        .HasForeignKey("InvoiceId")
+                        .HasForeignKey("SubmissionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_e_invoice_attempts_e_invoice_submissions_invoice_id");
+                        .HasConstraintName("fk_e_invoice_attempts_e_invoice_submissions_submission_id");
                 });
 
             modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", b =>
                 {
-                    b.HasOne("MiniErp.Invoicing.Invoices.PostedInvoice", null)
+                    b.HasOne("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", null)
                         .WithOne()
-                        .HasForeignKey("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", "InvoiceId")
+                        .HasForeignKey("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", "CreditMemoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_e_invoice_submissions_posted_credit_memos_credit_memo_id");
+
+                    b.HasOne("MiniErp.Invoicing.Invoices.PostedInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_e_invoice_submissions_posted_invoices_invoice_id");

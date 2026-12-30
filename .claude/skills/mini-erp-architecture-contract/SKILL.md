@@ -26,7 +26,7 @@ test that proves the invariant, and the ways a change can break it.
 State on 2026-12-30: Catalog has items, units of measure and VAT exemption reasons; Sales has customers, payment terms, orders with lines, release, reopen, cancel and closing the remainder, and posted shipments;
 Inventory has warehouses, stock receipts, adjustments, the ledger, balances and reservations;
 Invoicing has posted invoices and submits them as e-invoices through Platform's outbox (ADR-0021). The e-invoice simulator is a separate program (ADR-0020). What
-the buyers decided is read once a day (ADR-0024). Credit memos correct a posted invoice (ADR-0025); SEF is not told about them yet (§6).
+the buyers decided is read once a day (ADR-0024). Credit memos correct a posted invoice (ADR-0025) and are sent to SEF as a cancellation or a credit note (ADR-0026).
 
 Terms, defined once:
 
@@ -69,6 +69,7 @@ Terms, defined once:
 | While SEF answers nobody nothing is sent and no attempt counts | [0023](../../../docs/adr/0023-sending-stops-while-sef-does-not-answer.md) | `Invoicing/EInvoicing/SefCircuit.cs`, `Platform/Outbox/` | none |
 | Buyers' decisions are read once a day, by a message that leaves the next one | [0024](../../../docs/adr/0024-buyer-decisions-are-read-once-a-day.md) | `Invoicing/EInvoicing/ReadStatusChangesHandler.cs` | none |
 | Credit memos correct a posted invoice, by quantity or by price; the state of the e-invoice decides what is allowed | [0025](../../../docs/adr/0025-credit-memos-correct-a-posted-invoice.md) | `Invoicing/CreditMemos/` (`CreditableLine`, `CreditMemoEndpoints.PostAsync`) | none |
+| SEF learns of a credit memo as a cancellation or a credit note; submissions of both kinds of document are in one table; credited goods wait for SEF | [0026](../../../docs/adr/0026-corrections-at-sef.md) | `Invoicing/EInvoicing/` (`EInvoiceKind`, `SubmitEInvoiceHandler`, `CreditMemoEInvoiceEndpoints`) | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -108,6 +109,7 @@ check (mini-erp-change-control §6).
 | I26 | An outbox message exists exactly when its work was committed, and no two dispatchers process it at the same time (BR-24, ADR-0019). | `IOutbox.AddAsync` joins the transaction of the work; `OutboxProcessor.ClaimAsync` leases with `FOR UPDATE SKIP LOCKED`; the end of an attempt compares the row version of its lease | `BR24_a_message_is_saved_with_the_work_or_not_at_all`, `BR24_parallel_dispatchers_never_process_the_same_message`, `BR24_an_attempt_that_ends_after_its_lease_does_not_overwrite_the_next_one` |
 | I27 | A request to SEF that got no proper answer is repeated only with the same request id; only a refusal of the first request, or a person who confirms that SEF does not have the invoice, gives a new one (BR-27, ADR-0021, ADR-0023). | `EInvoiceSubmission.BecomeNewRequest`, called by `Start` and `StartAsNew`, is the only place that changes `RequestId`; `RequestMayHaveArrived` is committed before the request leaves; `SefClient` calls everything that is not an orderly answer `None`; the message carries the request id, and `xmin` lets one of two attempts save | `BR27_an_invoice_whose_answer_was_lost_is_repeated_and_SEF_has_it_once`, `BR27_a_refusal_after_a_lost_answer_does_not_give_a_new_request_id`, `BR27_that_a_request_may_have_arrived_is_saved_before_it_is_sent`, `BR27_the_kind_of_answer_decides_whether_the_request_is_repeated`, `BR27_two_people_who_start_one_invoice_at_once_start_it_once`, `BR27_finance_confirms_that_SEF_does_not_have_an_unanswered_invoice_and_it_is_sent_as_a_new_one`, `BR27_nobody_can_confirm_that_SEF_does_not_have_an_invoice_that_is_being_sent`, `BR27_nobody_can_confirm_that_SEF_does_not_have_an_invoice_right_after_a_request`, `BR27_a_request_that_never_left_does_not_keep_a_refused_invoice_from_being_corrected`, `BR27_a_request_that_never_left_does_not_make_an_earlier_lost_answer_forgotten`, `BR27_a_request_that_never_left_does_not_hide_one_sent_at_the_same_time` |
 | I28 | An item with ledger entries is marked in Catalog, so its unit cannot change (BR-28, ADR-0022). A new kind of posting that can be the first one of an item must call `ICatalogItems.FixUnitsOfMeasureAsync`. | receipts and adjustments call it before they touch the balances; items are locked in the order of their ids | `BR28_an_item_keeps_its_unit_from_the_first_receipt_on_also_without_stock`, `BR28_a_positive_adjustment_fixes_the_unit_and_a_refused_one_does_not`, `BR28_items_are_locked_in_the_order_of_their_ids` |
+| I29 | Credited goods are not invoiced again before SEF has the correction (BR-34, ADR-0026). A rejection or a cancellation at SEF that comes after that can still leave them on two invoices. A refused cancellation is decided by the status of the invoice, never by the refusal. | `EInvoiceSubmission.IsCorrectionOpen`, read in `InvoiceEndpoints.PostAsync` after Sales locked the order; `SubmitEInvoiceHandler.FindOutWhetherCancelledAsync` | `BR34_a_credited_quantity_is_invoiced_again_only_when_SEF_has_the_correction`, `BR33_a_refused_cancellation_asks_SEF_whether_the_invoice_is_cancelled`, `BR33_a_cancellation_whose_answer_was_lost_is_found_out_by_the_status` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -206,7 +208,6 @@ missing.
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| Credit memos at SEF | [0025](../../../docs/adr/0025-credit-memos-correct-a-posted-invoice.md) | They are posted here only; the cancellation and the correction document are not sent |
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | Phase 4 stretch |
 
 ### Open design questions

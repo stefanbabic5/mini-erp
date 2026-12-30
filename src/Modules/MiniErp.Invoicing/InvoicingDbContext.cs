@@ -191,10 +191,14 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
         modelBuilder.Entity<EInvoiceSubmission>(submission =>
         {
             submission.ToTable("e_invoice_submissions");
-            submission.HasKey(s => s.InvoiceId);
-            submission.Property(s => s.InvoiceId).ValueGeneratedNever();
-            submission.HasOne<PostedInvoice>().WithOne().HasForeignKey<EInvoiceSubmission>(s => s.InvoiceId).OnDelete(DeleteBehavior.Restrict);
-            submission.HasIndex(s => new { s.TenantId, s.Status, s.InvoiceId });
+            submission.HasKey(s => s.Id);
+            submission.Property(s => s.Id).ValueGeneratedNever();
+            submission.Property(s => s.Kind).HasConversion<string>().HasMaxLength(20);
+            submission.HasOne<PostedInvoice>().WithMany().HasForeignKey(s => s.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            submission.HasOne<PostedCreditMemo>().WithOne().HasForeignKey<EInvoiceSubmission>(s => s.CreditMemoId).OnDelete(DeleteBehavior.Restrict);
+            submission.Property(s => s.CreditMemoNo).HasMaxLength(PostedInvoice.MaxNoLength);
+            submission.Property(s => s.SettledBy).HasMaxLength(PostedInvoice.MaxPostedByLength);
+            submission.HasIndex(s => new { s.TenantId, s.Status, s.Id });
             submission.HasIndex(s => new { s.TenantId, s.SalesInvoiceId });
             submission.Property(s => s.DecisionComment).HasMaxLength(EInvoiceAttempt.MaxErrorLength);
             submission.Property(s => s.InvoiceNo).HasMaxLength(PostedInvoice.MaxNoLength);
@@ -217,7 +221,7 @@ internal sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> op
         {
             attempt.ToTable("e_invoice_attempts");
             attempt.HasKey(a => a.Id);
-            attempt.HasOne<EInvoiceSubmission>().WithMany().HasForeignKey(a => a.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+            attempt.HasOne<EInvoiceSubmission>().WithMany().HasForeignKey(a => a.SubmissionId).OnDelete(DeleteBehavior.Restrict);
             attempt.Property(a => a.Outcome).HasConversion<string>().HasMaxLength(20);
             attempt.Property(a => a.ErrorCode).HasMaxLength(EInvoiceAttempt.MaxErrorCodeLength);
             attempt.Property(a => a.Error).HasMaxLength(EInvoiceAttempt.MaxErrorLength);

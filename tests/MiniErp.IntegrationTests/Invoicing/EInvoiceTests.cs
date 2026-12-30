@@ -30,8 +30,12 @@ namespace MiniErp.IntegrationTests.Invoicing;
 /// The tests make the attempts themselves, with a clock that they move over the pauses. All tests that make attempts are
 /// in this class, so they run one after another and never take each other's messages.
 /// </summary>
-public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
+[Collection(OneAtATime)]
+public partial class EInvoiceTests(ApiFactory api) : IAsyncLifetime
 {
+    /// <summary>For a class that leaves messages about e-invoices and expects that nobody handles them: an attempt here takes those of every tenant.</summary>
+    public const string OneAtATime = "messages about e-invoices";
+
     private const string KeyUrl = "/api/invoicing/e-invoicing-key";
     private const string ListUrl = "/api/invoicing/e-invoices";
     private const string ReadingUrl = "/api/invoicing/e-invoices/status-reading";
@@ -1663,6 +1667,11 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
 
         public Func<HttpRequestMessage, HttpResponseMessage> Status { get; set; } = _ => Json(HttpStatusCode.OK, """{"Status":"Sent"}""");
 
+        /// <summary>The cancellation of an invoice. It has no document, only the id of the invoice and a reason.</summary>
+        public Func<JsonElement, HttpResponseMessage> Cancel { get; set; } = _ => Json(HttpStatusCode.OK, """{"Status":"Storno"}""");
+
+        public ConcurrentQueue<JsonElement> Cancellations { get; } = new();
+
         private readonly ConcurrentQueue<(string ApiKey, DateOnly Day)> _daysRead = new();
 
         public List<DateOnly> DaysReadWith(string apiKey) => _daysRead.Where(read => read.ApiKey == apiKey).Select(read => read.Day).ToList();
@@ -1691,6 +1700,13 @@ public class EInvoiceTests(ApiFactory api) : IAsyncLifetime
             if (request.Method == HttpMethod.Get)
             {
                 return Status(request);
+            }
+
+            if (path.EndsWith("/sales-invoice/storno", StringComparison.Ordinal))
+            {
+                var cancellation = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+                Cancellations.Enqueue(cancellation);
+                return Cancel(cancellation);
             }
 
             var document = XElement.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));

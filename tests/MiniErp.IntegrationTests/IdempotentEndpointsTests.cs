@@ -16,6 +16,7 @@ namespace MiniErp.IntegrationTests;
 /// Every state-changing <c>POST</c> of the API accepts an <c>Idempotency-Key</c> (BR-14). How the key itself
 /// works is in <see cref="IdempotencyKeyTests"/>. Every test uses a fresh tenant.
 /// </summary>
+[Collection(EInvoiceTests.OneAtATime)]
 public class IdempotentEndpointsTests(ApiFactory api)
 {
     private const string Items = "/api/catalog/items";
@@ -98,8 +99,17 @@ public class IdempotentEndpointsTests(ApiFactory api)
 
         // Without the stored key the repeat would answer 412: the credit memo changed the order.
         using var invoiced = await client.GetAsync($"{Orders}/{orderId}", Ct);
-        await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/credit-memos", $"/api/invoicing/invoices/{invoiceId}/credit-memos", invoiced.Headers.ETag!.Tag,
+        var creditMemoId = await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/credit-memos", $"/api/invoicing/invoices/{invoiceId}/credit-memos", invoiced.Headers.ETag!.Tag,
             new { reason = "Returned", lines = new[] { new { invoiceLineNo = 1, quantity = 0.25m } } });
+
+        // The same actions for the credit memo, each from a state that allows it; SEF is not asked about a cancelled one.
+        foreach (var (action, status) in new[] { ("submit", "WaitingForApiKey"), ("confirm-not-received", "Unanswered"), ("check-status", "Cancelled"), ("settle", "Rejected") })
+        {
+            await new InvoiceTestData(api).ExecuteAsOwnerAsync(
+                $"UPDATE invoicing.e_invoice_submissions SET status = '{status}' WHERE credit_memo_id = @id AND tenant_id = @tenant", creditMemoId, new(tenant, warehouseId, customerId));
+            await RepeatAsync(client, $"/api/invoicing/credit-memos/{{id:guid}}/e-invoice/{action}", $"/api/invoicing/credit-memos/{creditMemoId}/e-invoice/{action}", null, null);
+        }
+
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);
