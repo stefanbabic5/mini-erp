@@ -134,7 +134,7 @@ are the goals in specification §1.
 |---|---|---|
 | "Integrates with SEF", "SEF accepts the invoices" | the simulator checks only basic fields (ADR-0020) | an invoice accepted by the demo environment of SEF |
 | "Handles N requests per second", any latency or throughput number | no load test has been run | phase 4: k6 run with the numbers and the command published |
-| "Row-level security" | a phase 4 stretch item | policies plus a test with raw SQL |
+| "Row-level security" | phase 4, not built yet | policies plus a test with raw SQL |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |

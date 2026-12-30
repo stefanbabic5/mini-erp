@@ -11,7 +11,7 @@ Several companies (tenants) use one instance. Data leaking between tenants is th
 - A scoped `ITenantContext` holds the current tenant. EF Core **global query filters** add `TenantId = current` to every query, and a `SaveChanges` interceptor stamps `TenantId` on new rows and refuses changes to rows of another tenant.
 - Another tenant's id answers `404`, never `403`.
 - **Tests:** every tenant-scoped endpoint has a cross-tenant test (read, update and action, with a token of tenant B on data of tenant A).
-- **Defence in depth (phase 4, stretch):** PostgreSQL row-level security policies using a per-transaction `app.tenant_id` setting, so that even a raw SQL query that forgets the filter returns nothing.
+- **Defence in depth (phase 4):** PostgreSQL row-level security policies using a per-transaction `app.tenant_id` setting, so that even a raw SQL query that forgets the filter returns nothing.
 
 ## Alternatives considered
 - **A database per tenant**: the strongest isolation, but migrations, connections and seeding multiply per tenant. Too heavy for this project.

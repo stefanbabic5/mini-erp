@@ -242,7 +242,7 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 
 ## 8. Phases
 
-Each phase ends with something that runs, is tested and can be shown. A phase is done only when its acceptance criteria pass in CI.
+Each phase ends with something that runs, is tested and can be shown. A phase is done only when its acceptance criteria pass in CI (phase 4 names two checks made by hand).
 
 ### Phase 1: Foundation
 
@@ -284,15 +284,32 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 **Acceptance:** with the simulator failing 30% of requests, every posted invoice ends `Accepted` or `Rejected` with no duplicate submissions (tested with 25 invoices, half of the failures before and half after the work was done). Invoice numbers have no gaps under parallel posting (tested).
 
 ### Phase 4: Production readiness and a client
-- Traces across HTTP → database → outbox → simulator; metrics such as orders released and invoice submission latency.
-- Rate limiting, audit trail (who changed what), PostgreSQL row-level security as a second tenant guard (stretch).
-- Load test with k6: published numbers in the README.
-- A limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. The load test sets the value.
-- A small React + TypeScript admin UI with an API client generated from OpenAPI.
-- The reads its screens need and the API does not have yet, each added with the screen that uses it: the shipments of an order, lists of shipments, stock receipts and adjustments, the ledger entries of an item, a filter on the order list (status, customer), and the item's SKU and name and the warehouse's code on a balance.
-- Optional hosted demo on a free tier.
+
+**Not started.** The steps, in this order:
+
+1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator; metrics such as orders released and invoice submission latency; the tenant id and the user id in the logs (§9).
+2. **Load test, first run** with k6, before the protection of step 3, and a limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. This run sets the limit, and the maintainer sets the speed limit of the second run from its numbers. Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
+3. **Protection:**
+   - Rate limiting.
+   - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log). It will be on by default; only an Admin will turn it off or on, for the whole tenant, and every such switch will be recorded, also while the trail is off. Posted documents record who posted them in either case.
+   - PostgreSQL row-level security as a second tenant guard ([ADR-0003](adr/0003-multi-tenancy.md)).
+4. **Load test, second run,** the same as the first but with the protection on and the rate limits above its load. The README publishes the numbers of both runs, so the cost of the protection is visible.
+5. **Demo data:** a fresh clone gets a company with an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9).
+6. **A small React + TypeScript UI** with an API client generated from OpenAPI, under the prefix `/api/v1` (§7). It takes one order all the way: draft, release, shipment, invoice, status of the e-invoice. Orders, posted shipments and posted invoices have separate screens, and the posted ones are read-only; an invoice shows the status of its e-invoice and its PDF. Master data is chosen, not entered. Whether the UI is built in a container or needs Node on the machine is decided in this step, and the local start in §9 follows it.
+   - The reads its screens need and the API does not have yet, each added with the screen that uses it: lists of invoices and of shipments, the shipments of an order, and a filter on the order list (status, customer).
+
+A hosted demo on a free tier stays optional; whether it is made is decided at the end of the phase.
+
+**Acceptance** (two checks are made by hand, as marked; everything else is to be tested in CI):
+- Load test, by hand, because the speed of shared CI machines varies from run to run; its command is published. No request ends with a 5xx or is refused by the rate limiting, stock and what is available are never negative, every balance equals the sum of its ledger entries, and invoice numbers have no gaps and no duplicates. The second run also stays within the speed limit set after the first one.
+- One trace connects the request that posts an invoice, its database work, the outbox message and the request at the simulator. The logs of a request carry the tenant id and the user id. Releasing an order and submitting an invoice change their metrics.
+- A client over the rate limit gets 429.
+- The audit trail holds the user, the time, and the old and the new values of a change. Only an Admin can switch it, and a switch is recorded also while the trail is off.
+- As the application role, a raw SQL query without a tenant filter returns no row of another tenant. The outbox dispatcher, which serves every tenant ([ADR-0019](adr/0019-outbox-messages-are-leased.md)), is the exception; how it gets its messages is decided in step 3.
+- Fresh clone, by hand: the demo data is usable within a minute of the start, and with the simulator running one order is taken in the UI from its draft to an invoice that the simulator has.
 
 ### Later, optional
+- Reads for screens of the stock: lists of stock receipts and adjustments, the ledger entries of an item, and the item's SKU and name and the warehouse's code on a balance.
 - A Business Central (AL) extension that sends customers or orders into this system: a bridge between the two.
 - Reporting read models (stock valuation, sales per customer) with plain SQL.
 - VAT rates as data: one table of rates per VAT category with a date from which each applies, so a change in the law is entered ahead and takes effect by itself. Today the rates are constants in the Catalog module, and document lines keep a copy of the rate (BR-08).
