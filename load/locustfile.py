@@ -69,8 +69,13 @@ class Step:
         self.by_name = {}
         self.server_errors = self.other_errors = self.conflicts = self.lost = 0
 
+    @property
+    def faults(self):
+        return self.server_errors + self.other_errors + self.lost + self.never_ended + self.not_started
+
 
 steps = []
+warm_ups = []  # not in the table, but an order that fails there fails the run too
 
 
 class Failed(Exception):
@@ -120,6 +125,7 @@ class Orders(FastHttpUser):
         # The first requests wait for code to be compiled and connections to be opened, so they do not count.
         warm_up = Step(RATES[0])
         steps.extend(Step(rate) for rate in RATES)
+        warm_ups.append(warm_up)
         for step, seconds in [(warm_up, WARM_UP_SECONDS), *((step, STEP_SECONDS) for step in steps)]:
             rate = step.rate
             began = time.perf_counter()
@@ -212,5 +218,8 @@ def report(environment, **_):
     print(f"\nAt {last.rate:g} orders/s:             p50 ms   p95 ms   p99 ms  requests")
     for name, durations in sorted(last.by_name.items()):
         print(f"  {name:28}" + "".join(f"  {percentile(durations, share):7.0f}" for share in (0.5, 0.95, 0.99)) + f"  {len(durations):8}")
-    if any(step.server_errors or step.other_errors or step.lost or step.never_ended or step.not_started for step in steps):
+    for step in warm_ups:
+        if step.faults:
+            print(f"\nIn the warm-up {step.faults} requests or orders failed, were lost, not started or never ended.")
+    if any(step.faults for step in warm_ups + steps):
         environment.process_exit_code = 1

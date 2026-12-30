@@ -36,7 +36,7 @@ The API, PostgreSQL, Keycloak, the simulator and Locust on one computer: AMD Ryz
 | 80 | **71.7** | 612 | 109 ms | 389 ms | 624 ms | 0 |
 | 40, for a minute, three times | 39.9 | 323 to 324 | 16 to 17 ms | **29 to 51 ms** | 33 to 112 ms | 0 |
 
-p95 is the time within which 95 of 100 requests were answered. After 12,600 orders all checks of the data passed.
+p95 is the time within which 95 of 100 requests were answered. The times are of all requests of the orders started at that rate, also of those answered after it ended, so at 80 they include a few from the time when the load was already falling. After 12,600 orders all checks of the data passed.
 
 What it showed:
 
