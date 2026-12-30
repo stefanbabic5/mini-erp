@@ -227,6 +227,100 @@ public class EInvoiceSimulatorTests(ApiFactory api)
     private static Task<HttpResponseMessage> ChangesAsync(HttpClient client, string date) =>
         client.PostAsync($"/api/publicApi/sales-invoice/changes?date={date}", null, Ct);
 
+    [Theory]
+    [InlineData(null, "Sent")]
+    [InlineData("approve", "Approved")]
+    [InlineData("reject", "Rejected")]
+    public async Task A_sent_approved_or_rejected_invoice_is_cancelled_once_and_for_good(string? decision, string status)
+    {
+        using var simulator = Simulator(("DecisionDelaySeconds", "600"));
+        using var client = Client(simulator);
+        var id = await SubmitOkAsync(client, "r-1", Ubl("INV-1"));
+        if (decision is not null)
+        {
+            (await client.PostAsync($"/simulator/invoices/{id}/{decision}", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        (await StatusAsync(client, id)).ShouldBe(status);
+        await ShouldBeRefusedAsync(await CancelAsync(client, id, " "), "StornoCommentNotDefined");
+        await ShouldBeRefusedAsync(await CancelAsync(client, 0, "Wrong"), "SalesInvoiceNotFound");
+
+        var response = await CancelAsync(client, id, "Wrong");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("Status").GetString().ShouldBe("Storno");
+        await ShouldBeRefusedAsync(await CancelAsync(client, id, "Wrong"), "InvoiceCannotBeStornoCancelled");
+        (await client.PostAsync($"/simulator/invoices/{id}/approve", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        _clock.Now = _clock.Now.AddHours(1); // the buyer does not decide any more
+        (await StatusAsync(client, id)).ShouldBe("Storno");
+        using var stranger = simulator.CreateClient();
+        stranger.DefaultRequestHeaders.Add("ApiKey", "another key");
+        await ShouldBeRefusedAsync(await CancelAsync(stranger, id, "Wrong"), "SalesInvoiceNotFound");
+    }
+
+    [Fact]
+    public async Task A_cancellation_is_among_the_changes_of_its_day_and_ends_them()
+    {
+        _clock.Now = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        using var simulator = Simulator(("DecisionDelaySeconds", "3600"));
+        using var client = Client(simulator);
+        var id = await SubmitOkAsync(client, "r-1", Ubl("INV-1"));
+        _clock.Now = _clock.Now.AddMinutes(30);
+        (await CancelAsync(client, id, "Wrong")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        _clock.Now = _clock.Now.AddDays(1);
+
+        var changes = (await (await ChangesAsync(client, "2026-12-10")).Content.ReadFromJsonAsync<List<JsonElement>>(Ct))!;
+
+        changes.Select(change => change.GetProperty("NewInvoiceStatus").GetString()).ShouldBe(["Sent", "Storno"]);
+        changes.Select(change => change.GetProperty("EventId").GetInt64()).Distinct().Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_credit_note_is_received_for_an_approved_invoice_of_the_same_seller()
+    {
+        using var simulator = Simulator();
+        using var client = Client(simulator);
+        await ShouldBeRefusedAsync(await SubmitAsync(client, "c-1", CreditNote("CM-1", "INV-1")), "UBLSourceInvoiceNotFound");
+        var invoice = await SubmitOkAsync(client, "r-1", Ubl("INV-1"));
+        await ShouldBeRefusedAsync(await SubmitAsync(client, "c-1", CreditNote("CM-1", "INV-1")), "UBLSourceInvoiceNotApproved");
+        (await client.PostAsync($"/simulator/invoices/{invoice}/approve", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var id = await SubmitOkAsync(client, "c-1", CreditNote("CM-1", "INV-1"));
+
+        (await SubmitOkAsync(client, "c-1", CreditNote("CM-1", "INV-1"))).ShouldBe(id);
+        await ShouldBeRefusedAsync(await SubmitAsync(client, "c-1", CreditNote("CM-1", "INV-2")), "SimulatorRequestIdReused");
+        (await InvoicesAsync(client, "CM-1")).ShouldHaveSingleItem().GetProperty("sourceNumber").GetString().ShouldBe("INV-1");
+        await ShouldBeRefusedAsync(await CancelAsync(client, invoice, "Wrong"), "AllAttachedInvoicesToThisInvoiceMustBeCancelledFirst");
+        (await CancelAsync(client, id, "Wrong")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await CancelAsync(client, invoice, "Wrong")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await SubmitOkAsync(client, "c-1", CreditNote("CM-1", "INV-1"))).ShouldBe(id, "a repeated request gets the first answer, whatever happened since");
+    }
+
+    [Fact]
+    public async Task A_credit_note_without_its_invoice_is_refused()
+    {
+        using var simulator = Simulator();
+        using var client = Client(simulator);
+        var ubl = CreditNote("CM-1", "INV-1").Replace("<cbc:ID>INV-1</cbc:ID>", "", StringComparison.Ordinal);
+
+        await ShouldBeRefusedAsync(await SubmitAsync(client, "c-1", ubl), "UBLMandatoryInvoiceDocumentReference");
+    }
+
+    private static Task<HttpResponseMessage> CancelAsync(HttpClient client, long invoiceId, string stornoComment) =>
+        client.PostAsJsonAsync("/api/publicApi/sales-invoice/storno", new { invoiceId, stornoNumber = "CM-1", stornoComment }, Ct);
+
+    /// <summary>The same document as a credit note for an invoice.</summary>
+    private string CreditNote(string number, string invoiceNumber) =>
+        Ubl(number)
+            .Replace("schema:xsd:Invoice-2", "schema:xsd:CreditNote-2", StringComparison.Ordinal)
+            .Replace("<Invoice ", "<CreditNote ", StringComparison.Ordinal)
+            .Replace("</Invoice>", "</CreditNote>", StringComparison.Ordinal)
+            .Replace("<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>", "<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>", StringComparison.Ordinal)
+            .Replace("InvoiceLine>", "CreditNoteLine>", StringComparison.Ordinal)
+            .Replace("</cbc:DocumentCurrencyCode>",
+                $"</cbc:DocumentCurrencyCode><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>{invoiceNumber}</cbc:ID></cac:InvoiceDocumentReference></cac:BillingReference>",
+                StringComparison.Ordinal);
+
     [Fact]
     public async Task A_failure_happens_before_the_invoice_is_received()
     {

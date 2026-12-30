@@ -27,6 +27,7 @@ internal static class SefEndpoints
         sef.MapPost("/sales-invoice/ubl", SubmitAsync).Accepts<string>("application/xml");
         sef.MapGet("/sales-invoice", GetAsync);
         sef.MapPost("/sales-invoice/changes", ListChangesAsync);
+        sef.MapPost("/sales-invoice/storno", CancelAsync);
     }
 
     // Every key is accepted and stands for one sender, so a key needs no registration.
@@ -79,6 +80,27 @@ internal static class SefEndpoints
             ? TypedResults.Ok(new SalesInvoice(invoice.Status, invoice.SalesInvoiceId, CommentOn(invoice.Status), invoice.StatusChangedAt))
             : TypedResults.NotFound();
 
+    /// <summary>Cancels a sent, approved or rejected invoice. The request has no id, so a repeat is refused: the invoice is cancelled already.</summary>
+    private static async Task<Results<Ok<SalesInvoice>, BadRequest<SefError>, UnauthorizedHttpResult>> CancelAsync(
+        [FromHeader(Name = "ApiKey")] string? apiKey,
+        Cancellation cancellation,
+        InvoiceStore invoices,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(cancellation.StornoComment))
+        {
+            return Refused(new Refusal("StornoCommentNotDefined", "stornoComment is mandatory."));
+        }
+
+        if (await invoices.CancelAsync(apiKey!, cancellation.InvoiceId, cancellationToken) is { } refusal)
+        {
+            return Refused(refusal);
+        }
+
+        var invoice = (await invoices.FindAsync(apiKey!, cancellation.InvoiceId, cancellationToken))!;
+        return TypedResults.Ok(new SalesInvoice(invoice.Status, invoice.SalesInvoiceId, cancellation.StornoComment, invoice.StatusChangedAt));
+    }
+
     /// <summary>
     /// The changes of one day that is over. The documentation names neither the time zone of a day nor what happens with
     /// today or an older day; here it is Belgrade, today is refused, and a day more than a month ago is empty.
@@ -114,6 +136,8 @@ internal static class SefEndpoints
     private static string? CommentOn(InvoiceStatus status) => status == InvoiceStatus.Rejected ? "The simulated buyer rejected the invoice." : null;
 
     private static BadRequest<SefError> Refused(Refusal refusal) => TypedResults.BadRequest(new SefError(refusal.Message, refusal.Code));
+
+    private sealed record Cancellation(long InvoiceId, string? StornoNumber, string? StornoComment);
 
     // SEF writes names with a capital letter, ASP.NET Core with a small one unless told otherwise.
     private sealed record SubmittedInvoice(

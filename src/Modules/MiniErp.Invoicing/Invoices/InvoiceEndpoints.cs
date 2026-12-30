@@ -214,15 +214,30 @@ internal static class InvoiceEndpoints
                 .Select(rows => new { rows.Key, Quantity = rows.Sum(row => row.Quantity) })
                 .ToDictionaryAsync(rows => (rows.Key.SalesOrderLineId, rows.Key.ShipmentId), rows => rows.Quantity, cancellationToken);
 
-            // What credit memos took off those invoices can be charged again (BR-31).
+            // What credit memos took off those invoices can be charged again (BR-31), but not before SEF has the correction:
+            // the old invoice would still count there (BR-34).
+            var corrections = await db.EInvoiceSubmissions.AsNoTracking()
+                .Where(s => s.CreditMemoId != null && db.CreditMemos.Any(memo => memo.Id == s.CreditMemoId && memo.SalesOrderId == id))
+                .ToListAsync(cancellationToken);
+            var open = corrections.Where(correction => correction.IsCorrectionOpen).Select(correction => correction.Id).ToList();
             var credited = await db.CreditMemos
-                .Where(memo => memo.SalesOrderId == id)
+                .Where(memo => memo.SalesOrderId == id && !open.Contains(memo.Id))
                 .SelectMany(memo => memo.Lines)
                 .SelectMany(line => line.Shipments, (line, shipment) => new { line.SalesOrderLineId, shipment.ShipmentId, shipment.Quantity })
                 .ToListAsync(cancellationToken);
             foreach (var shipment in credited)
             {
                 alreadyCharged[(shipment.SalesOrderLineId, shipment.ShipmentId)] -= shipment.Quantity;
+            }
+
+            var waiting = invoiced
+                .Select(line => (Line: line, Free: ShipmentAllocation.Free(line, alreadyCharged)))
+                .Where(line => quantities[line.Line.Id] > line.Free)
+                .ToList();
+            if (waiting.Count > 0)
+            {
+                refusal = CorrectionNotConfirmed(waiting);
+                return false;
             }
 
             var charged = order.Lines
@@ -254,7 +269,7 @@ internal static class InvoiceEndpoints
             await db.SaveChangesAsync(cancellationToken);
             if (canSend)
             {
-                await outbox.AddAsync(SubmitEInvoice.MessageType, new SubmitEInvoice(submission.InvoiceId, submission.RequestId), cancellationToken);
+                await outbox.AddAsync(SubmitEInvoice.MessageType, new SubmitEInvoice(submission.Id, submission.RequestId), cancellationToken);
             }
 
 
@@ -276,6 +291,18 @@ internal static class InvoiceEndpoints
 
         return created;
     }
+
+    /// <summary>The whole invoice is refused, with what can be invoiced of the lines now.</summary>
+    private static ProblemHttpResult CorrectionNotConfirmed(IReadOnlyList<(OrderLineToInvoice Line, decimal Free)> lines) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "SEF has not confirmed that the earlier invoice is corrected.",
+            detail: "A part of the quantity was credited, and the correction is not at SEF yet, was rejected or was cancelled there. See GET /api/invoicing/e-invoices (BR-34). Nothing was invoiced.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invoicing.correction_not_confirmed",
+                ["lines"] = lines.Select(line => new { salesOrderLineId = line.Line.Id, itemId = line.Line.ItemId, quantity = line.Free }).ToList(),
+            });
 
     private static ProblemHttpResult CompanyInformationMissing() =>
         TypedResults.Problem(

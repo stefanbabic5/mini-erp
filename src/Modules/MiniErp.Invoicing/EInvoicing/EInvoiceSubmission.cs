@@ -1,9 +1,23 @@
+using MiniErp.Invoicing.CreditMemos;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Platform.Database;
 
 namespace MiniErp.Invoicing.EInvoicing;
 
-/// <summary>How far the e-invoice of a posted invoice has come (BR-27).</summary>
+/// <summary>What a submission tells SEF.</summary>
+internal enum EInvoiceKind
+{
+    /// <summary>A posted invoice.</summary>
+    Invoice,
+
+    /// <summary>A credit memo for the whole invoice: SEF cancels the invoice, and the buyer has nothing to decide (BR-33).</summary>
+    Cancellation,
+
+    /// <summary>A credit memo for a part: a document of its own, which the buyer accepts or rejects (BR-33).</summary>
+    CreditNote,
+}
+
+/// <summary>How far a submission has come (BR-27).</summary>
 internal enum EInvoiceStatus
 {
     /// <summary>There was no usable API key. Nothing happens until someone starts the submission.</summary>
@@ -32,11 +46,17 @@ internal enum EInvoiceStatus
 
     /// <summary>The whole invoice was credited before SEF had it, so it is never sent (BR-32).</summary>
     Withdrawn,
+
+    /// <summary>
+    /// SEF has cancelled the invoice: both the invoice and its cancellation end here (BR-33). For a credit note, that someone
+    /// cancelled it at SEF, so it corrects nothing (BR-34).
+    /// </summary>
+    Cancelled,
 }
 
 /// <summary>
-/// The submission of one posted invoice to SEF (BR-27, ADR-0021). BC: E-Document. It is apart from the invoice, which
-/// never changes (BR-06), and is created in the transaction that posts it.
+/// The submission of one posted invoice or credit memo to SEF (BR-27, BR-33, ADR-0021, ADR-0026). BC: E-Document. It is apart
+/// from the document, which never changes (BR-06), and is created in the transaction that posts it.
 /// </summary>
 internal sealed class EInvoiceSubmission : ITenantOwned
 {
@@ -52,6 +72,8 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     /// <param name="bankAccountNo">The company's main account at the posting; null when it has none.</param>
     public EInvoiceSubmission(PostedInvoice invoice, string? bankAccountNo)
     {
+        Id = invoice.Id;
+        Kind = EInvoiceKind.Invoice;
         InvoiceId = invoice.Id;
         InvoiceNo = invoice.No;
         BankAccountNo = bankAccountNo;
@@ -61,13 +83,43 @@ internal sealed class EInvoiceSubmission : ITenantOwned
         CreatedAt = UpdatedAt = invoice.PostedAt;
     }
 
-    /// <summary>The key: an invoice is submitted once.</summary>
+    /// <param name="cancelsInvoice">It credits the whole invoice, so SEF cancels the invoice instead of getting another document.</param>
+    /// <param name="bankAccountNo">The company's main account at the posting; null when it has none.</param>
+    public EInvoiceSubmission(PostedCreditMemo memo, bool cancelsInvoice, string? bankAccountNo)
+    {
+        Id = memo.Id;
+        Kind = cancelsInvoice ? EInvoiceKind.Cancellation : EInvoiceKind.CreditNote;
+        InvoiceId = memo.InvoiceId;
+        InvoiceNo = memo.InvoiceNo;
+        CreditMemoId = memo.Id;
+        CreditMemoNo = memo.No;
+        BankAccountNo = bankAccountNo;
+        RequestedBy = memo.PostedBy;
+        RequestId = Guid.NewGuid();
+        Status = EInvoiceStatus.WaitingForApiKey;
+        CreatedAt = UpdatedAt = memo.PostedAt;
+    }
+
+    /// <summary>The id of the invoice or of the credit memo: a document is submitted once.</summary>
+    public Guid Id { get; private set; }
+
+    public EInvoiceKind Kind { get; private set; }
+
+    /// <summary>The invoice, or the one that the credit memo corrects.</summary>
     public Guid InvoiceId { get; private set; }
 
     /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
     public Guid TenantId { get; private set; }
 
     public string InvoiceNo { get; private set; }
+
+    /// <summary>Null for an invoice.</summary>
+    public Guid? CreditMemoId { get; private set; }
+
+    public string? CreditMemoNo { get; private set; }
+
+    /// <summary>The number of the document that is submitted.</summary>
+    public string DocumentNo => CreditMemoNo ?? InvoiceNo;
 
     public EInvoiceStatus Status { get; private set; }
 
@@ -93,11 +145,19 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     /// </summary>
     public DateTimeOffset? PausedSince { get; private set; }
 
-    /// <summary>The id SEF gave the invoice (<c>SalesInvoiceId</c>).</summary>
+    /// <summary>The id SEF gave the document (<c>SalesInvoiceId</c>). A cancellation gets none.</summary>
     public long? SalesInvoiceId { get; private set; }
 
     /// <summary>What the buyer wrote with the decision.</summary>
     public string? DecisionComment { get; private set; }
+
+    /// <summary>
+    /// When a person confirmed that a credit note that did not succeed is settled with the buyer (BR-34); null until then. The
+    /// status stays, because it says what happened at SEF.
+    /// </summary>
+    public DateTimeOffset? SettledAt { get; private set; }
+
+    public string? SettledBy { get; private set; }
 
     /// <summary>
     /// The account the buyer is asked to pay to; one that was missing is added at a later start. Kept from the posting, because the attempts can be days apart and all have
@@ -116,7 +176,34 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     public uint Version { get; private set; }
 
     /// <summary>A person can start it: nothing is being tried, and SEF does not have it as far as we know.</summary>
-    public bool CanStart => Status is EInvoiceStatus.WaitingForApiKey or EInvoiceStatus.Refused or EInvoiceStatus.Unanswered;
+    public bool CanStart => SettledAt is null && Status is EInvoiceStatus.WaitingForApiKey or EInvoiceStatus.Refused or EInvoiceStatus.Unanswered;
+
+    /// <summary>
+    /// SEF, or a person, has not confirmed yet that the invoice is corrected there, so what the credit memo took off it must
+    /// not be invoiced again: SEF would have two valid invoices for the same goods (BR-34).
+    /// </summary>
+    public bool IsCorrectionOpen => SettledAt is null && Kind switch
+    {
+        EInvoiceKind.Cancellation => Status != EInvoiceStatus.Cancelled,
+        EInvoiceKind.CreditNote => Status is not (EInvoiceStatus.Sent or EInvoiceStatus.Accepted),
+        _ => false,
+    };
+
+    /// <summary>
+    /// SEF can still say something new: about a sent document, and about an accepted credit note, which can be cancelled there
+    /// (BR-34). The same for a query: <see cref="EInvoiceQueries.CanChangeAtSef"/>.
+    /// </summary>
+    public bool CanChangeAtSef => Status == EInvoiceStatus.Sent || (Kind == EInvoiceKind.CreditNote && Status == EInvoiceStatus.Accepted);
+
+    /// <summary>The buyer rejected a credit note, or it was cancelled at SEF, so what the invoice is worth is open until a person settles it (BR-34).</summary>
+    public bool IsInDispute => SettledAt is null && Kind == EInvoiceKind.CreditNote && Status is (EInvoiceStatus.Rejected or EInvoiceStatus.Cancelled);
+
+    /// <summary>
+    /// A person can say that a credit note is settled, also an unanswered one, which SEF can have although it refuses every repeat. Not a cancellation: SEF says itself whether the invoice is cancelled,
+    /// also when that was done by hand, so it is started again.
+    /// </summary>
+    public bool CanSettle => SettledAt is null && Kind == EInvoiceKind.CreditNote
+        && Status is EInvoiceStatus.Rejected or EInvoiceStatus.Cancelled or EInvoiceStatus.Refused or EInvoiceStatus.Unanswered;
 
     /// <summary>
     /// Nobody can say whether SEF has it or will have it in a moment. Also one that waits for the API key, when the key
@@ -208,11 +295,20 @@ internal sealed class EInvoiceSubmission : ITenantOwned
     }
 
     /// <summary>The names of SEF for the two decisions of a buyer.</summary>
-    public static bool IsDecision(string sefStatus) => sefStatus is "Approved" or "Rejected";
+    private static bool IsDecision(string sefStatus) => sefStatus is "Approved" or "Rejected";
 
-    /// <summary>Takes over what SEF says about a sent invoice, when it is a decision. A decision is final (BR-30).</summary>
+    /// <summary>
+    /// Takes over what SEF says about a sent invoice or credit note, when it is a decision. The buyer does not change it any
+    /// more (BR-30). That a credit note was cancelled at SEF counts also after it was accepted (BR-34).
+    /// </summary>
     public void Decide(string sefStatus, string? comment, DateTimeOffset now)
     {
+        if (Kind == EInvoiceKind.CreditNote && CanChangeAtSef && SefClient.IsCancelled(sefStatus))
+        {
+            Cancelled(now);
+            return;
+        }
+
         if (Status != EInvoiceStatus.Sent || !IsDecision(sefStatus))
         {
             return;
@@ -220,6 +316,22 @@ internal sealed class EInvoiceSubmission : ITenantOwned
 
         DecisionComment = AnswerText.Clean(comment, EInvoiceAttempt.MaxErrorLength);
         Change(sefStatus == "Approved" ? EInvoiceStatus.Accepted : EInvoiceStatus.Rejected, now);
+    }
+
+    /// <summary>SEF says that it is cancelled. For an invoice and for its cancellation, in one save.</summary>
+    public void Cancelled(DateTimeOffset now) => Change(EInvoiceStatus.Cancelled, now);
+
+    /// <summary>A person has settled the case with the buyer, outside of this system.</summary>
+    public void Settle(string settledBy, DateTimeOffset now)
+    {
+        if (!CanSettle)
+        {
+            throw new InvalidOperationException($"A submission of the kind {Kind} that is {Status} cannot be settled.");
+        }
+
+        SettledBy = settledBy;
+        SettledAt = UpdatedAt = now;
+        PausedSince = null;
     }
 
     public void Refused(DateTimeOffset now) => Change(EInvoiceStatus.Refused, now);
@@ -256,7 +368,7 @@ internal enum EInvoiceAttemptOutcome
 }
 
 /// <summary>
-/// One attempt to submit an invoice. They are only added, so they tell later which problems are frequent. An attempt that
+/// One attempt to submit an invoice or a credit memo. They are only added, so they tell later which problems are frequent. An attempt that
 /// was interrupted (the API stopped) has no row.
 /// </summary>
 internal sealed class EInvoiceAttempt : ITenantOwned
@@ -274,7 +386,7 @@ internal sealed class EInvoiceAttempt : ITenantOwned
         EInvoiceSubmission submission, EInvoiceAttemptOutcome outcome, int? httpStatus, string? errorCode, string? error, DateTimeOffset startedAt, DateTimeOffset endedAt)
     {
         Id = Guid.CreateVersion7();
-        InvoiceId = submission.InvoiceId;
+        SubmissionId = submission.Id;
         RequestId = submission.RequestId;
         RequestedBy = submission.RequestedBy;
         Outcome = outcome;
@@ -294,7 +406,7 @@ internal sealed class EInvoiceAttempt : ITenantOwned
     /// <summary>Set by the tenant interceptor when the row is inserted.</summary>
     public Guid TenantId { get; private set; }
 
-    public Guid InvoiceId { get; private set; }
+    public Guid SubmissionId { get; private set; }
 
     public Guid RequestId { get; private set; }
 

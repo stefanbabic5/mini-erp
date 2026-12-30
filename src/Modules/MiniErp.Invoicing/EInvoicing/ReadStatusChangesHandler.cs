@@ -101,16 +101,20 @@ internal sealed class ReadStatusChangesHandler(
     private Task SaveAsync(ReadStatusChanges message, DateOnly day, IReadOnlyList<SefStatusChange> changes, CancellationToken cancellationToken) =>
         FinishAsync(message, async reading =>
         {
-            var decisions = changes.Where(change => EInvoiceSubmission.IsDecision(change.Status)).ToLookup(change => (long?)change.SalesInvoiceId);
-            var ids = decisions.Select(decision => decision.Key).ToList();
+            var byDocument = changes.ToLookup(change => (long?)change.SalesInvoiceId);
+            var ids = byDocument.Select(document => document.Key).ToList();
             var submissions = await db.EInvoiceSubmissions
-                .Where(s => s.Status == EInvoiceStatus.Sent && ids.Contains(s.SalesInvoiceId))
-                .OrderBy(s => s.InvoiceId)
+                .CanChangeAtSef()
+                .Where(s => ids.Contains(s.SalesInvoiceId))
+                .OrderBy(s => s.Id)
                 .ToListAsync(cancellationToken);
             foreach (var submission in submissions)
             {
-                var decision = decisions[submission.SalesInvoiceId].First();
-                submission.Decide(decision.Status, decision.Comment, clock.GetUtcNow());
+                // In the order of SEF: a credit note can be accepted and cancelled on one day.
+                foreach (var change in byDocument[submission.SalesInvoiceId])
+                {
+                    submission.Decide(change.Status, change.Comment, clock.GetUtcNow());
+                }
             }
 
             if (day != message.Day)
@@ -122,18 +126,19 @@ internal sealed class ReadStatusChangesHandler(
             return (new ReadStatusChanges(reading.NextDay), EInvoiceStatusReading.DueAt(reading.NextDay));
         }, cancellationToken);
 
-    /// <summary>The days before <paramref name="firstDay"/> were never read, and SEF no longer lists them: a message for each invoice that is still open.</summary>
+    /// <summary>The days before <paramref name="firstDay"/> were never read, and SEF no longer lists them: a message for each submission that can still change.</summary>
     private async Task AskAboutOlderAsync(DateOnly firstDay, CancellationToken cancellationToken)
     {
         var before = BusinessCalendar.At(firstDay, TimeOnly.MinValue);
         var open = await db.EInvoiceSubmissions
-            .Where(s => s.Status == EInvoiceStatus.Sent && s.UpdatedAt < before)
-            .OrderBy(s => s.InvoiceId)
-            .Select(s => s.InvoiceId)
+            .CanChangeAtSef()
+            .Where(s => s.UpdatedAt < before)
+            .OrderBy(s => s.Id)
+            .Select(s => s.Id)
             .ToListAsync(cancellationToken);
-        foreach (var invoiceId in open)
+        foreach (var submissionId in open)
         {
-            await outbox.AddAsync(CheckEInvoiceStatus.MessageType, new CheckEInvoiceStatus(invoiceId), cancellationToken);
+            await outbox.AddAsync(CheckEInvoiceStatus.MessageType, new CheckEInvoiceStatus(submissionId), cancellationToken);
         }
     }
 

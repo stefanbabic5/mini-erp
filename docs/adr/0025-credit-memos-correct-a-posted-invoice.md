@@ -28,7 +28,7 @@ SEF has two ways to correct an invoice, and which one is possible depends on wha
 - **One layout for both documents**: no repeated HTML, but every change of the invoice would have to be checked on the credit memo too.
 
 ## Consequences
-- **SEF is not told about a credit memo yet.** Until that is built, an invoice that SEF has must be cancelled or corrected there by hand.
+- SEF has to be told about a credit memo, and the goods wait for it before they are invoiced again: [ADR-0026](0026-corrections-at-sef.md).
 - An invoice that waits for the buyer can only be credited whole. For a part, the user waits for the acceptance.
 - While SEF does not answer, an invoice that is on its way cannot be credited.
 - Each document rounds its own amounts (BR-10), so the credit memos of an invoice, together, can differ from it by a few para.

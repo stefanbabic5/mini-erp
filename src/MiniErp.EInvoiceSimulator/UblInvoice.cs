@@ -9,15 +9,17 @@ namespace MiniErp.EInvoiceSimulator;
 internal sealed record Refusal(string Code, string Message);
 
 /// <summary>
-/// What the simulator reads from an invoice in UBL. It checks that the basic fields are there and readable, not
+/// What the simulator reads from an invoice or a credit note in UBL. It checks that the basic fields are there and readable, not
 /// the rules of the UBL schema, of EN 16931 or the amounts: an invoice accepted here may still be refused by SEF.
 /// </summary>
-internal sealed partial record UblInvoice(string Number, string SellerPib, string BuyerPib)
+/// <param name="SourceNumber">The invoice that a credit note corrects; null for an invoice.</param>
+internal sealed partial record UblInvoice(string Number, string SellerPib, string BuyerPib, string? SourceNumber)
 {
     private const int MaxNumberLength = 100;
     private const long MaxCharacters = 10_000_000;
 
-    private static readonly XNamespace Root = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static readonly XNamespace InvoiceRoot = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static readonly XNamespace CreditNoteRoot = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
     private static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
     private static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
 
@@ -41,9 +43,10 @@ internal sealed partial record UblInvoice(string Number, string SellerPib, strin
             return (null, new Refusal("SimulatorInvalidXml", exception.Message));
         }
 
-        if (invoice.Name != Root + "Invoice")
+        var isCreditNote = invoice.Name == CreditNoteRoot + "CreditNote";
+        if (!isCreditNote && invoice.Name != InvoiceRoot + "Invoice")
         {
-            return Invalid("The document is not a UBL invoice.");
+            return Invalid("The document is neither a UBL invoice nor a UBL credit note.");
         }
 
         var number = invoice.Element(Cbc + "ID")?.Value.Trim();
@@ -57,9 +60,19 @@ internal sealed partial record UblInvoice(string Number, string SellerPib, strin
             return Invalid("cbc:IssueDate is mandatory, as yyyy-MM-dd.");
         }
 
-        if (invoice.Element(Cbc + "InvoiceTypeCode")?.Value != "380")
+        var (typeElement, type) = isCreditNote ? ("CreditNoteTypeCode", "381") : ("InvoiceTypeCode", "380");
+        if (invoice.Element(Cbc + typeElement)?.Value != type)
         {
-            return Invalid("cbc:InvoiceTypeCode must be 380: the simulator receives only invoices.");
+            return Invalid($"cbc:{typeElement} must be {type}: the simulator receives only invoices and credit notes.");
+        }
+
+        var sourceNumber = isCreditNote
+            ? invoice.Element(Cac + "BillingReference")?.Element(Cac + "InvoiceDocumentReference")?.Element(Cbc + "ID")?.Value.Trim()
+            : null;
+        if (isCreditNote && string.IsNullOrEmpty(sourceNumber))
+        {
+            // A code of SEF itself.
+            return (null, new Refusal("UBLMandatoryInvoiceDocumentReference", "A credit note names its invoice in cac:BillingReference/cac:InvoiceDocumentReference/cbc:ID."));
         }
 
         if (string.IsNullOrWhiteSpace(invoice.Element(Cbc + "DocumentCurrencyCode")?.Value))
@@ -92,12 +105,13 @@ internal sealed partial record UblInvoice(string Number, string SellerPib, strin
             return Invalid("cac:LegalMonetaryTotal/cbc:PayableAmount is mandatory, with a decimal point.");
         }
 
-        if (!invoice.Elements(Cac + "InvoiceLine").Any())
+        var lineElement = isCreditNote ? "CreditNoteLine" : "InvoiceLine";
+        if (!invoice.Elements(Cac + lineElement).Any())
         {
-            return Invalid("An invoice needs at least one cac:InvoiceLine.");
+            return Invalid($"The document needs at least one cac:{lineElement}.");
         }
 
-        return (new UblInvoice(number, seller, buyer), null);
+        return (new UblInvoice(number, seller, buyer, sourceNumber), null);
     }
 
     private static (UblInvoice?, Refusal?) Invalid(string message) => (null, new Refusal("SimulatorInvalidInvoice", message));

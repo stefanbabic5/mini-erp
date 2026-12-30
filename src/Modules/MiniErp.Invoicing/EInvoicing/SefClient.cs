@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
@@ -10,6 +11,9 @@ internal abstract record SefAnswer
 {
     /// <summary>SEF has the invoice.</summary>
     public sealed record Sent(int HttpStatus, long SalesInvoiceId) : SefAnswer;
+
+    /// <summary>SEF has cancelled the invoice.</summary>
+    public sealed record Cancelled(int HttpStatus) : SefAnswer;
 
     /// <summary>SEF answered in order that it does not take the invoice. Only after the first request does it mean that SEF has no invoice.</summary>
     public sealed record Refused(int HttpStatus, string? Code, string Message) : SefAnswer;
@@ -32,7 +36,7 @@ internal abstract record SefAnswer
 internal sealed record SefStatusChange(long SalesInvoiceId, string Status, string? Comment);
 
 /// <summary>
-/// The part of the public API of SEF that sends an invoice and reads its status, with the paths and names of its documentation of 2 July 2026
+/// The part of the public API of SEF that sends an invoice or a credit note, cancels an invoice and reads its status, with the paths and names of its documentation of 2 July 2026
 /// (ADR-0020). It never throws because of what the other side did.
 /// </summary>
 internal sealed class SefClient(HttpClient http)
@@ -47,6 +51,22 @@ internal sealed class SefClient(HttpClient http)
         };
         return await SendAsync(apiKey, request, ReadSubmitted, cancellationToken);
     }
+
+    /// <summary>
+    /// Cancels an invoice that SEF has (<c>storno</c>). The request has no id, so SEF does not recognise a repeated one and
+    /// refuses it: whether the first one worked, only the status of the invoice tells.
+    /// </summary>
+    public async Task<SefAnswer> CancelAsync(string apiKey, long salesInvoiceId, string creditMemoNo, string reason, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/publicApi/sales-invoice/storno")
+        {
+            Content = JsonContent.Create(new { invoiceId = salesInvoiceId, stornoNumber = creditMemoNo, stornoComment = reason }),
+        };
+        return await SendAsync(apiKey, request, ReadCancelled, cancellationToken);
+    }
+
+    /// <summary>The names of SEF for an invoice that does not count any more.</summary>
+    public static bool IsCancelled(string sefStatus) => sefStatus is "Storno" or "Cancelled";
 
     public async Task<SefAnswer> ReadStatusAsync(string apiKey, long salesInvoiceId, CancellationToken cancellationToken)
     {
@@ -92,6 +112,9 @@ internal sealed class SefClient(HttpClient http)
     private static SefAnswer.Sent? ReadSubmitted(JsonElement? json) =>
         // The answer has three ids; this is the seller's.
         WholeNumber(json, "SalesInvoiceId") is { } salesInvoiceId ? new SefAnswer.Sent((int)HttpStatusCode.OK, salesInvoiceId) : null;
+
+    private static SefAnswer.Cancelled? ReadCancelled(JsonElement? json) =>
+        Text(json, "Status") is { } status && IsCancelled(status) ? new SefAnswer.Cancelled((int)HttpStatusCode.OK) : null;
 
     private static SefAnswer.Status? ReadStatus(JsonElement? json) =>
         Text(json, "Status") is { } status ? new SefAnswer.Status(status, Text(json, "Comment")) : null;

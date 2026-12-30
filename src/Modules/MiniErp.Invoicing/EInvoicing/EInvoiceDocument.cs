@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using MiniErp.Invoicing.CreditMemos;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Platform.Time;
 
 namespace MiniErp.Invoicing.EInvoicing;
 
 /// <summary>
-/// The posted invoice in UBL 2.1, as the Serbian specification for e-invoices (srbdt 2022, on top of EN 16931) wants
-/// it. It is built from the invoice's own copies, so every attempt sends the same document. The comments name the
+/// The posted invoice or credit memo in UBL 2.1, as the Serbian specification for e-invoices (srbdt 2022, on top of EN 16931) wants
+/// it. It is built from the document's own copies, so every attempt sends the same document. The comments name the
 /// business terms (BT) of EN 16931.
 /// </summary>
 internal static class EInvoiceDocument
@@ -20,17 +21,36 @@ internal static class EInvoiceDocument
     private const string VatDueOnDelivery = "35";
     private const string CreditTransfer = "30";
 
-    private static readonly XNamespace Root = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static readonly XNamespace InvoiceRoot = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+    private static readonly XNamespace CreditNoteRoot = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2";
     private static readonly XNamespace Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
     private static readonly XNamespace Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
+
+    /// <summary>What an invoice line and a credit memo line have in common.</summary>
+    private sealed record DocumentLine(
+        int LineNo, string Sku, string ItemName, decimal Quantity, string? UnitCode, decimal UnitPrice, decimal NetAmount,
+        decimal VatPercent, string? VatExemptionCode, string? VatExemptionCategory, string? VatExemptionText)
+    {
+        /// <summary>Neither document is posted without it (BR-23, BR-25), and an invoice from before has no submission.</summary>
+        public string Category => VatPercent != 0 ? StandardCategory : VatExemptionCategory ?? throw Missing("VAT category");
+
+        public string Unit => UnitCode ?? throw Missing("unit of measure");
+
+        private InvalidOperationException Missing(string what) => new($"Line {LineNo} has no {what}.");
+    }
+
+    private sealed record VatRateTotal(decimal VatPercent, decimal NetAmount, decimal VatAmount);
 
     /// <summary>The invoice must be read together with its lines, their shipments and the VAT amounts.</summary>
     public static byte[] Create(PostedInvoice invoice, string? bankAccountNo)
     {
-        var document = new XElement(Root + "Invoice",
-            new XAttribute(XNamespace.Xmlns + "cac", Cac),
-            new XAttribute(XNamespace.Xmlns + "cbc", Cbc),
-            Basic("CustomizationID", "urn:cen.eu:en16931:2017#compliant#urn:mfin.gov.rs:srbdt:2022"),
+        var lines = invoice.Lines
+            .OrderBy(line => line.LineNo)
+            .Select(line => new DocumentLine(
+                line.LineNo, line.Sku, line.ItemName, line.Quantity, line.UnitOfMeasureOfficialCode, line.UnitPrice, line.NetAmount,
+                line.VatPercent, line.VatExemptionCode, line.VatExemptionCategory, line.VatExemptionTextSr))
+            .ToList();
+        return Save(Document(InvoiceRoot + "Invoice",
             Basic("ID", invoice.No),
             Basic("IssueDate", Date(invoice.PostingDate)),
             Basic("DueDate", Date(invoice.DueDate)),
@@ -43,20 +63,54 @@ internal static class EInvoiceDocument
             Aggregate("AccountingCustomerParty", Party(
                 invoice.CustomerName, invoice.CustomerTaxId, invoice.CustomerRegistrationNo, invoice.CustomerAddress, invoice.CustomerPostalCode, invoice.CustomerCity)),
             // One date for the whole invoice (BT-72): the last shipment it charges.
-            Aggregate("Delivery", Basic("ActualDeliveryDate", Date(BusinessCalendar.DateOf(
-                invoice.Lines.SelectMany(line => line.Shipments).Max(shipment => shipment.ShippedAt))))),
-            // A credit transfer needs its account (BR-61 of EN 16931), and the whole part is optional.
-            bankAccountNo is null ? null : Aggregate("PaymentMeans",
-                Basic("PaymentMeansCode", CreditTransfer),
-                Aggregate("PayeeFinancialAccount", Basic("ID", bankAccountNo))),
-            Aggregate("TaxTotal", Amount("TaxAmount", invoice.VatAmount), VatSubtotals(invoice)),
-            Aggregate("LegalMonetaryTotal",
-                Amount("LineExtensionAmount", invoice.NetAmount),
-                Amount("TaxExclusiveAmount", invoice.NetAmount),
-                Amount("TaxInclusiveAmount", invoice.GrossAmount),
-                Amount("PayableAmount", invoice.GrossAmount)),
-            invoice.Lines.OrderBy(line => line.LineNo).Select(Line));
+            Delivery(BusinessCalendar.DateOf(invoice.Lines.SelectMany(line => line.Shipments).Max(shipment => shipment.ShippedAt))),
+            Payment(bankAccountNo),
+            VatTotal(invoice.VatAmount, invoice.VatAmounts.Select(rate => new VatRateTotal(rate.VatPercent, rate.NetAmount, rate.VatAmount)), lines),
+            Totals(invoice.NetAmount, invoice.GrossAmount),
+            lines.Select(line => Line("InvoiceLine", "InvoicedQuantity", line))));
+    }
 
+    /// <summary>
+    /// The document that lowers an invoice ("dokument o smanjenju"), with positive amounts. The memo must be read together with
+    /// its lines and the VAT amounts.
+    /// </summary>
+    public static byte[] Create(PostedCreditMemo memo, string? bankAccountNo)
+    {
+        var lines = memo.Lines
+            .OrderBy(line => line.LineNo)
+            .Select(line => new DocumentLine(
+                line.LineNo, line.Sku, line.ItemName, line.Quantity, line.UnitOfMeasureOfficialCode, line.UnitPrice, line.NetAmount,
+                line.VatPercent, line.VatExemptionCode, line.VatExemptionCategory, line.VatExemptionTextSr))
+            .ToList();
+        return Save(Document(CreditNoteRoot + "CreditNote",
+            Basic("ID", memo.No),
+            Basic("IssueDate", Date(memo.PostingDate)),
+            Basic("CreditNoteTypeCode", "381"),
+            Basic("Note", memo.Reason),
+            Basic("DocumentCurrencyCode", Currency),
+            // The invoice it corrects (BT-25, BT-26).
+            Aggregate("BillingReference", Aggregate("InvoiceDocumentReference", Basic("ID", memo.InvoiceNo), Basic("IssueDate", Date(memo.InvoicePostingDate)))),
+            Aggregate("AccountingSupplierParty", Party(
+                memo.SellerName, memo.SellerTaxId, memo.SellerRegistrationNo, memo.SellerAddress, memo.SellerPostalCode, memo.SellerCity)),
+            Aggregate("AccountingCustomerParty", Party(
+                memo.CustomerName, memo.CustomerTaxId, memo.CustomerRegistrationNo, memo.CustomerAddress, memo.CustomerPostalCode, memo.CustomerCity)),
+            // In a credit note this is the day of the reduction.
+            Delivery(memo.PostingDate),
+            Payment(bankAccountNo),
+            VatTotal(memo.VatAmount, memo.VatAmounts.Select(rate => new VatRateTotal(rate.VatPercent, rate.NetAmount, rate.VatAmount)), lines),
+            Totals(memo.NetAmount, memo.GrossAmount),
+            lines.Select(line => Line("CreditNoteLine", "CreditedQuantity", line))));
+    }
+
+    private static XElement Document(XName root, params object?[] content) =>
+        new(root,
+            new XAttribute(XNamespace.Xmlns + "cac", Cac),
+            new XAttribute(XNamespace.Xmlns + "cbc", Cbc),
+            Basic("CustomizationID", "urn:cen.eu:en16931:2017#compliant#urn:mfin.gov.rs:srbdt:2022"),
+            content);
+
+    private static byte[] Save(XElement document)
+    {
         using var stream = new MemoryStream();
         using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false) }))
         {
@@ -78,21 +132,38 @@ internal static class EInvoiceDocument
             Aggregate("PartyTaxScheme", Basic("CompanyID", $"RS{taxId}"), VatScheme()),
             Aggregate("PartyLegalEntity", Basic("RegistrationName", name), Basic("CompanyID", registrationNo)));
 
+    private static XElement Delivery(DateOnly date) => Aggregate("Delivery", Basic("ActualDeliveryDate", Date(date)));
+
+    // A credit transfer needs its account (BR-61 of EN 16931), and the whole part is optional.
+    private static XElement? Payment(string? bankAccountNo) =>
+        bankAccountNo is null ? null : Aggregate("PaymentMeans",
+            Basic("PaymentMeansCode", CreditTransfer),
+            Aggregate("PayeeFinancialAccount", Basic("ID", bankAccountNo)));
+
+    private static XElement VatTotal(decimal vatAmount, IEnumerable<VatRateTotal> rates, IReadOnlyList<DocumentLine> lines) =>
+        Aggregate("TaxTotal", Amount("TaxAmount", vatAmount), VatSubtotals(rates, lines));
+
+    private static XElement Totals(decimal netAmount, decimal grossAmount) =>
+        Aggregate("LegalMonetaryTotal",
+            Amount("LineExtensionAmount", netAmount),
+            Amount("TaxExclusiveAmount", netAmount),
+            Amount("TaxInclusiveAmount", grossAmount),
+            Amount("PayableAmount", grossAmount));
+
     /// <summary>One for every rate, and at 0 % one for every category with its reason, of which there is one (BR-26).</summary>
-    private static IEnumerable<XElement> VatSubtotals(PostedInvoice invoice)
+    private static IEnumerable<XElement> VatSubtotals(IEnumerable<VatRateTotal> rates, IReadOnlyList<DocumentLine> lines)
     {
-        var charged = invoice.VatAmounts
+        var charged = rates
             .Where(rate => rate.VatPercent != 0)
             .OrderByDescending(rate => rate.VatPercent)
             .Select(rate => Subtotal(rate.NetAmount, rate.VatAmount, StandardCategory, rate.VatPercent));
-        var exempt = invoice.Lines
+        var exempt = lines
             .Where(line => line.VatPercent == 0)
-            .OrderBy(line => line.LineNo)
-            .GroupBy(Category)
-            .Select(lines => Subtotal(lines.Sum(line => line.NetAmount), 0, lines.Key, 0,
+            .GroupBy(line => line.Category)
+            .Select(category => Subtotal(category.Sum(line => line.NetAmount), 0, category.Key, 0,
                 // The last line has the latest text when it was corrected between two lines.
-                Basic("TaxExemptionReasonCode", lines.Last().VatExemptionCode!),
-                Basic("TaxExemptionReason", lines.Last().VatExemptionTextSr!)));
+                Basic("TaxExemptionReasonCode", category.Last().VatExemptionCode!),
+                Basic("TaxExemptionReason", category.Last().VatExemptionText!)));
         return charged.Concat(exempt);
     }
 
@@ -102,23 +173,16 @@ internal static class EInvoiceDocument
             Amount("TaxAmount", vatAmount),
             Aggregate("TaxCategory", Basic("ID", category), Basic("Percent", Number(percent)), reason, VatScheme()));
 
-    private static XElement Line(PostedInvoiceLine line) =>
-        Aggregate("InvoiceLine",
+    private static XElement Line(string name, string quantityName, DocumentLine line) =>
+        Aggregate(name,
             Basic("ID", line.LineNo.ToString(CultureInfo.InvariantCulture)),
-            new XElement(Cbc + "InvoicedQuantity",
-                new XAttribute("unitCode", line.UnitOfMeasureOfficialCode ?? throw Missing(line, "unit of measure")), Number(line.Quantity)),
+            new XElement(Cbc + quantityName, new XAttribute("unitCode", line.Unit), Number(line.Quantity)),
             Amount("LineExtensionAmount", line.NetAmount),
             Aggregate("Item",
                 Basic("Name", line.ItemName),
                 Aggregate("SellersItemIdentification", Basic("ID", line.Sku)),
-                Aggregate("ClassifiedTaxCategory", Basic("ID", Category(line)), Basic("Percent", Number(line.VatPercent)), VatScheme())),
+                Aggregate("ClassifiedTaxCategory", Basic("ID", line.Category), Basic("Percent", Number(line.VatPercent)), VatScheme())),
             Aggregate("Price", Amount("PriceAmount", line.UnitPrice)));
-
-    private static string Category(PostedInvoiceLine line) =>
-        line.VatPercent != 0 ? StandardCategory : line.VatExemptionCategory ?? throw Missing(line, "VAT category");
-
-    /// <summary>An invoice is not posted without it (BR-23, BR-25), and one from before has no submission.</summary>
-    private static InvalidOperationException Missing(PostedInvoiceLine line, string what) => new($"Line {line.LineNo} has no {what}.");
 
     private static XElement VatScheme() => Aggregate("TaxScheme", Basic("ID", "VAT"));
 

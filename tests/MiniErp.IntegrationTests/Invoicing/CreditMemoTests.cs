@@ -72,6 +72,7 @@ public class CreditMemoTests(ApiFactory api)
         var read = (await posted.Finance.GetFromJsonAsync<CreditMemo>(response.Headers.Location, Ct))!;
         read.ShouldBeEquivalentTo(memo);
 
+        await ConfirmCorrectionAsync(posted, memo);
         var orderNow = await _orders.ReadOrderAsync(posted.Company, posted.OrderId);
         (await InvoiceAsync(posted.Finance, orderNow, null, (orderNow.Lines[0].Id, 3m))).StatusCode.ShouldBe(HttpStatusCode.Created);
         (await ReadInvoicedAsync(posted)).Status.ShouldBe("Invoiced");
@@ -116,7 +117,8 @@ public class CreditMemoTests(ApiFactory api)
     {
         var posted = await PostInvoiceAsync((10m, 100m, "Standard"));
         await ReadAsync(await CreditAsync(posted, Price(1, 5m)));
-        await ReadAsync(await CreditAsync(posted, Quantity(1, 3m)));
+        var memo = await ReadAsync(await CreditAsync(posted, Quantity(1, 3m)));
+        await ConfirmCorrectionAsync(posted, memo);
 
         var order = await _orders.ReadOrderAsync(posted.Company, posted.OrderId);
         var again = await InvoiceAsync(posted.Finance, order, null, (order.Lines[0].Id, 3m));
@@ -166,7 +168,7 @@ public class CreditMemoTests(ApiFactory api)
     {
         var posted = await PostInvoiceAsync((10m, 100m, "Standard"));
         await SetStatusAsync(posted, "Rejected");
-        await ReadAsync(await CreditAsync(posted, Quantity(1, 10m)));
+        await ConfirmCorrectionAsync(posted, await ReadAsync(await CreditAsync(posted, Quantity(1, 10m))));
         var terms = await posted.Finance.PostAsJsonAsync("/api/sales/payment-terms", new { code = "NET30", name = "30 days", dueDays = 30 }, Ct);
         var paymentTermsId = (await terms.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         using var admin = api.CreateClientFor(posted.Company.Tenant, "Admin");
@@ -192,6 +194,7 @@ public class CreditMemoTests(ApiFactory api)
         var posted = await PostInvoiceAsync(company, order);
 
         var memo = await ReadAsync(await CreditAsync(posted, Quantity(1, 4m)));
+        await ConfirmCorrectionAsync(posted, memo);
         order = await _orders.ReadOrderAsync(company, order.Id);
         var again = await InvoiceAsync(posted.Finance, order, null, (order.Lines[0].Id, 4m));
 
@@ -560,7 +563,14 @@ public class CreditMemoTests(ApiFactory api)
 
     /// <summary>As if SEF or the buyer had answered. How a submission gets there is in <see cref="EInvoiceTests"/>.</summary>
     private Task SetStatusAsync(Posted posted, string status) =>
-        _invoices.ExecuteAsOwnerAsync($"UPDATE invoicing.e_invoice_submissions SET status = '{status}' WHERE invoice_id = @id AND tenant_id = @tenant", posted.InvoiceId, posted.Company);
+        _invoices.ExecuteAsOwnerAsync($"UPDATE invoicing.e_invoice_submissions SET status = '{status}' WHERE id = @id AND tenant_id = @tenant", posted.InvoiceId, posted.Company);
+
+    /// <summary>As if SEF had taken the correction: only then can the goods be invoiced again (BR-34).</summary>
+    private Task ConfirmCorrectionAsync(Posted posted, CreditMemo memo) =>
+        _invoices.ExecuteAsOwnerAsync("""
+            UPDATE invoicing.e_invoice_submissions SET status = CASE kind WHEN 'Cancellation' THEN 'Cancelled' ELSE 'Sent' END
+            WHERE credit_memo_id = @id AND tenant_id = @tenant
+            """, memo.Id, posted.Company);
 
     private static async Task<string?> StatusAsync(Posted posted) =>
         (await posted.Finance.GetFromJsonAsync<JsonElement>($"/api/invoicing/invoices/{posted.InvoiceId}/e-invoice", Ct)).GetProperty("status").GetString();
