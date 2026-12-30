@@ -285,9 +285,9 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 
 ### Phase 4: Production readiness and a client
 
-**Not started.** The steps, in this order:
+**In progress.** The steps, in this order:
 
-1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator; metrics such as orders released and invoice submission latency; the tenant id and the user id in the logs (§9).
+1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator; metrics such as orders released and invoice submission latency; the tenant id and the user id in the logs (§9; *built*).
 2. **Load test, first run** with k6, before the protection of step 3, and a limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. This run sets the limit, and the maintainer sets the speed limit of the second run from its numbers. Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
 3. **Protection:**
    - Rate limiting.
@@ -329,7 +329,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 |---|---|
 | **Testing** | Business rules are covered by tests whose names carry the rule id. Every endpoint has integration tests against real PostgreSQL (Testcontainers). Concurrency rules (BR-02, BR-09) have parallel tests. No mocks of the database. Unit tests on the domain are planned for logic that grows beyond what an endpoint test covers well; phase 1 has none. |
 | **Isolation** | Every tenant-scoped endpoint has a cross-tenant test (BR-13). |
-| **Observability** | Structured logs carry the trace id, tenant id and user id (tenant id and user id are not added yet). OpenTelemetry traces and metrics. `/health/live` and `/health/ready`. |
+| **Observability** | Structured logs carry the trace id, tenant id and user id; those of background work carry the tenant id and the id of the outbox message. OpenTelemetry traces and metrics. `/health/live` and `/health/ready`. |
 | **Security** | No secrets in the repo: local secrets come from `.env` (git-ignored) with a committed `.env.example`. Dependencies, including transitive ones, are checked for known vulnerabilities on every restore by NuGet Audit (the .NET 10 SDK default for `net10.0`: `NuGetAuditMode` `all`, `NuGetAuditLevel` `low`), and `TreatWarningsAsErrors` turns a finding (`NU1901`-`NU1904`) into an error, so `dotnet restore` and `dotnet build` fail, locally and in the CI restore step. Checked 2026-11-15 with throwaway projects using the repository's `global.json` and `Directory.Build.props`: a direct and a transitive vulnerable package each failed restore and `build --no-restore` with `error NU1903`. |
 | **Local start** | A fresh clone runs with Docker and the .NET SDK only. Seed data gives a working demo within a minute. |
 | **Documentation** | README (what, why, how to run, architecture diagram); ADRs for every significant decision; this specification kept current. |

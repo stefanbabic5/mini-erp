@@ -272,8 +272,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn
    depends on the snake_case naming convention.
-4. **Two requirements of specification §9 are not met yet** (§9 says so): unit tests
-   on the domain, and tenant and user id in the logs. Places where documents say more
+4. **One requirement of specification §9 is not met yet** (§9 says so): unit tests
+   on the domain. Places where documents say more
    than the code does are tracked in mini-erp-docs-and-writing §7.
 5. *(Resolved 2026-12-23 by ADR-0012: the migrator is the separate step; the API never
    migrates.)* **Migrations run at start-up in Development only.** `Program.cs` said other

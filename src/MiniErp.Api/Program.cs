@@ -46,12 +46,17 @@ var app = builder.Build();
 // The API never changes the database schema: it connects as the application role, and
 // MiniErp.Migrator applies the migrations as the owner role beforehand (ADR-0012).
 
+// Every log entry of a request says for which tenant and user it was written. First, so that the entry about an
+// unhandled exception does too.
+app.UseLogScopeOfRequest();
+
 // Unhandled exceptions become a 500 Problem Details response without internal details;
 // error status codes without a body (404, 401, 403) get a Problem Details body too.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
 app.UseAuthentication();
+app.UseUserInLogs();
 app.UseAuthorization();
 app.UseIdempotencyKeys();
 

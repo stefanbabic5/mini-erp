@@ -42,6 +42,9 @@ internal sealed class OutboxProcessor(
             return false;
         }
 
+        // Like the entries of a request, which carry the tenant and the user of the token.
+        using var logScope = logger.BeginScope(new Dictionary<string, object?> { ["TenantId"] = message.TenantId, ["OutboxMessageId"] = message.Id });
+
         // Not the scope of the handler: whatever it left unsaved in its DbContexts must not be saved with the end
         // of the attempt.
         await using var scope = CreateScopeFor(message);
