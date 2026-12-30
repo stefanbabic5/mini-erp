@@ -18,6 +18,21 @@ public interface ISalesOrderInvoicing
     /// <see cref="OrderLineToInvoice.QuantityToInvoice"/> at that version (BR-05).
     /// </summary>
     Task<bool> TryInvoiceAsync(OrderToInvoice toInvoice, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The first step of a credit memo: gives the order a new version and keeps it locked until the transaction ends, so
+    /// no other invoice or credit memo of it can be posted meanwhile, also when only a price is credited (BR-31). It must
+    /// be called inside a cross-module transaction (ADR-0013). False, with nothing changed, when the order is not at
+    /// <paramref name="expectedVersion"/>.
+    /// </summary>
+    Task<bool> TryLockForCreditAsync(Guid orderId, uint expectedVersion, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records that the given quantities, by order line id, are not invoiced any more, so they can be invoiced again
+    /// (BR-31). After <see cref="TryLockForCreditAsync"/>, in the same transaction. The caller sees to it that no more is
+    /// credited than was invoiced.
+    /// </summary>
+    Task CreditAsync(Guid orderId, IReadOnlyDictionary<Guid, decimal> quantities, CancellationToken cancellationToken);
 }
 
 /// <summary>The order's number, version (its ETag), its copy of the customer (BR-08) and its payment terms, with all of its lines.</summary>

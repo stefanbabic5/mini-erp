@@ -3,6 +3,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using MiniErp.Invoicing.CreditMemos;
+using MiniErp.Invoicing.CreditMemos.Pdf;
 using MiniErp.Invoicing.EInvoicing;
 using MiniErp.Invoicing.Invoices;
 using MiniErp.Invoicing.Invoices.Pdf;
@@ -26,6 +28,7 @@ public static class InvoicingModule
         services.AddModuleDbContext<InvoicingDbContext>();
         services.TryAddSingleton<HtmlToPdf>();
         services.AddSingleton<InvoicePdf>();
+        services.AddSingleton<CreditMemoPdf>();
         return services;
     }
 
@@ -70,6 +73,7 @@ public static class InvoicingModule
     {
         endpoints.MapModuleGroup(Name)
             .MapInvoiceEndpoints()
+            .MapCreditMemoEndpoints()
             .MapEInvoiceEndpoints()
             .MapEInvoiceStatusEndpoints()
             .MapEInvoicingKeyEndpoints();

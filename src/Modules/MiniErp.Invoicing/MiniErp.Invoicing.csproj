@@ -16,8 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The layout of the printed invoice (ADR-0017). -->
+    <!-- The layouts of the printed documents (ADR-0017). -->
     <EmbeddedResource Include="Invoices\Pdf\InvoiceLayout.html" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="CreditMemos\Pdf\CreditMemoLayout.html" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

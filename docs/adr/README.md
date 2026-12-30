@@ -30,6 +30,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0022](0022-items-know-that-they-were-posted.md) | An item knows that it was posted, so its unit of measure stays | Accepted |
 | [0023](0023-sending-stops-while-sef-does-not-answer.md) | Sending e-invoices stops while SEF does not answer | Accepted |
 | [0024](0024-buyer-decisions-are-read-once-a-day.md) | The buyers' decisions are read once a day | Accepted |
+| [0025](0025-credit-memos-correct-a-posted-invoice.md) | Credit memos correct a posted invoice | Proposed |
 
 ## Template
 

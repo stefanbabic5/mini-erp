@@ -95,6 +95,11 @@ public class IdempotentEndpointsTests(ApiFactory api)
         await new InvoiceTestData(api).ExecuteAsOwnerAsync(
             "UPDATE invoicing.e_invoice_submissions SET status = 'Accepted' WHERE invoice_id = @id AND tenant_id = @tenant", invoiceId, new(tenant, warehouseId, customerId));
         await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/e-invoice/check-status", $"/api/invoicing/invoices/{invoiceId}/e-invoice/check-status", null, null);
+
+        // Without the stored key the repeat would answer 412: the credit memo changed the order.
+        using var invoiced = await client.GetAsync($"{Orders}/{orderId}", Ct);
+        await RepeatAsync(client, "/api/invoicing/invoices/{id:guid}/credit-memos", $"/api/invoicing/invoices/{invoiceId}/credit-memos", invoiced.Headers.ETag!.Tag,
+            new { reason = "Returned", lines = new[] { new { invoiceLineNo = 1, quantity = 0.25m } } });
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);
@@ -109,7 +114,7 @@ public class IdempotentEndpointsTests(ApiFactory api)
         var balance = await StockTestData.BalanceAsync(client, warehouseId, itemId);
         (balance.OnHand, balance.Reserved).ShouldBe((7m, 0m));
         (await JsonAsync(await client.GetAsync(Orders, Ct)))!["orders"]!.AsArray().Count.ShouldBe(2);
-        (await JsonAsync(await client.GetAsync($"{Orders}/{orderId}", Ct)))!["lines"]![0]!["quantityInvoiced"]!.GetValue<decimal>().ShouldBe(1m);
+        (await JsonAsync(await client.GetAsync($"{Orders}/{orderId}", Ct)))!["lines"]![0]!["quantityInvoiced"]!.GetValue<decimal>().ShouldBe(0.75m);
     }
 
     // An empty 204 looks the same whether it was stored or the work was done again, so blocking and

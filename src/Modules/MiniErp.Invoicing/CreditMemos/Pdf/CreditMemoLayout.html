@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<!--
+  The layout of a printed credit memo: HTML and CSS with Liquid placeholders, filled from CreditMemoPdfModel.
+  Every value is encoded, so a name can never become HTML. Nothing is loaded from the network or the disk (HtmlToPdf in Platform).
+-->
+<html lang="{{ Labels.Language }}">
+<head>
+<meta charset="utf-8">
+<title>{{ Labels.CreditMemo }} {{ No }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 15mm 15mm 20mm 15mm;
+    @bottom-left { content: "{{ Labels.CreditMemo }} {{ No }}"; font-family: "Noto Sans"; font-size: 8pt; color: #555; }
+    @bottom-right { content: "{{ Labels.Page }} " counter(page) " {{ Labels.PageOf }} " counter(pages); font-family: "Noto Sans"; font-size: 8pt; color: #555; }
+  }
+  body { font-family: "Noto Sans"; font-size: 9pt; line-height: 1.35; color: #000; margin: 0; }
+  .logo { float: right; margin: 0 0 0 5mm; max-width: 60mm; max-height: 20mm; }
+  h1 { font-size: 18pt; margin: 0 0 2mm 0; }
+  h2 { font-size: 8pt; font-weight: bold; color: #555; margin: 0 0 1mm 0; }
+  p { margin: 0; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; }
+  .parties { clear: both; table-layout: fixed; margin: 6mm 0; }
+  .parties td { padding: 0 5mm 0 0; vertical-align: top; }
+  .name { font-size: 11pt; font-weight: bold; }
+  .grid th { font-size: 8pt; text-align: left; padding: 1.5mm; border-bottom: 1px solid #000; background: #eee; }
+  .grid td { padding: 1.5mm; border-bottom: 1px solid #ccc; vertical-align: top; overflow-wrap: anywhere; }
+  .grid tr { break-inside: avoid; }
+  .grid .number { text-align: right; }
+  .lines { table-layout: fixed; }
+  .totals { break-inside: avoid; } /* the credited total stays on the page of the totals */
+  .summary { width: 100mm; margin: 6mm 0 0 auto; }
+  .summary .total td { font-weight: bold; }
+  .credited { font-size: 12pt; font-weight: bold; text-align: right; margin: 3mm 1.5mm 0 0; }
+  .exemptions { margin-top: 6mm; }
+</style>
+</head>
+<body>
+  {% if Logo != "" %}<img class="logo" src="{{ Logo }}">{% endif %}
+  <h1>{{ Labels.CreditMemo }} {{ No }}</h1>
+  <p>{{ Labels.IssueDate }}: {{ IssueDate }}</p>
+  {% if PlaceOfIssue != "" %}<p>{{ Labels.PlaceOfIssue }}: {{ PlaceOfIssue }}</p>{% endif %}
+  <p>{{ Labels.ForInvoice }}: {{ InvoiceNo }} {{ Labels.InvoiceDated }} {{ InvoiceDate }}</p>
+  <p>{{ Labels.Reason }}: {{ Reason }}</p>
+
+  <table class="parties">
+    <tr>
+      <td>
+        <h2>{{ Labels.Seller }}</h2>
+        <p class="name">{{ Seller.Name }}</p>
+        <p>{{ Seller.Address }}</p>
+        {% if Seller.City != "" %}<p>{{ Seller.City }}</p>{% endif %}
+        <p>{{ Labels.TaxId }}: {{ Seller.TaxId }}</p>
+        <p>{{ Labels.RegistrationNo }}: {{ Seller.RegistrationNo }}</p>
+      </td>
+      <td>
+        <h2>{{ Labels.Customer }}</h2>
+        <p class="name">{{ Customer.Name }}</p>
+        <p>{{ Customer.Address }}</p>
+        {% if Customer.City != "" %}<p>{{ Customer.City }}</p>{% endif %}
+        <p>{{ Labels.TaxId }}: {{ Customer.TaxId }}</p>
+        {% if Customer.RegistrationNo != "" %}<p>{{ Labels.RegistrationNo }}: {{ Customer.RegistrationNo }}</p>{% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <table class="grid lines">
+    <colgroup>
+      <col style="width: 10mm"><col style="width: 26mm"><col><col style="width: 27mm">
+      <col style="width: 29mm"><col style="width: 12mm"><col style="width: 36mm">
+    </colgroup>
+    <thead>
+      <tr>
+        <th class="number">{{ Labels.LineNo }}</th>
+        <th>{{ Labels.Sku }}</th>
+        <th>{{ Labels.ItemName }}</th>
+        <th class="number">{{ Labels.Quantity }}</th>
+        <th class="number">{{ Labels.UnitPrice }}</th>
+        <th class="number">{{ Labels.Vat }}</th>
+        <th class="number">{{ Labels.NetAmount }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for line in Lines %}
+      <tr>
+        <td class="number">{{ line.LineNo }}</td>
+        <td>{{ line.Sku }}</td>
+        <td>{{ line.ItemName }}</td>
+        <td class="number">{{ line.Quantity }}</td>
+        <td class="number">{{ line.UnitPrice }}</td>
+        <td class="number">{{ line.VatPercent }}</td>
+        <td class="number">{{ line.NetAmount }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="totals">
+  <table class="grid summary">
+    <thead>
+      <tr>
+        <th>{{ Labels.VatRate }}</th>
+        <th class="number">{{ Labels.NetAmount }}</th>
+        <th class="number">{{ Labels.VatAmount }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rate in VatAmounts %}
+      <tr>
+        <td>{{ rate.VatPercent }}</td>
+        <td class="number">{{ rate.NetAmount }}</td>
+        <td class="number">{{ rate.VatAmount }}</td>
+      </tr>
+      {% endfor %}
+      <tr class="total">
+        <td>{{ Labels.Total }}</td>
+        <td class="number">{{ NetAmount }}</td>
+        <td class="number">{{ VatAmount }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="credited">{{ Labels.TotalCredited }}: {{ GrossAmount }}</p>
+  </div>
+
+  {% if VatExemptions.size > 0 %}
+  <div class="exemptions">
+    <h2>{{ Labels.VatExemption }}</h2>
+    {% for exemption in VatExemptions %}
+    <p>{{ exemption.Text }} ({{ exemption.Code }}), {{ Labels.VatExemptionLines }}: {{ exemption.Lines }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+</body>
+</html>

@@ -59,6 +59,10 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["invoicing.e_invoice_status_readings"] = "SELECT, INSERT, UPDATE",
         ["invoicing.e_invoice_submissions"] = "SELECT, INSERT, UPDATE",
         ["invoicing.e_invoicing_keys"] = "SELECT, INSERT, UPDATE",
+        ["invoicing.posted_credit_memo_line_shipments"] = "SELECT, INSERT",
+        ["invoicing.posted_credit_memo_lines"] = "SELECT, INSERT",
+        ["invoicing.posted_credit_memo_vat_amounts"] = "SELECT, INSERT",
+        ["invoicing.posted_credit_memos"] = "SELECT, INSERT",
         ["invoicing.posted_invoice_line_shipments"] = "SELECT, INSERT",
         ["invoicing.posted_invoice_lines"] = "SELECT, INSERT",
         ["invoicing.posted_invoice_vat_amounts"] = "SELECT, INSERT",
@@ -210,7 +214,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task BR06_the_database_refuses_to_update_or_delete_posted_invoices()
+    public async Task BR06_the_database_refuses_to_update_or_delete_posted_invoices_and_credit_memos()
     {
         var orders = new SalesOrderTestData(api);
         var company = await orders.CreateCompanyAsync();
@@ -221,14 +225,21 @@ public class DatabasePrivilegeTests(ApiFactory api)
             "/api/platform/company",
             new { name = "Prodavac d.o.o.", taxId = "101134702", registrationNo = "17162543", address = "Ulica 2", postalCode = "21000", city = "Novi Sad" },
             Ct)).IsSuccessStatusCode.ShouldBeTrue();
-        (await SalesOrderTestData.SendAsync(
+        var invoice = await SalesOrderTestData.SendAsync(
             admin, HttpMethod.Post, $"{SalesOrderTestData.OrdersUrl}/{order.Id}/invoices", order.ETag,
-            SalesOrderTestData.ShipmentBody((order.Lines[0].Id, 1m)))).StatusCode.ShouldBe(HttpStatusCode.Created);
+            SalesOrderTestData.ShipmentBody((order.Lines[0].Id, 1m)));
+        invoice.StatusCode.ShouldBe(HttpStatusCode.Created);
+        order = await orders.ReadOrderAsync(company, order.Id);
+        (await SalesOrderTestData.SendAsync(
+            admin, HttpMethod.Post, $"{invoice.Headers.Location}/credit-memos", order.ETag,
+            new { reason = "Wrong", lines = new[] { new { invoiceLineNo = 1, quantity = 1m } } })).StatusCode.ShouldBe(HttpStatusCode.Created);
 
         foreach (var (table, column) in new[]
         {
             ("posted_invoices", "vat_amount"), ("posted_invoice_lines", "quantity"),
             ("posted_invoice_vat_amounts", "vat_amount"), ("posted_invoice_line_shipments", "quantity"),
+            ("posted_credit_memos", "vat_amount"), ("posted_credit_memo_lines", "quantity"),
+            ("posted_credit_memo_vat_amounts", "vat_amount"), ("posted_credit_memo_line_shipments", "quantity"),
         })
         {
             await ShouldBeRefusedAsync($"UPDATE invoicing.{table} SET {column} = {column} + 1 WHERE tenant_id = @tenant", company.Tenant);

@@ -22,7 +22,7 @@ internal enum SalesOrderStatus
     /// <summary>Nothing is left to ship: everything has been shipped, or the rest was closed (BR-16).</summary>
     Shipped,
 
-    /// <summary>Nothing is left to ship and everything shipped is on posted invoices (BR-05). Final.</summary>
+    /// <summary>Nothing is left to ship and everything shipped is on posted invoices (BR-05). Only a credit memo makes it <see cref="Shipped"/> again (BR-31).</summary>
     Invoiced,
 
     /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
@@ -291,6 +291,26 @@ internal sealed class SalesOrder : ITenantOwned
         if (EverythingShippedIsInvoiced && _lines.All(line => line.QuantityOutstanding == 0))
         {
             Status = SalesOrderStatus.Invoiced;
+        }
+
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Takes back invoiced quantities, by line id, after a credit memo (BR-31). A finished order is shipped again, not
+    /// invoiced: the quantities can be invoiced anew. The caller has checked them against the invoice, and posts the
+    /// credit memo in the same transaction (ADR-0013).
+    /// </summary>
+    public void Credit(IReadOnlyDictionary<Guid, decimal> quantities)
+    {
+        foreach (var (lineId, quantity) in quantities)
+        {
+            _lines.Single(line => line.Id == lineId).Credit(quantity);
+        }
+
+        if (Status == SalesOrderStatus.Invoiced && !EverythingShippedIsInvoiced)
+        {
+            Status = SalesOrderStatus.Shipped;
         }
 
         UpdatedAt = DateTimeOffset.UtcNow;

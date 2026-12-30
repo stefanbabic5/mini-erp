@@ -214,6 +214,17 @@ internal static class InvoiceEndpoints
                 .Select(rows => new { rows.Key, Quantity = rows.Sum(row => row.Quantity) })
                 .ToDictionaryAsync(rows => (rows.Key.SalesOrderLineId, rows.Key.ShipmentId), rows => rows.Quantity, cancellationToken);
 
+            // What credit memos took off those invoices can be charged again (BR-31).
+            var credited = await db.CreditMemos
+                .Where(memo => memo.SalesOrderId == id)
+                .SelectMany(memo => memo.Lines)
+                .SelectMany(line => line.Shipments, (line, shipment) => new { line.SalesOrderLineId, shipment.ShipmentId, shipment.Quantity })
+                .ToListAsync(cancellationToken);
+            foreach (var shipment in credited)
+            {
+                alreadyCharged[(shipment.SalesOrderLineId, shipment.ShipmentId)] -= shipment.Quantity;
+            }
+
             var charged = order.Lines
                 .Where(line => quantities.ContainsKey(line.Id))
                 .ToDictionary(line => line.Id, line => ShipmentAllocation.Allocate(line, quantities[line.Id], alreadyCharged));

@@ -29,6 +29,9 @@ internal enum EInvoiceStatus
     /// again is safe, because it asks with the same request id.
     /// </summary>
     Unanswered,
+
+    /// <summary>The whole invoice was credited before SEF had it, so it is never sent (BR-32).</summary>
+    Withdrawn,
 }
 
 /// <summary>
@@ -114,6 +117,27 @@ internal sealed class EInvoiceSubmission : ITenantOwned
 
     /// <summary>A person can start it: nothing is being tried, and SEF does not have it as far as we know.</summary>
     public bool CanStart => Status is EInvoiceStatus.WaitingForApiKey or EInvoiceStatus.Refused or EInvoiceStatus.Unanswered;
+
+    /// <summary>
+    /// Nobody can say whether SEF has it or will have it in a moment. Also one that waits for the API key, when the key
+    /// became unreadable after a request that got no answer.
+    /// </summary>
+    public bool IsUnsettled =>
+        Status is EInvoiceStatus.Pending or EInvoiceStatus.Unanswered || (Status == EInvoiceStatus.WaitingForApiKey && RequestMayHaveArrived);
+
+    /// <summary>SEF does not have it, and gets it only when someone starts the submission.</summary>
+    public bool IsNotAtSef => !IsUnsettled && Status is EInvoiceStatus.WaitingForApiKey or EInvoiceStatus.Refused;
+
+    /// <summary>The whole invoice was credited, so there is nothing left to send (BR-32).</summary>
+    public void Withdraw(DateTimeOffset now)
+    {
+        if (!IsNotAtSef)
+        {
+            throw new InvalidOperationException($"A submission that is {Status} cannot be withdrawn.");
+        }
+
+        Change(EInvoiceStatus.Withdrawn, now);
+    }
 
     /// <summary>The message in the outbox makes the attempts.</summary>
     /// <param name="bankAccountNo">The company's main account now, for an invoice posted before it had one.</param>

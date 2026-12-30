@@ -23,6 +23,372 @@ namespace MiniErp.Invoicing.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CustomerAddress")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_address");
+
+                    b.Property<string>("CustomerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_city");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerLanguage")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("customer_language");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<string>("CustomerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("customer_postal_code");
+
+                    b.Property<string>("CustomerRegistrationNo")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("customer_registration_no");
+
+                    b.Property<string>("CustomerTaxId")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character(9)")
+                        .HasColumnName("customer_tax_id")
+                        .IsFixedLength();
+
+                    b.Property<decimal>("GrossAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gross_amount");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("InvoiceNo")
+                        .IsRequired()
+                        .HasMaxLength(35)
+                        .HasColumnType("character varying(35)")
+                        .HasColumnName("invoice_no");
+
+                    b.Property<DateOnly>("InvoicePostingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("invoice_posting_date");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("net_amount");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasMaxLength(35)
+                        .HasColumnType("character varying(35)")
+                        .HasColumnName("no");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<string>("PostedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("posted_by");
+
+                    b.Property<DateOnly>("PostingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("posting_date");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("SalesOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_id");
+
+                    b.Property<string>("SalesOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sales_order_no");
+
+                    b.Property<string>("SellerAddress")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("seller_address");
+
+                    b.Property<string>("SellerCity")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("seller_city");
+
+                    b.Property<string>("SellerName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("seller_name");
+
+                    b.Property<string>("SellerPostalCode")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("seller_postal_code");
+
+                    b.Property<string>("SellerRegistrationNo")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character(8)")
+                        .HasColumnName("seller_registration_no")
+                        .IsFixedLength();
+
+                    b.Property<string>("SellerTaxId")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character(9)")
+                        .HasColumnName("seller_tax_id")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("vat_amount");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_credit_memos");
+
+                    b.HasIndex("InvoiceId")
+                        .HasDatabaseName("ix_posted_credit_memos_invoice_id");
+
+                    b.HasIndex("SalesOrderId")
+                        .HasDatabaseName("ix_posted_credit_memos_sales_order_id");
+
+                    b.HasIndex("TenantId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_credit_memos_tenant_id_no");
+
+                    b.ToTable("posted_credit_memos", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CreditMemoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credit_memo_id");
+
+                    b.Property<Guid>("InvoiceLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_line_id");
+
+                    b.Property<int>("InvoiceLineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_line_no");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("item_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("net_amount");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("SalesOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_line_id");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UnitOfMeasureCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("unit_of_measure_code");
+
+                    b.Property<string>("UnitOfMeasureOfficialCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("unit_of_measure_official_code");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<string>("VatExemptionCategory")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("vat_exemption_category");
+
+                    b.Property<string>("VatExemptionCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("vat_exemption_code");
+
+                    b.Property<string>("VatExemptionTextEn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("vat_exemption_text_en");
+
+                    b.Property<string>("VatExemptionTextSr")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("vat_exemption_text_sr");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("vat_percent");
+
+                    b.Property<string>("VatRate")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("vat_rate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_credit_memo_lines");
+
+                    b.HasIndex("CreditMemoId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_credit_memo_lines_credit_memo_id_line_no");
+
+                    b.ToTable("posted_credit_memo_lines", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLineShipment", b =>
+                {
+                    b.Property<Guid>("CreditMemoLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credit_memo_line_id");
+
+                    b.Property<Guid>("ShipmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shipment_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("ShipmentNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("shipment_no");
+
+                    b.Property<DateTimeOffset>("ShippedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shipped_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("CreditMemoLineId", "ShipmentId")
+                        .HasName("pk_posted_credit_memo_line_shipments");
+
+                    b.ToTable("posted_credit_memo_line_shipments", "invoicing");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoVatAmount", b =>
+                {
+                    b.Property<Guid>("CreditMemoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credit_memo_id");
+
+                    b.Property<string>("VatRate")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("vat_rate");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("vat_percent");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("net_amount");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("vat_amount");
+
+                    b.HasKey("CreditMemoId", "VatRate", "VatPercent")
+                        .HasName("pk_posted_credit_memo_vat_amounts");
+
+                    b.ToTable("posted_credit_memo_vat_amounts", "invoicing");
+                });
+
             modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -570,6 +936,46 @@ namespace MiniErp.Invoicing.Migrations
                     b.ToTable("posted_invoice_vat_amounts", "invoicing");
                 });
 
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.Invoices.PostedInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_credit_memos_posted_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLine", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("CreditMemoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_credit_memo_lines_posted_credit_memos_credit_memo_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLineShipment", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLine", null)
+                        .WithMany("Shipments")
+                        .HasForeignKey("CreditMemoLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_credit_memo_line_shipments_posted_credit_memo_lines_");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoVatAmount", b =>
+                {
+                    b.HasOne("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", null)
+                        .WithMany("VatAmounts")
+                        .HasForeignKey("CreditMemoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_credit_memo_vat_amounts_posted_credit_memos_credit_m");
+                });
+
             modelBuilder.Entity("MiniErp.Invoicing.EInvoicing.EInvoiceAttempt", b =>
                 {
                     b.HasOne("MiniErp.Invoicing.EInvoicing.EInvoiceSubmission", null)
@@ -618,6 +1024,18 @@ namespace MiniErp.Invoicing.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_posted_invoice_vat_amounts_posted_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemo", b =>
+                {
+                    b.Navigation("Lines");
+
+                    b.Navigation("VatAmounts");
+                });
+
+            modelBuilder.Entity("MiniErp.Invoicing.CreditMemos.PostedCreditMemoLine", b =>
+                {
+                    b.Navigation("Shipments");
                 });
 
             modelBuilder.Entity("MiniErp.Invoicing.Invoices.PostedInvoice", b =>

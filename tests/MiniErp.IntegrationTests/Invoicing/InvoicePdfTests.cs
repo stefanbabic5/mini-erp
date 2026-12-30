@@ -118,9 +118,9 @@ public class InvoicePdfTests(ApiFactory api)
         (high.Width, high.Height).ShouldBe((5, 20));
     }
 
-    /// <summary>A language that customers may have but the invoice has no texts for would fail only when somebody prints.</summary>
+    /// <summary>A language that customers may have but a document has no texts for would fail only when somebody prints.</summary>
     [Fact]
-    public async Task An_invoice_can_be_printed_in_every_language_a_customer_can_have()
+    public async Task An_invoice_and_its_credit_memo_can_be_printed_in_every_language_a_customer_can_have()
     {
         var company = await _invoices.CreateSellerAsync();
         var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
@@ -133,6 +133,12 @@ public class InvoicePdfTests(ApiFactory api)
             var posted = await InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
 
             (await admin.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, language);
+
+            var invoiced = await _orders.ReadOrderAsync(company, order.Id);
+            var credited = await SendAsync(
+                admin, HttpMethod.Post, $"{posted.Headers.Location}/credit-memos", invoiced.ETag,
+                new { reason = "Wrong", lines = new[] { new { invoiceLineNo = 1, quantity = 1m } } });
+            (await admin.GetAsync($"{credited.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK, language);
         }
     }
 
@@ -322,7 +328,7 @@ public class InvoicePdfTests(ApiFactory api)
         (await ownerClient.GetAsync($"{posted.Headers.Location}/pdf", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private static async Task ChangeLogoAsync(HttpClient admin, HttpMethod method, byte[]? file)
+    internal static async Task ChangeLogoAsync(HttpClient admin, HttpMethod method, byte[]? file)
     {
         var etag = (await admin.GetAsync("/api/platform/company", Ct)).Headers.ETag!.Tag;
         var request = new HttpRequestMessage(method, "/api/platform/company/logo");
@@ -337,7 +343,7 @@ public class InvoicePdfTests(ApiFactory api)
     }
 
     /// <summary>The size of every picture in the PDF, in whole millimetres.</summary>
-    private static async Task<List<(int Width, int Height)>> ReadImagesAsync(HttpResponseMessage response)
+    internal static async Task<List<(int Width, int Height)>> ReadImagesAsync(HttpResponseMessage response)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var pdf = PdfDocument.Open(await response.Content.ReadAsByteArrayAsync(Ct));
