@@ -1,6 +1,6 @@
 # ADR-0025: Credit memos correct a posted invoice
 
-**Status:** Proposed · **Date:** 2026-12-30
+**Status:** Accepted · **Date:** 2026-12-30
 
 ## Context
 A posted invoice never changes (BR-06), so a mistake on it, a return of goods or a later discount needs a document of its own. Until now there was none: an invoice that the buyer rejected stayed as it was, and its order could not be invoiced again.

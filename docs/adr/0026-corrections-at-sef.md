@@ -1,6 +1,6 @@
 # ADR-0026: SEF learns of a credit memo as a cancellation or as a document of its own
 
-**Status:** Proposed · **Date:** 2026-12-30
+**Status:** Accepted · **Date:** 2026-12-30
 
 ## Context
 A credit memo corrects a posted invoice ([ADR-0025](0025-credit-memos-correct-a-posted-invoice.md)), and SEF has to learn of it, or the invoice stays valid there. SEF offers two ways, and they work differently:

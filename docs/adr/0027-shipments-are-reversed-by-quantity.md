@@ -1,6 +1,6 @@
 # ADR-0027: Shipments are reversed by quantity, with a document of their own
 
-**Status:** Proposed · **Date:** 2026-12-30
+**Status:** Accepted · **Date:** 2026-12-30
 
 ## Context
 A posted shipment never changes (BR-06), and a credit memo moves no goods ([ADR-0025](0025-credit-memos-correct-a-posted-invoice.md)). When goods come back, or a shipment was posted by mistake, the stock and the order have to follow. The ledger has had an entry type for it from the start ([ADR-0004](0004-append-only-inventory-ledger.md)).
