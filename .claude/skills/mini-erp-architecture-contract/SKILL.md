@@ -162,8 +162,10 @@ Consequences you must respect:
 
 ## 4. How a request is authorized
 
-`Program.cs` order: `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
-→ `UseAuthorization` → `UseIdempotencyKeys` → endpoints.
+`Program.cs` order: `UseLogScopeOfRequest` → `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
+→ `UseUserInLogs` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
+entry about an unhandled exception is inside it; the user is added before the authorization, so that a refused
+request is logged with its user.
 
 - No token, expired token, wrong audience, untrusted key: **401**.
 - Valid token without a valid tenant, or without the permission: **403**.

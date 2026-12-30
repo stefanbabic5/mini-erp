@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -53,6 +55,21 @@ public class TelemetryIdentityTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_refused_request_is_logged_with_its_user()
+    {
+        var logs = new CollectedLogs();
+        await using var host = Host(logs, (_, _) => { });
+        var tenant = Guid.NewGuid();
+        var token = TestTokens.For(tenant, "Warehouse");
+
+        (await SendAsync(host, token, "/api/platform/number-series")).ShouldBe(HttpStatusCode.Forbidden);
+
+        var entry = logs.Entries.First(e => e.Category.StartsWith("Microsoft.AspNetCore.Authorization", StringComparison.Ordinal));
+        entry.Scope["TenantId"].ShouldBe(tenant);
+        entry.Scope["UserId"].ShouldBe(new JsonWebToken(token).Subject);
+    }
+
+    [Fact]
     public async Task A_request_without_a_token_is_logged_without_them()
     {
         var logs = new CollectedLogs();
@@ -85,29 +102,57 @@ public class TelemetryIdentityTests(ApiFactory api)
     {
         var logs = new CollectedLogs();
         using var factory = LoggerFactory.Create(builder => builder.AddProvider(logs));
-        var type = $"Test-{Guid.NewGuid()}";
         var tenant = Guid.NewGuid();
-        var message = new OutboxMessage(type, "{}", DateTimeOffset.UtcNow);
-        await using (var scope = TenantScope.For(api, tenant))
-        {
-            var db = scope.Get<PlatformDbContext>();
-            db.OutboxMessages.Add(message);
-            await db.SaveChangesAsync(Ct);
-        }
+        var message = await AddMessageAsync(tenant);
 
-        var processor = new OutboxProcessor(
-            api.Services.GetRequiredService<IServiceScopeFactory>(),
-            [new OutboxHandlerRegistration(type, _ => new Handler(factory.CreateLogger("Handler")))],
-            TimeProvider.System,
-            Options.Create(new OutboxOptions()),
-            factory.CreateLogger<OutboxProcessor>());
-
-        (await processor.ProcessNextAsync(Ct)).ShouldBeTrue();
+        (await Processor(api.Services, message.Type, factory).ProcessNextAsync(Ct)).ShouldBeTrue();
 
         // Of the handler, and of the processor about the failed attempt.
         logs.Entries.Select(entry => entry.Category).ShouldBe(["Handler", typeof(OutboxProcessor).FullName!]);
         logs.Entries.ShouldAllBe(entry => entry.Scope["TenantId"]!.Equals(tenant) && entry.Scope["OutboxMessageId"]!.Equals(message.Id));
     }
+
+    /// <summary>The dispatcher logs this failure too, but it does not know the message.</summary>
+    [Fact]
+    public async Task An_attempt_whose_end_cannot_be_saved_is_logged_with_the_tenant_and_the_message()
+    {
+        var logs = new CollectedLogs();
+        using var factory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+        await using var host = api.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<PlatformDbContext>(options => options.AddInterceptors(new FailingSave()))));
+        var tenant = Guid.NewGuid();
+        var message = await AddMessageAsync(tenant);
+
+        await Should.ThrowAsync<IOException>(() => Processor(host.Services, message.Type, factory).ProcessNextAsync(Ct));
+
+        var entry = logs.Entries.Single(e => e.Message.Contains("could not be saved", StringComparison.Ordinal));
+        entry.Level.ShouldBe(LogLevel.Error);
+        (entry.Scope["TenantId"], entry.Scope["OutboxMessageId"]).ShouldBe((tenant, message.Id));
+    }
+
+    private sealed class FailingSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new IOException("The database is gone.");
+    }
+
+    private async Task<OutboxMessage> AddMessageAsync(Guid tenant)
+    {
+        var message = new OutboxMessage($"Test-{Guid.NewGuid()}", "{}", DateTimeOffset.UtcNow);
+        await using var scope = TenantScope.For(api, tenant);
+        var db = scope.Get<PlatformDbContext>();
+        db.OutboxMessages.Add(message);
+        await db.SaveChangesAsync(Ct);
+        return message;
+    }
+
+    private static OutboxProcessor Processor(IServiceProvider services, string type, ILoggerFactory logs) => new(
+        services.GetRequiredService<IServiceScopeFactory>(),
+        [new OutboxHandlerRegistration(type, _ => new Handler(logs.CreateLogger("Handler")))],
+        TimeProvider.System,
+        Options.Create(new OutboxOptions()),
+        logs.CreateLogger<OutboxProcessor>());
 
     private sealed class Handler(ILogger logger) : IOutboxHandler
     {
@@ -126,7 +171,7 @@ public class TelemetryIdentityTests(ApiFactory api)
                 .AddSingleton<ILoggerProvider>(logs)
                 .AddSingleton<IStartupFilter>(new LastMiddleware(handle))));
 
-    private static async Task<HttpStatusCode> SendAsync(WebApplicationFactory<Program> host, string? token)
+    private static async Task<HttpStatusCode> SendAsync(WebApplicationFactory<Program> host, string? token, string url = "/no-such-endpoint")
     {
         using var client = host.CreateClient();
         if (token is not null)
@@ -134,7 +179,7 @@ public class TelemetryIdentityTests(ApiFactory api)
             client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         }
 
-        return (await client.GetAsync("/no-such-endpoint", Ct)).StatusCode;
+        return (await client.GetAsync(url, Ct)).StatusCode;
     }
 
     /// <summary>Middleware that a start-up filter adds after <c>next</c> runs behind the pipeline of Program.cs.</summary>
