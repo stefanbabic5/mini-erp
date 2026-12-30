@@ -67,7 +67,7 @@ change. A skill never overrides `CLAUDE.md`, the specification or an ADR.
 | New package, image or tool | the licence next to it (a comment in `Directory.Packages.props` or `compose.yaml`; for a tool, in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s layout); a row in the PR's package table; specification §10 if it is a technology choice; an ADR only if it changes the architecture or is an exception to ADR-0007 (mini-erp-change-control §2) |
 | New module, project or top-level file | `CLAUDE.md` "Repository layout"; `README.md` architecture diagram if the picture changes |
 | New command, port or URL | `CLAUDE.md` "Commands" and its URL table; `README.md` quick start if a visitor needs it |
-| A phase finishes | specification §8 (dated "Done" note, as phase 1 has); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: the maintainer's go-ahead first; mini-erp-claims-and-evidence §1) |
+| A phase finishes | specification §8 (dated "Done" note, as the finished phases have); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: the maintainer's go-ahead first; mini-erp-claims-and-evidence §1) |
 | A decision changes | a new ADR; old ADR's status line; `docs/adr/README.md` index; every document that described the old decision |
 | A question is settled | specification §11 (a row; the decision date is in the column header), removed from §12 |
 | A skill or an agent is added, renamed or removed | `CLAUDE.md`: a skill in "Skill library" (the inventory and the planned list), an agent in "Repository layout" and in the working agreement that uses it |
@@ -146,8 +146,8 @@ as ADR-0010 does ("This is an exception to ADR-0007, recorded here").
   the last row. Ids are never reused or renumbered, even if a rule is dropped.
 - **Permissions (§2)**: the table is the contract; `PermissionMatrixTests` holds the
   same table in code.
-- **Domain model (§4)**: field lists per entity. It describes all phases, so many
-  entities there do not exist in code yet. Do not read it as a description of the code.
+- **Domain model (§4)**: field lists per entity. Every entity in it is in code since
+  phase 3 (checked 2026-12-30). An entity that is only planned is marked so.
 - Sections: §1 purpose, goals and non-goals; §2 roles and permissions; §3 modules; §4
   domain model; §5 sales order lifecycle; §6 business rules; §7 API conventions; §8
   phases; §9 non-functional requirements; §10 technology; §11 resolved questions; §12
@@ -223,7 +223,13 @@ not about the people who work on it or how they work.
 
 ## 7. Known disagreements between documents and code
 
-**None known on 2026-12-23.** The last one was resolved together with ADR-0012:
+One is open:
+
+| Document says | Reality (2026-12-30) |
+|---|---|
+| Specification §9, "Local start": seed data gives a working demo within a minute | only the Keycloak users and their two tenants are seeded; the company, items, customers and stock have to be entered |
+
+The last one that was resolved, together with ADR-0012:
 
 | Was | Resolved by |
 |---|---|
