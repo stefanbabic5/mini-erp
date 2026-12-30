@@ -84,6 +84,7 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             message.HasIndex(m => new { m.TenantId, m.Id }).HasFilter("failed_at IS NOT NULL").HasDatabaseName("ix_outbox_messages_failed");
             message.Property(m => m.Type).HasMaxLength(OutboxMessage.MaxTypeLength);
             message.Property(m => m.Payload).HasColumnType("jsonb");
+            message.Property(m => m.TraceParent).HasMaxLength(OutboxMessage.TraceParentLength);
             message.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
             message.Property(m => m.Version).IsRowVersion();
         });

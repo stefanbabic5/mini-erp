@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -41,7 +42,13 @@ public static class DatabaseRegistration
                 $"in appsettings.Development.json or the ConnectionStrings__{connectionStringName} environment variable.");
         }
 
-        services.AddNpgsqlDataSource(connectionString);
+        // Only commands that belong to a request or to a message become spans. The dispatcher looks for messages every few
+        // seconds, and a trace for every look would bury the others. An opened connection has no such filter, so it is
+        // never a span: while PostgreSQL is down, every look tries to open one.
+        services.AddNpgsqlDataSource(connectionString, dataSource => dataSource.ConfigureTracing(tracing => tracing
+            .ConfigureCommandFilter(_ => Activity.Current is not null)
+            .ConfigureBatchFilter(_ => Activity.Current is not null)
+            .EnablePhysicalOpenTracing(false)));
         services.AddSingleton<ModuleDbContextRegistry>();
         services.AddScoped<TenantSaveChangesInterceptor>();
         services.AddScoped<CrossModuleTransaction>();

@@ -130,7 +130,7 @@ public class TelemetryIdentityTests(ApiFactory api)
         (entry.Scope["TenantId"], entry.Scope["OutboxMessageId"]).ShouldBe((tenant, message.Id));
     }
 
-    private sealed class FailingSave : SaveChangesInterceptor
+    internal sealed class FailingSave : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>

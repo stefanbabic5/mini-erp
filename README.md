@@ -136,6 +136,7 @@ flowchart LR
   invoicing --> pg
   invoicing -.->|"UBL over HTTP"| simulator["E-invoice simulator<br/>(stands in for SEF)"]
   api -.->|"OTLP"| dashboard["Telemetry dashboard"]
+  simulator -.->|"OTLP"| dashboard
 ```
 
 - **Modular monolith** ([ADR-0001](docs/adr/0001-modular-monolith.md)): each module owns its PostgreSQL schema, `DbContext` and migrations, and exposes only its registration class (plus the migration classes EF Core generates); architecture tests enforce it.
@@ -160,7 +161,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | twenty-seven ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | twenty-eight ADRs, each with the rejected alternatives |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
 ## Roadmap

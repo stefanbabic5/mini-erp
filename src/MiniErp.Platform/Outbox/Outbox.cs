@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MiniErp.Platform.Database;
 
@@ -25,7 +26,11 @@ internal sealed class Outbox(PlatformDbContext db, CrossModuleTransaction transa
     public async Task AddAsync(string type, object payload, DateTimeOffset notBefore, CancellationToken cancellationToken)
     {
         await transaction.JoinAsync(db, cancellationToken);
-        db.OutboxMessages.Add(new OutboxMessage(type, JsonSerializer.Serialize(payload, JsonSerializerOptions.Web), clock.GetUtcNow(), notBefore));
+
+        // An id in the older format of .NET has no fixed length, and could be too long for the column.
+        var traceParent = Activity.Current is { IdFormat: ActivityIdFormat.W3C } span ? span.Id : null;
+        db.OutboxMessages.Add(new OutboxMessage(
+            type, JsonSerializer.Serialize(payload, JsonSerializerOptions.Web), clock.GetUtcNow(), notBefore, traceParent));
         await db.SaveChangesAsync(cancellationToken);
     }
 }

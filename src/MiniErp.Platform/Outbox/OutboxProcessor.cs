@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,8 @@ internal sealed class OutboxProcessor(
     IOptions<OutboxOptions> options,
     ILogger<OutboxProcessor> logger)
 {
+    private static readonly ActivitySource Spans = new(Telemetry.Outbox);
+
     public static readonly TimeSpan FirstPause = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan KeepProcessed = TimeSpan.FromDays(30);
 
@@ -42,6 +45,8 @@ internal sealed class OutboxProcessor(
             return false;
         }
 
+        using var span = StartSpan(message);
+
         // Like the entries of a request, which carry the tenant and the user of the token.
         using var logScope = logger.BeginScope(new Dictionary<string, object?> { ["TenantId"] = message.TenantId, ["OutboxMessageId"] = message.Id });
 
@@ -55,6 +60,7 @@ internal sealed class OutboxProcessor(
         {
             // The end of the last allowed attempt was never saved, or the limit was lowered.
             message.FailWithoutAttempt(clock.GetUtcNow());
+            span?.SetStatus(ActivityStatusCode.Error, message.LastError);
             logger.LogError("Outbox message {MessageId} of type {Type} failed: it has no attempt left.", message.Id, message.Type);
         }
         else if (await RunHandlerAsync(message, cancellationToken) is { } error)
@@ -71,6 +77,7 @@ internal sealed class OutboxProcessor(
             else
             {
                 FailAttempt(message, error);
+                span?.SetStatus(ActivityStatusCode.Error, message.LastError);
             }
         }
         else
@@ -90,6 +97,7 @@ internal sealed class OutboxProcessor(
         catch (Exception exception)
         {
             // For example PostgreSQL is down. The dispatcher logs it as well, but does not know the message.
+            span?.SetStatus(ActivityStatusCode.Error, exception.Message);
             logger.LogError(exception, "The end of attempt {Attempt} of outbox message {MessageId} could not be saved.", message.Attempts, message.Id);
             throw;
         }
@@ -146,6 +154,18 @@ internal sealed class OutboxProcessor(
             .IgnoreQueryFilters()
             .Where(message => message.ProcessedAt < before)
             .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>One span for every attempt, in the trace of the work that left the message (ADR-0028). Null when nobody listens.</summary>
+    private static Activity? StartSpan(OutboxMessage message)
+    {
+        ActivityContext.TryParse(message.TraceParent, traceState: null, isRemote: true, out var parent);
+        var span = Spans.StartActivity($"process {message.Type}", ActivityKind.Consumer, parent);
+        span?.SetTag("TenantId", message.TenantId.ToString());
+        span?.SetTag("outbox.message_id", message.Id.ToString());
+        span?.SetTag("outbox.message_type", message.Type);
+        span?.SetTag("outbox.attempt", message.Attempts);
+        return span;
     }
 
     /// <summary>A scope whose current tenant is the tenant of the message.</summary>

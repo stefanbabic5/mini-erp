@@ -51,7 +51,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` â†
 | `Authentication:Jwt:RequireHttpsMetadata` | `true` | `false` | same | defaults to `true` in code |
 | `Logging:LogLevel:Default` / `Microsoft.AspNetCore` | `Information` / `Warning` | same | ASP.NET Core logging | framework defaults |
 | `AllowedHosts` | `*` | inherited | ASP.NET Core host filtering | |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability` | no telemetry is exported (by design) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability`, one in the API and one in the simulator | no telemetry is exported (by design) |
 | `Outbox:PollInterval`, `Outbox:HandlerTimeout`, `Outbox:MaxAttempts` | not set | not set | `OutboxRegistration.AddOutboxDispatcher` (`OutboxOptions`) | defaults in code: 5 seconds, 30 seconds, 8. Times are `hh:mm:ss`, at most an hour (a bare `60` means 60 days); a value out of range stops the start-up. The lease is twice `HandlerTimeout` (ADR-0019) |
 | `EInvoicing:BaseUrl` | not set | `http://localhost:5200` (the simulator) | `InvoicingModule.AddEInvoicing` (`EInvoicingOptions`) | none: the API does not start without it. https, or http to this computer only, because the API key is in every request |
 | `EInvoicing:Timeout` | not set | not set | same | 15 seconds; `hh:mm:ss`, at most a minute. `Outbox:HandlerTimeout` must be at least 5 seconds longer, or the API does not start: requests cut off by the outbox would hide an outage of SEF (BR-29) |
@@ -106,7 +106,7 @@ environment variables, or it exits at start (reproduced 2026-11-15).
 | `launchBrowser` | `false` |
 
 `dotnet run --project src/MiniErp.Api` uses it. `--no-launch-profile` drops the whole
-profile, including the Development environment.
+profile, including the Development environment. The simulator's profile sets the same OTLP address.
 
 ## 3. Compose stack
 
@@ -220,7 +220,7 @@ change (tests, specification), not as configuration.
 | Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `PostedInvoice.cs`, `PostedCreditMemo.cs`, `PostedShipmentReversal.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs`, `VatExemptionReason.cs`, `UnitOfMeasure.cs` | SKU 20, item name 100; customer name 100, address 200, postal code 5, city 100 (`SerbianAddress.cs`), email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; VAT exemption code 30, category 2, text 500; unit of measure code 10, official code 3; reason of an adjustment, a credit memo or a shipment reversal 200; document number 20, of an invoice or a credit memo 35; posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory`, `invoicing` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
-| Telemetry service name | `ObservabilityRegistration.ServiceName` | `mini-erp-api` |
+| Telemetry service name | `ObservabilityRegistration.ServiceName`, one in the API and one in the simulator | `mini-erp-api`, `e-invoice-simulator` |
 
 A tenant's number format (prefix, digits) is **data**, not configuration: an Admin
 changes it with `PUT /api/platform/number-series/{code}`, and for a yearly series with
