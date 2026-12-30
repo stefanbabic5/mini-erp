@@ -1,6 +1,6 @@
 # ADR-0028: Traces continue through the outbox, and metrics carry no tenant
 
-**Status:** Proposed · **Date:** 2026-12-30
+**Status:** Accepted · **Date:** 2026-12-30
 
 ## Context
 A trace shows one piece of work as a tree of spans: the request, its database commands, its calls to other services. .NET passes a trace on by itself inside a process and in the headers of an HTTP request. It does not pass it on through a table: the posting of an invoice ends when it has saved a message in the outbox ([ADR-0005](0005-transactional-outbox.md)), and the dispatcher sends the invoice later, outside of any request. Without more, the posting and the submission are two traces that nothing connects, and the simulator exports nothing at all.
