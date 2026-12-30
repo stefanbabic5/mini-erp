@@ -22,6 +22,7 @@ SEF has two ways to correct an invoice, and which one is possible depends on wha
 - **Quantities only**: a later discount would have to be written as a returned quantity, which is not what happened, and the order would offer goods for invoicing that are already paid for.
 - **A quantity and a price in one line**: one line would mean two corrections, and the order in which they apply would change the amount.
 - **The order stays as it was**: simpler, but goods on an invoice with a mistake could never be charged again.
+- **A quantity that is invoiced again keeps the reduced price**: the customer would not have to be given the reduction again, but a reduction entered by mistake could never be corrected, because the wrong price would come back with every new invoice. One order line would also need several prices on one invoice. With the price of the order both mistakes can be corrected with one more document.
 - **A credit memo also returns the stock**: one step for a return, but a wrong price or a discount returns nothing, and stock would change with a document of finance.
 - **Any credit at any time, SEF informed later**: the books here and at SEF would disagree whenever SEF refuses the correction.
 - **One layout for both documents**: no repeated HTML, but every change of the invoice would have to be checked on the credit memo too.
