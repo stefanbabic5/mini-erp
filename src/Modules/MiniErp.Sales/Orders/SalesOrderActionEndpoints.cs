@@ -59,6 +59,7 @@ internal static class SalesOrderActionEndpoints
         IInventoryWarehouses warehouses,
         ICatalogItems catalogItems,
         ITenantContext tenant,
+        SalesMetrics metrics,
         HttpRequest httpRequest,
         HttpResponse response,
         CancellationToken cancellationToken)
@@ -138,6 +139,7 @@ internal static class SalesOrderActionEndpoints
             return shortages.Count > 0 ? SalesOrderProblems.InsufficientStock(shortages) : ConcurrencyHeaders.PreconditionFailed();
         }
 
+        metrics.OrderReleased();
         return ok;
     }
 

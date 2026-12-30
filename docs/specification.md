@@ -287,7 +287,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 
 **In progress.** The steps, in this order:
 
-1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator ([ADR-0028](adr/0028-traces-continue-through-the-outbox.md); *built*); metrics such as orders released and invoice submission latency; the tenant id and the user id in the logs (§9; *built*).
+1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator ([ADR-0028](adr/0028-traces-continue-through-the-outbox.md); *built*); two metrics, the orders released and the time from the posting of a document until SEF has it (*built*); the tenant id and the user id in the logs (§9; *built*).
 2. **Load test, first run** with k6, before the protection of step 3, and a limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. This run sets the limit, and the maintainer sets the speed limit of the second run from its numbers. Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
 3. **Protection:**
    - Rate limiting.
