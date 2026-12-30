@@ -162,8 +162,10 @@ Consequences you must respect:
 
 ## 4. How a request is authorized
 
-`Program.cs` order: `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
-→ `UseAuthorization` → `UseIdempotencyKeys` → endpoints.
+`Program.cs` order: `UseLogScopeOfRequest` → `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
+→ `UseUserInLogs` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
+entry about an unhandled exception is inside it; the user is added before the authorization, so that a refused
+request is logged with its user.
 
 - No token, expired token, wrong audience, untrusted key: **401**.
 - Valid token without a valid tenant, or without the permission: **403**.
@@ -272,8 +274,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn
    depends on the snake_case naming convention.
-4. **Two requirements of specification §9 are not met yet** (§9 says so): unit tests
-   on the domain, and tenant and user id in the logs. Places where documents say more
+4. **One requirement of specification §9 is not met yet** (§9 says so): unit tests
+   on the domain. Places where documents say more
    than the code does are tracked in mini-erp-docs-and-writing §7.
 5. *(Resolved 2026-12-23 by ADR-0012: the migrator is the separate step; the API never
    migrates.)* **Migrations run at start-up in Development only.** `Program.cs` said other

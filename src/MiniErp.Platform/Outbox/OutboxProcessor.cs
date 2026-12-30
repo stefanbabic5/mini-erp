@@ -42,6 +42,9 @@ internal sealed class OutboxProcessor(
             return false;
         }
 
+        // Like the entries of a request, which carry the tenant and the user of the token.
+        using var logScope = logger.BeginScope(new Dictionary<string, object?> { ["TenantId"] = message.TenantId, ["OutboxMessageId"] = message.Id });
+
         // Not the scope of the handler: whatever it left unsaved in its DbContexts must not be saved with the end
         // of the attempt.
         await using var scope = CreateScopeFor(message);
@@ -83,6 +86,12 @@ internal sealed class OutboxProcessor(
         catch (DbUpdateConcurrencyException)
         {
             logger.LogWarning("Outbox message {MessageId} was taken again before its attempt {Attempt} ended.", message.Id, message.Attempts);
+        }
+        catch (Exception exception)
+        {
+            // For example PostgreSQL is down. The dispatcher logs it as well, but does not know the message.
+            logger.LogError(exception, "The end of attempt {Attempt} of outbox message {MessageId} could not be saved.", message.Attempts, message.Id);
+            throw;
         }
 
         return true;

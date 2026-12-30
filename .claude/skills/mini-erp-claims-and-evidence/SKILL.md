@@ -122,7 +122,8 @@ unless another command is given.
 | Goods of a shipment come back in full or in parts, never more than it took out and never what an invoice charges, also when requests are sent in parallel; the balances stay exact (BR-35) | the `BR35` tests in `ShipmentReversalTests` | needs `If-Match` |
 | Free dependencies only, every package, image and tool with its licence listed | `Directory.Packages.props`, the comments in `compose.yaml`, `CLAUDE.md` "Repository layout" for `dotnet-ef` | Docker Desktop is a recorded exception (ADR-0010) |
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
-| OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | no automated test; logs do not carry tenant or user id |
+| OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | the export itself has no automated test |
+| Every log entry of a request, also about an unhandled exception, carries the tenant id and the user id; one of background work the tenant id and the message id | `TelemetryIdentityTests` | entries written outside of a request and a message (start-up, the dispatcher itself) have neither |
 
 ## 3. Claims that are not allowed yet
 
@@ -137,7 +138,6 @@ are the goals in specification §1.
 | "Row-level security" | phase 4, not built yet | policies plus a test with raw SQL |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
-| "Structured logs with tenant and user id" | the specification asks for it and marks it not in place yet | the log scope |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
 | "Complete ERP", or "e-invoicing" without naming the simulator | there is no purchasing, accounting or payments, and e-invoices go only to the simulator | never for the first; for the second an invoice accepted by the demo environment of SEF |
 | The invoice PDF "meets the VAT law" or "has everything an invoice needs" | no test and no tax adviser has checked it against the whole law; say what it shows (specification §5) | a check of every item of article 42 by someone who may confirm it |

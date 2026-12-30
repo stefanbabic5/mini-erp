@@ -1,3 +1,4 @@
+using MiniErp.Platform.Security;
 using Npgsql;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
@@ -31,8 +32,11 @@ internal static class ObservabilityRegistration
             .ConfigureResource(resource => resource.AddService(ServiceName))
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation(options =>
+                {
                     // Health probes run every few seconds; tracing them would only add noise.
-                    options.Filter = context => !context.Request.Path.StartsWithSegments("/health"))
+                    options.Filter = context => !context.Request.Path.StartsWithSegments("/health");
+                    options.EnrichWithHttpResponse = (activity, response) => RequestIdentity.AddTo(activity, response.HttpContext);
+                })
                 .AddHttpClientInstrumentation()
                 .AddNpgsql())
             .WithMetrics(metrics => metrics

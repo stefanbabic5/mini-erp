@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MiniErp.IntegrationTests.Catalog;
 using MiniErp.IntegrationTests.Sales;
+using MiniErp.Invoicing;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Outbox;
@@ -1444,6 +1445,11 @@ public partial class EInvoiceTests(ApiFactory api) : IAsyncLifetime
         await FinishAsync(company);
     }
 
+    /// <summary>Without it, the test below could fail for every value because of another setting.</summary>
+    [Fact]
+    public void The_api_starts_with_valid_settings() => StartupValidation.Validate(
+        (services, configuration) => services.AddEInvoicing(configuration).AddOutboxDispatcher(configuration), "EInvoicing:Timeout", "00:00:10");
+
     /// <summary>The API key is in every request, so it never goes unencrypted to another computer.</summary>
     [Theory]
     [InlineData("EInvoicing:BaseUrl", "")]
@@ -1455,9 +1461,8 @@ public partial class EInvoiceTests(ApiFactory api) : IAsyncLifetime
     [InlineData("Outbox:HandlerTimeout", "00:00:19")]
     public void The_api_does_not_start_with_a_wrong_setting(string setting, string value)
     {
-        using var misconfigured = api.WithWebHostBuilder(builder => builder.UseSetting(setting, value));
-
-        Should.Throw<OptionsValidationException>(() => misconfigured.Server);
+        Should.Throw<OptionsValidationException>(() => StartupValidation.Validate(
+            (services, configuration) => services.AddEInvoicing(configuration), setting, value));
     }
 
     /// <summary>Without a folder the keys would be lost with the container, and every API key with them.</summary>

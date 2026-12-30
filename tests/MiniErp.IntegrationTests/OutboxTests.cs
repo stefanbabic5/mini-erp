@@ -401,9 +401,8 @@ public class OutboxTests(ApiFactory api)
     [InlineData("MaxAttempts", "31")]
     public void The_api_does_not_start_with_a_setting_out_of_range(string setting, string value)
     {
-        using var misconfigured = api.WithWebHostBuilder(builder => builder.UseSetting($"{OutboxOptions.Section}:{setting}", value));
-
-        Should.Throw<OptionsValidationException>(() => misconfigured.Server);
+        Should.Throw<OptionsValidationException>(() => StartupValidation.Validate(
+            (services, configuration) => services.AddOutboxDispatcher(configuration), $"{OutboxOptions.Section}:{setting}", value));
     }
 
     [Fact]
