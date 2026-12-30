@@ -124,6 +124,7 @@ unless another command is given.
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | the export itself has no automated test |
 | One trace connects the posting of an invoice, its database commands, the outbox message and the request at the simulator (ADR-0028) | `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator`; `OutboxTraceTests` for repeated, postponed and planned work | work planned for later has a trace of its own |
+| Under the load of load/README.md no request failed and the data stayed right | the run of 2026-12-31, `load/verify.sql`; the limit on connections: `ConnectionLimitTests` | by hand, not in CI; on one computer |
 | The API measures the orders released and the time from the posting of a document until SEF has confirmed it | `MetricsTests`; `How_long_a_submission_took_is_measured_from_the_posting_over_all_attempts`, `Every_kind_of_document_is_measured_as_its_own`, `A_submission_whose_saving_is_repeated_is_measured_once` | the time contains every wait: for an API key, for a person, for the end of an outage |
 | Every log entry of a request, also about an unhandled exception, carries the tenant id and the user id; one of background work the tenant id and the message id | `TelemetryIdentityTests` | entries written outside of a request and a message (start-up, the dispatcher itself) have neither |
 
@@ -136,7 +137,7 @@ are the goals in specification §1.
 | Do not say | Why not | What unlocks it |
 |---|---|---|
 | "Integrates with SEF", "SEF accepts the invoices" | the simulator checks only basic fields (ADR-0020) | an invoice accepted by the demo environment of SEF |
-| "Handles N requests per second", any latency or throughput number | no load test has been run | phase 4: k6 run with the numbers and the command published |
+| "Handles N requests per second" as a property of the system | the load test ran on one computer that also ran the database and the test itself | say the numbers of load/README.md together with that computer, or measure on a server |
 | "Row-level security" | phase 4, not built yet | policies plus a test with raw SQL |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |

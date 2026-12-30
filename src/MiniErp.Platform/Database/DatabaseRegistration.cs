@@ -22,6 +22,13 @@ public static class DatabaseRegistration
     /// </summary>
     public const string ConnectionStringName = "MiniErp";
 
+    /// <summary>
+    /// How many connections one copy of the API opens at most, unless the connection string says otherwise. Far below what
+    /// PostgreSQL accepts (100), so a request waits for a free connection and is not refused. The load test chose it: with
+    /// more, invoices that wait for their number (ADR-0009) fill the pool, and everything is slower (load/README.md).
+    /// </summary>
+    private const int MaxPoolSize = 30;
+
     /// <summary>Health check tag for checks that decide whether the API can take traffic.</summary>
     public const string ReadyTag = "ready";
 
@@ -45,7 +52,8 @@ public static class DatabaseRegistration
         // Only commands that belong to a request or to a message become spans. The dispatcher looks for messages every few
         // seconds, and a trace for every look would bury the others. An opened connection has no such filter, so it is
         // never a span: while PostgreSQL is down, every look tries to open one.
-        services.AddNpgsqlDataSource(connectionString, dataSource => dataSource.ConfigureTracing(tracing => tracing
+        // The limit comes first in the connection string, because the last value of a setting counts.
+        services.AddNpgsqlDataSource($"Maximum Pool Size={MaxPoolSize};{connectionString}", dataSource => dataSource.ConfigureTracing(tracing => tracing
             .ConfigureCommandFilter(_ => Activity.Current is not null)
             .ConfigureBatchFilter(_ => Activity.Current is not null)
             .EnablePhysicalOpenTracing(false)));

@@ -1,0 +1,39 @@
+# The load test (load/README.md). Used together with ../compose.yaml, under its own project name, so the
+# database of development is not touched:
+#   docker compose -f compose.yaml -f load/compose.yaml -p mini-erp-load ...
+
+services:
+  # Orders, shipments and invoices of a year, for both tenants.
+  history:
+    # PostgreSQL licence
+    image: postgres:18.7-alpine
+    profiles: [load]
+    environment: &owner
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-mini_erp}
+      PGUSER: ${POSTGRES_USER:-mini_erp}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-mini_erp_dev}
+    volumes: &files
+      - ./load:/load:ro
+    command: psql -X -v ON_ERROR_STOP=1 -v orders=${HISTORY_ORDERS:-100000} -f /load/history.sql
+
+  # Is the data still right after the load? Fails when one of the checks does.
+  verify:
+    # PostgreSQL licence
+    image: postgres:18.7-alpine
+    profiles: [load]
+    environment: *owner
+    volumes: *files
+    command: psql -X -v ON_ERROR_STOP=1 -f /load/verify.sql
+
+  locust:
+    # MIT
+    image: locustio/locust:2.49.0
+    profiles: [load]
+    environment:
+      RATES: ${RATES:-5}
+      STEP_SECONDS: ${STEP_SECONDS:-60}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes: *files
+    command: -f /load/locustfile.py --headless --users 1 --host http://host.docker.internal:5100 --only-summary
