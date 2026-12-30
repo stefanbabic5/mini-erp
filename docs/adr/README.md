@@ -32,6 +32,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0024](0024-buyer-decisions-are-read-once-a-day.md) | The buyers' decisions are read once a day | Accepted |
 | [0025](0025-credit-memos-correct-a-posted-invoice.md) | Credit memos correct a posted invoice | Proposed |
 | [0026](0026-corrections-at-sef.md) | SEF learns of a credit memo as a cancellation or as a document of its own | Proposed |
+| [0027](0027-shipments-are-reversed-by-quantity.md) | Shipments are reversed by quantity, with a document of their own | Proposed |
 
 ## Template
 

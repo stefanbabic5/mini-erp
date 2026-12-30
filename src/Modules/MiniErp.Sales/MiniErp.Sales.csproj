@@ -14,9 +14,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\MiniErp.Platform\MiniErp.Platform.csproj" />
     <ProjectReference Include="..\MiniErp.Sales.Contracts\MiniErp.Sales.Contracts.csproj" />
-    <!-- Other modules only through their contracts (ADR-0011): the item on an order line, the order's warehouse. -->
+    <!-- Other modules only through their contracts (ADR-0011): the item on an order line, the order's warehouse, what is invoiced of a shipment. -->
     <ProjectReference Include="..\MiniErp.Catalog.Contracts\MiniErp.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\MiniErp.Inventory.Contracts\MiniErp.Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\MiniErp.Invoicing.Contracts\MiniErp.Invoicing.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

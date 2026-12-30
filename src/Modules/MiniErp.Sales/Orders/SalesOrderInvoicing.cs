@@ -15,13 +15,15 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
             return null;
         }
 
-        // A shipment posted after the order was read is not a problem: it also changed the order's version, so
+        // A shipment or a reversal posted after the order was read is not a problem: it also changed the order's version, so
         // TryInvoiceAsync refuses.
         var shipments = await db.Shipments.AsNoTracking()
             .Include(s => s.Lines)
             .Where(s => s.SalesOrderId == orderId)
             .OrderBy(s => s.PostedAt).ThenBy(s => s.Id)
             .ToListAsync(cancellationToken);
+
+        var reversed = await Shipments.ReversedQuantities.OfOrderAsync(db, orderId, cancellationToken);
 
         // Lines from before a rule existed (BR-23, BR-25). They are shipped, so nobody can remove them and add them again.
         var incompleteItemIds = order.Lines.Where(IsIncomplete).Select(line => line.ItemId).ToList();
@@ -57,7 +59,7 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
                     VatExemptionOf(line, items),
                     UnitOf(line, items),
                     line.QuantityToInvoice,
-                    ShippedOf(line, shipments)))
+                    ShippedOf(line, shipments, reversed)))
                 .ToList());
     }
 
@@ -145,10 +147,14 @@ internal sealed class SalesOrderInvoicing(SalesDbContext db, CrossModuleTransact
         return items.GetValueOrDefault(line.ItemId)?.UnitOfMeasure is { } unit ? new OrderLineUnitOfMeasure(unit.Code, unit.OfficialCode) : null;
     }
 
-    private static List<ShippedQuantity> ShippedOf(SalesOrderLine line, List<Shipments.PostedShipment> shipments) =>
+    /// <summary>What the shipments took of the line, and how much of it came back (BR-35).</summary>
+    private static List<ShippedQuantity> ShippedOf(
+        SalesOrderLine line, List<Shipments.PostedShipment> shipments, Dictionary<Guid, decimal> reversed) =>
         shipments
             .SelectMany(shipment => shipment.Lines
                 .Where(shipped => shipped.SalesOrderLineId == line.Id)
-                .Select(shipped => new ShippedQuantity(shipment.Id, shipment.No, shipment.PostedAt, shipped.Quantity)))
+                .Select(shipped => (Line: shipped, Reversed: reversed.GetValueOrDefault(shipped.Id)))
+                .Select(shipped => new ShippedQuantity(
+                    shipment.Id, shipment.No, shipment.PostedAt, shipped.Line.Quantity - shipped.Reversed, shipped.Reversed)))
             .ToList();
 }

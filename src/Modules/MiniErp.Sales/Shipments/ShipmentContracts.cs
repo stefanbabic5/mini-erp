@@ -9,7 +9,7 @@ internal sealed record PostShipmentRequest(IReadOnlyList<PostShipmentLineRequest
 internal sealed record PostShipmentLineRequest(Guid? SalesOrderLineId, decimal? Quantity);
 
 internal sealed record ShipmentLineResponse(
-    int LineNo, Guid SalesOrderLineId, Guid ItemId, string Sku, string ItemName, decimal Quantity);
+    int LineNo, Guid SalesOrderLineId, Guid ItemId, string Sku, string ItemName, decimal Quantity, decimal QuantityReversed);
 
 internal sealed record ShipmentResponse(
     Guid Id,
@@ -28,7 +28,9 @@ internal sealed record ShipmentResponse(
     IReadOnlyList<ShipmentLineResponse> Lines)
 {
     /// <summary>The shipment must be read together with its lines.</summary>
-    public static ShipmentResponse From(PostedShipment shipment) => new(
+    /// <param name="shipment">The posted shipment.</param>
+    /// <param name="reversed">What came back of it, by the id of its line (<see cref="ReversedQuantities"/>).</param>
+    public static ShipmentResponse From(PostedShipment shipment, IReadOnlyDictionary<Guid, decimal> reversed) => new(
         shipment.Id,
         shipment.No,
         shipment.SalesOrderId,
@@ -44,6 +46,6 @@ internal sealed record ShipmentResponse(
         shipment.PostedBy,
         shipment.Lines
             .OrderBy(line => line.LineNo)
-            .Select(line => new ShipmentLineResponse(line.LineNo, line.SalesOrderLineId, line.ItemId, line.Sku, line.ItemName, line.Quantity))
+            .Select(line => new ShipmentLineResponse(line.LineNo, line.SalesOrderLineId, line.ItemId, line.Sku, line.ItemName, line.Quantity, reversed.GetValueOrDefault(line.Id)))
             .ToList());
 }

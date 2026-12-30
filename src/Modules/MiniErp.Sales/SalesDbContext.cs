@@ -27,6 +27,8 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
 
     public DbSet<PostedShipment> Shipments => Set<PostedShipment>();
 
+    public DbSet<PostedShipmentReversal> ShipmentReversals => Set<PostedShipmentReversal>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Customer>(customer =>
@@ -148,6 +150,33 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, I
             line.HasIndex(l => new { l.ShipmentId, l.LineNo }).IsUnique();
             // An order line that has been shipped cannot be deleted.
             line.HasOne<SalesOrderLine>().WithMany().HasForeignKey(l => l.SalesOrderLineId).OnDelete(DeleteBehavior.Restrict);
+            line.Property(l => l.Sku).HasMaxLength(SalesOrderLine.MaxSkuLength);
+            line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
+            line.Property(l => l.Quantity).HasPrecision(18, 3);
+        });
+
+        modelBuilder.Entity<PostedShipmentReversal>(reversal =>
+        {
+            reversal.ToTable("posted_shipment_reversals");
+            reversal.HasKey(r => r.Id);
+            reversal.HasIndex(r => new { r.TenantId, r.No }).IsUnique();
+            reversal.HasOne<PostedShipment>().WithMany().HasForeignKey(r => r.ShipmentId).OnDelete(DeleteBehavior.Restrict);
+            reversal.HasOne<SalesOrder>().WithMany().HasForeignKey(r => r.SalesOrderId).OnDelete(DeleteBehavior.Restrict);
+            reversal.Property(r => r.No).HasMaxLength(PostedShipmentReversal.MaxNoLength);
+            reversal.Property(r => r.ShipmentNo).HasMaxLength(PostedShipment.MaxNoLength);
+            reversal.Property(r => r.SalesOrderNo).HasMaxLength(SalesOrder.MaxNoLength);
+            reversal.Property(r => r.Reason).HasMaxLength(PostedShipmentReversal.MaxReasonLength);
+            reversal.Property(r => r.PostedBy).HasMaxLength(PostedShipment.MaxPostedByLength);
+            reversal.HasMany(r => r.Lines).WithOne().HasForeignKey(l => l.ReversalId).OnDelete(DeleteBehavior.Restrict);
+            reversal.Navigation(r => r.Lines).HasField("_lines");
+        });
+
+        modelBuilder.Entity<PostedShipmentReversalLine>(line =>
+        {
+            line.ToTable("posted_shipment_reversal_lines");
+            line.HasKey(l => l.Id);
+            line.HasIndex(l => new { l.ReversalId, l.LineNo }).IsUnique();
+            line.HasOne<PostedShipmentLine>().WithMany().HasForeignKey(l => l.ShipmentLineId).OnDelete(DeleteBehavior.Restrict);
             line.Property(l => l.Sku).HasMaxLength(SalesOrderLine.MaxSkuLength);
             line.Property(l => l.ItemName).HasMaxLength(SalesOrderLine.MaxItemNameLength);
             line.Property(l => l.Quantity).HasPrecision(18, 3);

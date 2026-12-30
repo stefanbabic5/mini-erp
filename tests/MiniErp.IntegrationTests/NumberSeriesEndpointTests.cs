@@ -26,7 +26,7 @@ public class NumberSeriesEndpointTests(ApiFactory api)
         var series = await admin.GetFromJsonAsync<Series[]>(Url, TestContext.Current.CancellationToken);
 
         series.ShouldNotBeNull();
-        series.Select(s => s.Code).ShouldBe(["ADJ", "CM", "CUST", "INV", "RCPT", "SHIP", "SO"]);
+        series.Select(s => s.Code).ShouldBe(["ADJ", "CM", "CUST", "INV", "RCPT", "SHIP", "SHIPR", "SO"]);
         var year = BusinessCalendar.Today(TimeProvider.System).Year;
         series.Single(s => s.Code == "CUST").ShouldBe(new Series("CUST", null, "CUST-", 5, 0, "CUST-00001"));
         series.Single(s => s.Code == "CM").ShouldBe(new Series("CM", year, "CM-", 5, 0, $"CM-{year % 100:D2}-00001"));

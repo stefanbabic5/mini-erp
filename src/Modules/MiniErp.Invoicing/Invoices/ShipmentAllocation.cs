@@ -5,9 +5,19 @@ namespace MiniErp.Invoicing.Invoices;
 /// <summary>Which shipments an invoice line charges.</summary>
 internal static class ShipmentAllocation
 {
-    /// <summary>How much of the order line can be charged now.</summary>
+    /// <summary>
+    /// How much of the order line can be charged now: what the earlier invoices left of its shipments, less the returned
+    /// goods that they still charge. Whatever was shipped instead of those waits until the old invoice is corrected (BR-34).
+    /// </summary>
     public static decimal Free(OrderLineToInvoice orderLine, IReadOnlyDictionary<(Guid OrderLineId, Guid ShipmentId), decimal> alreadyCharged) =>
-        orderLine.Shipments.Sum(shipment => Left(orderLine, shipment, alreadyCharged));
+        Math.Max(0, orderLine.Shipments.Sum(shipment =>
+            Left(orderLine, shipment, alreadyCharged) - ReturnedButCharged(orderLine, shipment, alreadyCharged)));
+
+    // At most what came back, so without a reversal goods that count twice after a late rejection (see Left) do not hold back
+    // new ones. After a reversal the two cannot be told apart, and new goods wait until a person settles the case (ADR-0027).
+    private static decimal ReturnedButCharged(
+        OrderLineToInvoice orderLine, ShippedQuantity shipment, IReadOnlyDictionary<(Guid OrderLineId, Guid ShipmentId), decimal> alreadyCharged) =>
+        Math.Clamp(alreadyCharged.GetValueOrDefault((orderLine.Id, shipment.ShipmentId)) - shipment.Quantity, 0, shipment.QuantityReversed);
 
     // Not less than nothing: goods that were invoiced again count twice when the buyer rejects their credit memo afterwards.
     private static decimal Left(

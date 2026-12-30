@@ -13,7 +13,7 @@ internal enum SalesOrderStatus
     /// <summary>Lines can be added, changed and removed; nothing is reserved.</summary>
     Draft,
 
-    /// <summary>The whole quantity of every line is reserved; lines cannot be changed (BR-07).</summary>
+    /// <summary>The whole quantity of every line is reserved, also after everything shipped came back (BR-35); lines cannot be changed (BR-07).</summary>
     Released,
 
     /// <summary>Some of the quantity has been shipped; the rest stays reserved (BR-16).</summary>
@@ -25,7 +25,7 @@ internal enum SalesOrderStatus
     /// <summary>Nothing is left to ship and everything shipped is on posted invoices (BR-05). Only a credit memo makes it <see cref="Shipped"/> again (BR-31).</summary>
     Invoiced,
 
-    /// <summary>Ended without a shipment; nothing is reserved. Final: a new order is needed instead.</summary>
+    /// <summary>Ended with nothing delivered; nothing is reserved. Final: a new order is needed instead.</summary>
     Cancelled,
 }
 
@@ -274,6 +274,36 @@ internal sealed class SalesOrder : ITenantOwned
         Status = _lines.All(line => line.QuantityOutstanding == 0) ? SalesOrderStatus.Shipped : SalesOrderStatus.PartiallyShipped;
         UpdatedAt = DateTimeOffset.UtcNow;
         return shipment;
+    }
+
+    /// <summary>
+    /// The remainder was closed (BR-16). Then nothing is outstanding and something is closed on at least one line, and it
+    /// stays so. It is about the whole order, also about a line that was shipped whole.
+    /// </summary>
+    public bool IsRemainderClosed => _lines.Any(line => line.QuantityClosed > 0);
+
+    /// <summary>
+    /// Takes back shipped quantities, by line id (BR-35). They wait to be shipped again, or are closed when the remainder
+    /// was. With nothing delivered any more the order is as before its first shipment, or has ended. The caller has checked
+    /// that they are not invoiced (BR-05), and brings the stock back in the same transaction (ADR-0013).
+    /// </summary>
+    public void Reverse(IReadOnlyDictionary<Guid, decimal> quantities)
+    {
+        var isClosed = IsRemainderClosed;
+        foreach (var (lineId, quantity) in quantities)
+        {
+            _lines.Single(line => line.Id == lineId).Reverse(quantity, isClosed);
+        }
+
+        var isAnythingShipped = _lines.Any(line => line.QuantityShipped > 0);
+        Status = (isClosed, isAnythingShipped) switch
+        {
+            (false, true) => SalesOrderStatus.PartiallyShipped,
+            (false, false) => SalesOrderStatus.Released,
+            (true, true) => EverythingShippedIsInvoiced ? SalesOrderStatus.Invoiced : SalesOrderStatus.Shipped,
+            (true, false) => SalesOrderStatus.Cancelled,
+        };
+        UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     /// <summary>

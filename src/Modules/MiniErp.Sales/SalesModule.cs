@@ -34,7 +34,8 @@ public static class SalesModule
             .MapSalesOrderEndpoints()
             .MapSalesOrderLineEndpoints()
             .MapSalesOrderActionEndpoints()
-            .MapShipmentEndpoints();
+            .MapShipmentEndpoints()
+            .MapShipmentReversalEndpoints();
 
         return endpoints;
     }

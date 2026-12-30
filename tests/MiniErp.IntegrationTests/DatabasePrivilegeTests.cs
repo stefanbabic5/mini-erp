@@ -77,6 +77,8 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",
         ["sales.payment_terms"] = "SELECT, INSERT, UPDATE",
         ["sales.posted_shipment_lines"] = "SELECT, INSERT",
+        ["sales.posted_shipment_reversal_lines"] = "SELECT, INSERT",
+        ["sales.posted_shipment_reversals"] = "SELECT, INSERT",
         ["sales.posted_shipments"] = "SELECT, INSERT",
         ["sales.sales_order_lines"] = "SELECT, INSERT, UPDATE, DELETE",
         ["sales.sales_orders"] = "SELECT, INSERT, UPDATE",
@@ -202,8 +204,16 @@ public class DatabasePrivilegeTests(ApiFactory api)
         var bolt = await orders.CreateItemWithStockAsync(company, "BOLT", 5m);
         var order = await orders.CreateReleasedOrderAsync(company, (bolt, 1m));
         using var admin = api.CreateClientFor(company.Tenant, "Admin");
-        (await SalesOrderTestData.ShipAsync(admin, order, (order.Lines[0].Id, 1m))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var shipped = await SalesOrderTestData.ShipAsync(admin, order, (order.Lines[0].Id, 1m));
+        shipped.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await SalesOrderTestData.SendAsync(
+            admin, HttpMethod.Post, $"{shipped.Headers.Location}/reversals", (await orders.ReadOrderAsync(company, order.Id)).ETag,
+            new { reason = "Returned", lines = new[] { new { shipmentLineNo = 1, quantity = 1m } } })).StatusCode.ShouldBe(HttpStatusCode.Created);
 
+        await ShouldBeRefusedAsync("UPDATE sales.posted_shipment_reversals SET reason = 'another reason' WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("DELETE FROM sales.posted_shipment_reversals WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("UPDATE sales.posted_shipment_reversal_lines SET quantity = quantity + 1 WHERE tenant_id = @tenant", company.Tenant);
+        await ShouldBeRefusedAsync("DELETE FROM sales.posted_shipment_reversal_lines WHERE tenant_id = @tenant", company.Tenant);
         await ShouldBeRefusedAsync("UPDATE sales.posted_shipments SET customer_name = 'someone else' WHERE tenant_id = @tenant", company.Tenant);
         await ShouldBeRefusedAsync("DELETE FROM sales.posted_shipments WHERE tenant_id = @tenant", company.Tenant);
         await ShouldBeRefusedAsync("UPDATE sales.posted_shipment_lines SET quantity = quantity + 1 WHERE tenant_id = @tenant", company.Tenant);

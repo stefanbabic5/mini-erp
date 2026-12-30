@@ -110,6 +110,12 @@ public class IdempotentEndpointsTests(ApiFactory api)
             await RepeatAsync(client, $"/api/invoicing/credit-memos/{{id:guid}}/e-invoice/{action}", $"/api/invoicing/credit-memos/{creditMemoId}/e-invoice/{action}", null, null);
         }
 
+        // Of the 2 shipped, 0.75 are still invoiced.
+        var shipmentId = (await JsonAsync(await client.GetAsync($"/api/invoicing/invoices/{invoiceId}", Ct)))!["lines"]![0]!["shipments"]![0]!["shipmentId"]!.GetValue<Guid>();
+        using var credited = await client.GetAsync($"{Orders}/{orderId}", Ct);
+        await RepeatAsync(client, "/api/sales/shipments/{id:guid}/reversals", $"/api/sales/shipments/{shipmentId}/reversals", credited.Headers.ETag!.Tag,
+            new { reason = "Returned", lines = new[] { new { shipmentLineNo = 1, quantity = 0.5m } } });
+
         await RepeatOnOrderAsync(client, orderId, "/close-remainder", null);
         var cancelledId = await RepeatAsync(client, $"{Orders}/", Orders, null, new { customerId, warehouseId });
         await RepeatOnOrderAsync(client, cancelledId, "/cancel", null);
@@ -120,9 +126,9 @@ public class IdempotentEndpointsTests(ApiFactory api)
 
         _repeated.Order(StringComparer.Ordinal).ShouldBe(Posts.Select(endpoint => endpoint.RoutePattern.RawText!).Order(StringComparer.Ordinal));
 
-        // Received 10, 1 written off, 2 shipped, the other 3 of the order given back.
+        // Received 10, 1 written off, 2 shipped and 0.5 of them back, the rest of the order given back.
         var balance = await StockTestData.BalanceAsync(client, warehouseId, itemId);
-        (balance.OnHand, balance.Reserved).ShouldBe((7m, 0m));
+        (balance.OnHand, balance.Reserved).ShouldBe((7.5m, 0m));
         (await JsonAsync(await client.GetAsync(Orders, Ct)))!["orders"]!.AsArray().Count.ShouldBe(2);
         (await JsonAsync(await client.GetAsync($"{Orders}/{orderId}", Ct)))!["lines"]![0]!["quantityInvoiced"]!.GetValue<decimal>().ShouldBe(0.75m);
     }

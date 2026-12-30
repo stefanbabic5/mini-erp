@@ -10,6 +10,7 @@
     <Project Path="src/Modules/MiniErp.Catalog.Contracts/MiniErp.Catalog.Contracts.csproj" />
     <Project Path="src/Modules/MiniErp.Inventory.Contracts/MiniErp.Inventory.Contracts.csproj" />
     <Project Path="src/Modules/MiniErp.Inventory/MiniErp.Inventory.csproj" />
+    <Project Path="src/Modules/MiniErp.Invoicing.Contracts/MiniErp.Invoicing.Contracts.csproj" />
     <Project Path="src/Modules/MiniErp.Invoicing/MiniErp.Invoicing.csproj" />
     <Project Path="src/Modules/MiniErp.Sales.Contracts/MiniErp.Sales.Contracts.csproj" />
     <Project Path="src/Modules/MiniErp.Sales/MiniErp.Sales.csproj" />

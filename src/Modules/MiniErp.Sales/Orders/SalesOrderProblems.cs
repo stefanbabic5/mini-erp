@@ -60,6 +60,10 @@ internal static class SalesOrderProblems
                     .ToList(),
             });
 
+    /// <summary>The same code as Inventory's own answer when a balance would not fit its column.</summary>
+    public static ProblemHttpResult StockOutOfRange() =>
+        Conflict("inventory.quantity_out_of_range", "The stock of an item would exceed the largest quantity that can be stored.", "The goods cannot be taken back into this stock.");
+
     /// <summary>Every attempt met a concurrent change of the same stock (ADR-0008).</summary>
     public static ProblemHttpResult ConcurrentStockUpdate() =>
         Conflict("inventory.concurrent_update", "The stock was changed by others at the same time.", "Repeat the request.");

@@ -4,6 +4,7 @@ using MiniErp.Catalog.Contracts;
 using MiniErp.Inventory;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Invoicing;
+using MiniErp.Invoicing.Contracts;
 using MiniErp.Platform;
 using MiniErp.Sales;
 using MiniErp.Sales.Contracts;
@@ -41,6 +42,7 @@ internal static class Modules
         ["Catalog"] = typeof(ICatalogItems).Assembly,
         ["Inventory"] = typeof(IInventoryWarehouses).Assembly,
         ["Sales"] = typeof(ISalesOrderInvoicing).Assembly,
+        ["Invoicing"] = typeof(IInvoicedShipments).Assembly,
     };
 
     /// <summary>Module names in the shape xUnit needs for a <c>[Theory]</c>.</summary>

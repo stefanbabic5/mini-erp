@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using MiniErp.Invoicing.Contracts;
 using MiniErp.Invoicing.CreditMemos;
 using MiniErp.Invoicing.CreditMemos.Pdf;
 using MiniErp.Invoicing.EInvoicing;
@@ -26,6 +27,7 @@ public static class InvoicingModule
     public static IServiceCollection AddInvoicingModule(this IServiceCollection services)
     {
         services.AddModuleDbContext<InvoicingDbContext>();
+        services.AddScoped<IInvoicedShipments, InvoicedShipments>();
         services.TryAddSingleton<HtmlToPdf>();
         services.AddSingleton<InvoicePdf>();
         services.AddSingleton<CreditMemoPdf>();

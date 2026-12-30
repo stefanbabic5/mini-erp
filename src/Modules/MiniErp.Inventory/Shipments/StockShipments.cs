@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Inventory.Ledger;
+using MiniErp.Inventory.Reservations;
 using MiniErp.Platform.Database;
 
 namespace MiniErp.Inventory.Shipments;
@@ -10,6 +11,8 @@ internal sealed class StockShipments(InventoryDbContext db, CrossModuleTransacti
 {
     /// <summary>The document type on the ledger entries. The document itself lives in Sales.</summary>
     private const string DocumentType = "Shipment";
+
+    private const string ReversalDocumentType = "ShipmentReversal";
 
     public async Task PostAsync(StockShipment shipment, CancellationToken cancellationToken)
     {
@@ -52,6 +55,40 @@ internal sealed class StockShipments(InventoryDbContext db, CrossModuleTransacti
 
         // A balance changed since it was read above throws DbUpdateConcurrencyException; the cross-module
         // transaction then repeats the whole unit of work (ADR-0008).
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task ReverseAsync(StockShipmentReversal reversal, CancellationToken cancellationToken)
+    {
+        await transaction.JoinAsync(db, cancellationToken);
+
+        db.LedgerEntries.AddRange(reversal.Lines.Select(line => new InventoryLedgerEntry(
+            line.ItemId, reversal.WarehouseId, LedgerEntryType.ShipmentReversal, line.Quantity,
+            ReversalDocumentType, reversal.DocumentNo, reversal.PostedAt, reversal.PostedBy)));
+
+        if (reversal.IsReservedAgain)
+        {
+            var lineIds = reversal.Lines.Select(line => line.SalesOrderLineId).ToList();
+            var reservations = await db.Reservations
+                .Where(reservation => lineIds.Contains(reservation.SalesOrderLineId))
+                .ToDictionaryAsync(reservation => reservation.SalesOrderLineId, cancellationToken);
+            foreach (var line in reversal.Lines)
+            {
+                if (reservations.TryGetValue(line.SalesOrderLineId, out var reservation))
+                {
+                    reservation.TakeBack(line.Quantity);
+                }
+                else
+                {
+                    db.Reservations.Add(new Reservation(line.ItemId, reversal.WarehouseId, line.SalesOrderLineId, line.Quantity));
+                }
+            }
+        }
+
+        await StockBalances.TakeBackAsync(
+            db, reversal.WarehouseId, reversal.Lines.Select(line => (line.ItemId, line.Quantity)), reversal.IsReservedAgain, cancellationToken);
+
+        // A concurrent change of a balance repeats the whole unit of work, as in PostAsync.
         await db.SaveChangesAsync(cancellationToken);
     }
 }

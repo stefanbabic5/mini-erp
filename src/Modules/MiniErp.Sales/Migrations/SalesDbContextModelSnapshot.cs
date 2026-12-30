@@ -589,6 +589,144 @@ namespace MiniErp.Sales.Migrations
                     b.ToTable("posted_shipment_lines", "sales");
                 });
 
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentReversal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("No")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("no");
+
+                    b.Property<DateTimeOffset>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<string>("PostedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("posted_by");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("SalesOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_id");
+
+                    b.Property<string>("SalesOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sales_order_no");
+
+                    b.Property<Guid>("ShipmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shipment_id");
+
+                    b.Property<string>("ShipmentNo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("shipment_no");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_shipment_reversals");
+
+                    b.HasIndex("SalesOrderId")
+                        .HasDatabaseName("ix_posted_shipment_reversals_sales_order_id");
+
+                    b.HasIndex("ShipmentId")
+                        .HasDatabaseName("ix_posted_shipment_reversals_shipment_id");
+
+                    b.HasIndex("TenantId", "No")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_shipment_reversals_tenant_id_no");
+
+                    b.ToTable("posted_shipment_reversals", "sales");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentReversalLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("item_name");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("ReversalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversal_id");
+
+                    b.Property<Guid>("SalesOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sales_order_line_id");
+
+                    b.Property<Guid>("ShipmentLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shipment_line_id");
+
+                    b.Property<int>("ShipmentLineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("shipment_line_no");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sku");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_posted_shipment_reversal_lines");
+
+                    b.HasIndex("ShipmentLineId")
+                        .HasDatabaseName("ix_posted_shipment_reversal_lines_shipment_line_id");
+
+                    b.HasIndex("ReversalId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_posted_shipment_reversal_lines_reversal_id_line_no");
+
+                    b.ToTable("posted_shipment_reversal_lines", "sales");
+                });
+
             modelBuilder.Entity("MiniErp.Sales.Customers.Customer", b =>
                 {
                     b.HasOne("MiniErp.Sales.Payments.PaymentTerms", null)
@@ -652,12 +790,51 @@ namespace MiniErp.Sales.Migrations
                         .HasConstraintName("fk_posted_shipment_lines_posted_shipments_shipment_id");
                 });
 
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentReversal", b =>
+                {
+                    b.HasOne("MiniErp.Sales.Orders.SalesOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SalesOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_reversals_sales_orders_sales_order_id");
+
+                    b.HasOne("MiniErp.Sales.Shipments.PostedShipment", null)
+                        .WithMany()
+                        .HasForeignKey("ShipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_reversals_posted_shipments_shipment_id");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentReversalLine", b =>
+                {
+                    b.HasOne("MiniErp.Sales.Shipments.PostedShipmentReversal", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("ReversalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_reversal_lines_posted_shipment_reversals_re");
+
+                    b.HasOne("MiniErp.Sales.Shipments.PostedShipmentLine", null)
+                        .WithMany()
+                        .HasForeignKey("ShipmentLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_posted_shipment_reversal_lines_posted_shipment_lines_shipme");
+                });
+
             modelBuilder.Entity("MiniErp.Sales.Orders.SalesOrder", b =>
                 {
                     b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipment", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("MiniErp.Sales.Shipments.PostedShipmentReversal", b =>
                 {
                     b.Navigation("Lines");
                 });
