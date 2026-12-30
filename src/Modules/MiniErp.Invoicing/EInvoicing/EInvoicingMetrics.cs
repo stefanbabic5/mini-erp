@@ -9,7 +9,7 @@ internal sealed class EInvoicingMetrics(IMeterFactory meters)
     private readonly Histogram<double> _submissionDuration = meters.Create($"{Telemetry.Prefix}Invoicing").CreateHistogram(
         "mini_erp.invoicing.submission_duration",
         "s",
-        "From the posting of a document until SEF has it, over all attempts and pauses.",
+        "From the posting of a document until SEF has confirmed it, over all attempts and pauses.",
         tags: null,
         // From one quick attempt to a week without an API key: the default limits are meant for milliseconds.
         new InstrumentAdvice<double> { HistogramBucketBoundaries = [1, 5, 10, 30, 60, 300, 900, 3600, 14400, 86400, 604800] });

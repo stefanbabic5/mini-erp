@@ -13,7 +13,7 @@ Telemetry also has to say which tenant it is about. Logs, traces and metrics dif
 - **Database commands outside of a request or a message are not traced.** The dispatcher looks for messages every 5 seconds, which would be 720 traces an hour that say nothing. Opened connections are never spans, because Npgsql cannot filter them.
 - **The simulator exports its own logs and traces**, with its own registration: it shares no code with mini-erp ([ADR-0020](0020-e-invoice-simulator.md)).
 - **Logs and the spans of requests and attempts carry the tenant id, metrics do not.**
-- **Proof:** `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator` (the simulator listens on a real port, because the header is added only by the real HTTP handler of .NET), `OutboxTraceTests` and `TelemetryIdentityTests`.
+- **Proof:** `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator` (the simulator listens on a real port, because the header is added only by the real HTTP handler of .NET), `OutboxTraceTests` and `TelemetryIdentityTests`; for the metrics `MetricsTests` and `How_long_a_submission_took_is_measured_from_the_posting_over_all_attempts`.
 
 ## Alternatives considered
 - **A new trace for every attempt, with a link to the request**: what the conventions of OpenTelemetry suggest for messages that are processed in batches. Here every message comes from one request and is processed alone, and a reader would have to follow the link by hand.
