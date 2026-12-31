@@ -223,8 +223,11 @@ are listed in `CLAUDE.md`; the recipe is mini-erp-add-feature §7.
 
 ## 6. Decided but not built
 
-Nothing today: the last one, row-level security, was built on 2026-12-31 (ADR-0031). A decision that is accepted before its code
-gets a row here, and is not described as existing.
+A decision that is accepted before its code gets a row here, and is not described as existing.
+
+| Topic | ADR | What is missing |
+|---|---|---|
+| The UI, built with Angular | [0032](../../../docs/adr/0032-angular-for-the-ui.md) | All of it: phase 4, step 7 (specification §8), which also says what is decided about its login, containers, languages and tests |
 
 ### Open design questions
 
