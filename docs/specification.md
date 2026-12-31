@@ -288,7 +288,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 **In progress.** The steps, in this order:
 
 1. **Traces and metrics:** one trace across HTTP → database → outbox → simulator ([ADR-0028](adr/0028-traces-continue-through-the-outbox.md); *built*); two metrics, the orders released and the time from the posting of a document until SEF has confirmed it (*built*); the tenant id and the user id in the logs (§9; *built*).
-2. **Load test, first run** with k6, before the protection of step 3, and a limit on the API's connection pool below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. Today both are at their default of 100, and PostgreSQL keeps a few of its own for superusers. This run sets the limit, and the maintainer sets the speed limit of the second run from its numbers. Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
+2. **Load test, first run** with Locust ([load/README.md](../load/README.md); *built*, run on 2026-12-31), before the protection of step 3 and over the documents of a year, 100,000 orders. It looks for the limit first and then holds one rate below it. It set the limit on the API's connections: 30 for one copy of the API, below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. From its numbers came the speed limit of the second run: at 40 orders a second, held for a minute three times, 95% of the requests are answered within 100 ms each time (29 to 51 ms in the first run). Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
 3. **Protection:**
    - Rate limiting.
    - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log). It will be on by default; only an Admin will turn it off or on, for the whole tenant, and every such switch will be recorded, also while the trail is off. Posted documents record who posted them in either case.
@@ -301,7 +301,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 A hosted demo on a free tier stays optional; whether it is made is decided at the end of the phase.
 
 **Acceptance** (two checks are made by hand, as marked; everything else is to be tested in CI):
-- Load test, by hand, because the speed of shared CI machines varies from run to run; its command is published. No request ends with a 5xx or is refused by the rate limiting, stock and what is available are never negative, every balance equals the sum of its ledger entries, and invoice numbers have no gaps and no duplicates. The second run also stays within the speed limit set after the first one.
+- Load test, by hand, because the speed of shared CI machines varies from run to run; its command is published. No request ends with a 5xx or is refused by the rate limiting, stock and what is available are never negative, every balance equals the sum of its ledger entries, and invoice numbers have no gaps and no duplicates. The second run also stays within the speed limit: 95% of the requests within 100 ms at 40 orders a second.
 - One trace connects the request that posts an invoice, its database work, the outbox message and the request at the simulator. The logs of a request carry the tenant id and the user id. Releasing an order and submitting an invoice change their metrics.
 - A client over the rate limit gets 429.
 - The audit trail holds the user, the time, and the old and the new values of a change. Only an Admin can switch it, and a switch is recorded also while the trail is off.
@@ -349,7 +349,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 | Observability | OpenTelemetry → .NET Aspire dashboard (standalone container) | |
 | Tests | xUnit, Testcontainers, `WebApplicationFactory`, Shouldly; NSubstitute when a unit test first needs a fake (not a dependency yet) | No FluentAssertions v8+ (commercial) |
 | PDF | PeachPDF (HTML and CSS to PDF, in process), Fluid (Liquid templates), Noto Sans; tests read the PDF with PdfPig | [ADR-0017](adr/0017-invoice-pdf-from-an-html-layout.md) |
-| Load test | k6 | |
+| Load test | Locust | MIT; runs as a container ([load/README.md](../load/README.md)) |
 | CI | GitHub Actions | |
 
 Every library is checked against [ADR-0007](adr/0007-free-dependencies-only.md) before it is added.

@@ -11,7 +11,7 @@ description: >
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
   allowed here", and when planning phase 4 work (row-level security,
-  the limit on database connections) to see which decisions are taken, which are not built
+  the audit trail) to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
 ---
@@ -286,10 +286,12 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    last write wins.
 7. *(Resolved 2026-12-24 by the ruleset `Protect main`; what it does not check:
    mini-erp-change-control.)* **`main` was not protected on GitHub.**
-8. **The API's connection pool can ask for more connections than PostgreSQL accepts.** Both use their
-   default of 100, and PostgreSQL reserves a few for superusers, so under enough load a request fails
-   with `53300` (a 500) instead of waiting. The test host is limited (`ApiFactory`, `MaxPoolSize`);
-   the API's own limit is planned for phase 4, with the load test (specification §8).
+8. *(Resolved 2026-12-31 with the load test: `DatabaseRegistration.MaxPoolSize`.)* **The API's connection pool
+   could ask for more connections than PostgreSQL accepts**, and under load requests failed with `53300`. The limit
+   is for one copy of the API: with more than three, their sum is above what PostgreSQL accepts (100), and the limit has to be set lower.
+9. **E-invoices leave one after another**, about 3 a second in the load test, while 40 invoices a second were posted
+   (load/README.md, ADR-0019). None is lost, but after a busy hour they are late. Kept on purpose
+   (2026-12-31): it is over 10,000 an hour, and another copy of the API adds a dispatcher.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 

@@ -96,7 +96,7 @@ environment variables, or it exits at start (reproduced 2026-11-15).
 
 ## 2. Launch profile
 
-`src/MiniErp.Api/Properties/launchSettings.json` has one profile, `http`:
+`src/MiniErp.Api/Properties/launchSettings.json` has two profiles. `dotnet run` uses the first, `http`:
 
 | Setting | Value |
 |---|---|
@@ -105,7 +105,11 @@ environment variables, or it exits at start (reproduced 2026-11-15).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` (the dashboard container) |
 | `launchBrowser` | `false` |
 
-`dotnet run --project src/MiniErp.Api` uses it. `--no-launch-profile` drops the whole
+The second, `load`, is for the load test (load/README.md): Development, no telemetry, and only warnings in the log,
+because writing every SQL command to the console slows the API down. The simulator has the same two; its `load` never
+fails on purpose.
+
+`--no-launch-profile` drops the whole
 profile, including the Development environment. The simulator's profile sets the same OTLP address.
 
 ## 3. Compose stack
@@ -125,6 +129,9 @@ to it; `.env.example` lists them.
 | `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Keycloak admin password |
 | `KEYCLOAK_PORT` | `8180` | host port of Keycloak (inside the container it stays 8080) |
 
+`load/compose.yaml` adds the containers of the load test, with `HISTORY_ORDERS` (100000), `RATES` (5; orders per second,
+a list looks for the limit) and `STEP_SECONDS` (60).
+
 Not overridable (fixed in the file): the dashboard ports `18888` (UI) and `4317` (OTLP),
 the image versions, the volume name `postgres-data`.
 
@@ -133,6 +140,7 @@ the image versions, the volume name `postgres-data`.
 | `postgres` | `18.7-alpine` | PostgreSQL licence |
 | `quay.io/keycloak/keycloak` | `26.8.2` | Apache-2.0 |
 | `mcr.microsoft.com/dotnet/aspire-dashboard` | `13.6.5` | MIT |
+| `locustio/locust` (in `load/compose.yaml`) | `2.49.0` | MIT |
 
 **Trap: `.env` does not reach the API.** The API reads `appsettings.Development.json`,
 not `.env`. If you change `POSTGRES_PORT`, `POSTGRES_PASSWORD`, `POSTGRES_USER` or
@@ -144,9 +152,9 @@ simulator does not read `.env` either: another port or `E_INVOICE_SIMULATOR_PASS
 `ConnectionStrings__Simulator`. The two `POSTGRES_*` values and the passwords of the two other roles
 take effect only when the volume is created.
 
-**Trap: the PostgreSQL image version appears twice.** `compose.yaml` and
-`tests/MiniErp.IntegrationTests/ApiFactory.cs` (`new PostgreSqlBuilder("postgres:18.7-alpine")`)
-must name the same image, so tests run against the version used locally. Change both in
+**Trap: the PostgreSQL image version appears four times.** `compose.yaml`, `load/compose.yaml`
+(twice) and `tests/MiniErp.IntegrationTests/ApiFactory.cs` (`new PostgreSqlBuilder("postgres:18.7-alpine")`)
+must name the same image, so tests run against the version used locally. Change all of them in
 one commit.
 
 **Keycloak realm** (`deploy/keycloak/realm-mini-erp.json`, imported by
@@ -220,6 +228,7 @@ change (tests, specification), not as configuration.
 | Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `PostedInvoice.cs`, `PostedCreditMemo.cs`, `PostedShipmentReversal.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs`, `VatExemptionReason.cs`, `UnitOfMeasure.cs` | SKU 20, item name 100; customer name 100, address 200, postal code 5, city 100 (`SerbianAddress.cs`), email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; VAT exemption code 30, category 2, text 500; unit of measure code 10, official code 3; reason of an adjustment, a credit memo or a shipment reversal 200; document number 20, of an invoice or a credit memo 35; posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory`, `invoicing` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |
+| Connections of one API | `DatabaseRegistration.MaxPoolSize` | 30, unless the connection string sets `Maximum Pool Size`; from the load test |
 | Telemetry service name | `ObservabilityRegistration.ServiceName`, one in the API and one in the simulator | `mini-erp-api`, `e-invoice-simulator` |
 
 A tenant's number format (prefix, digits) is **data**, not configuration: an Admin
@@ -294,7 +303,7 @@ cat src/MiniErp.Api/appsettings.json src/MiniErp.Api/appsettings.Development.jso
 git grep -n "Configuration\[\|GetValue\|GetSection\|GetConnectionString\|IsDevelopment" -- src   # every place code reads configuration
 cat src/MiniErp.Api/Properties/launchSettings.json                                  # §2
 grep -n "image:\|:-" compose.yaml && cat .env.example                               # §3
-git grep -n "postgres:" -- compose.yaml tests                                       # the image must match in both
+git grep -n "postgres:" -- compose.yaml load tests                                  # the image must match in all
 cat global.json Directory.Build.props dotnet-tools.json                             # §4
 grep -n "Version=" Directory.Packages.props                                         # package versions
 cat src/MiniErp.Platform/Numbering/NumberSeriesCodes.cs src/MiniErp.Platform/Security/Permissions.cs   # §5
