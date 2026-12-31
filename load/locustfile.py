@@ -25,7 +25,7 @@ WARM_UP_SECONDS = 10
 MAX_OPEN = 1000  # arrivals under way at once; more than this and the system is far beyond its limit
 HOT_SHARE = 0.2  # of the orders ask for the same item, so their releases compete for one balance (ADR-0008)
 PRINT_SHARE = 0.1
-KEYCLOAK = "http://host.docker.internal:8180/realms/mini-erp/protocol/openid-connect/token"
+KEYCLOAK = "http://keycloak:8080/realms/mini-erp/protocol/openid-connect/token"
 
 
 class Tenant:
