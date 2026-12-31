@@ -38,6 +38,12 @@
     <!-- MIT -->
     <PackageVersion Include="Scalar.AspNetCore" Version="2.21.0" />
   </ItemGroup>
+  <ItemGroup Label="Web">
+    <!-- MIT. The login of the UI at Keycloak (ADR-0033). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <!-- MIT. Forwards the requests of the browser to the API (ADR-0033). -->
+    <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
+  </ItemGroup>
   <ItemGroup Label="Documents">
     <!-- MIT. Fills the layout of a printed document with data (Liquid templates); brings Parlot (BSD-3-Clause). ADR-0017. -->
     <PackageVersion Include="Fluid.Core" Version="3.0.1" />

@@ -5,6 +5,7 @@
     <Project Path="src/MiniErp.EInvoiceSimulator/MiniErp.EInvoiceSimulator.csproj" />
     <Project Path="src/MiniErp.Migrator/MiniErp.Migrator.csproj" />
     <Project Path="src/MiniErp.Platform/MiniErp.Platform.csproj" />
+    <Project Path="src/MiniErp.Web/MiniErp.Web.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/MiniErp.Catalog/MiniErp.Catalog.csproj" />

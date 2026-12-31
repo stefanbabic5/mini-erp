@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Stands between the browser and the API (ADR-0033): serves the UI, logs the user in at Keycloak, keeps the
+    session and forwards requests with the user's token. It shares no code with the rest of mini-erp, which it
+    knows only over HTTP.
+  -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiniErp.IntegrationTests" />
+    <InternalsVisibleTo Include="MiniErp.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="Yarp.ReverseProxy" />
+  </ItemGroup>
+
+</Project>

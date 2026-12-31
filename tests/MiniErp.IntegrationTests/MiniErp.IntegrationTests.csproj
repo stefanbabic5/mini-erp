@@ -15,11 +15,14 @@
     <ProjectReference Include="..\..\src\MiniErp.DemoData\MiniErp.DemoData.csproj" />
     <ProjectReference Include="..\..\src\MiniErp.EInvoiceSimulator\MiniErp.EInvoiceSimulator.csproj" />
     <ProjectReference Include="..\..\src\MiniErp.Migrator\MiniErp.Migrator.csproj" />
+    <ProjectReference Include="..\..\src\MiniErp.Web\MiniErp.Web.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The init script compose.yaml mounts into PostgreSQL; ApiFactory copies it into the test container. -->
     <None Include="..\..\deploy\postgres\init\**" LinkBase="postgres-init" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The realm that compose.yaml gives to Keycloak; StandInKeycloak takes the length of a session from it. -->
+    <None Include="..\..\deploy\keycloak\realm-mini-erp.json" LinkBase="keycloak" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -4,6 +4,8 @@
   "enabled": true,
   "sslRequired": "none",
   "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 2100,
+  "ssoSessionMaxLifespan": 86400,
   "roles": {
     "realm": [
       {
@@ -48,6 +50,61 @@
       "webOrigins": [
         "http://localhost:5100"
       ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience: mini-erp-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "mini-erp-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "mini-erp-web",
+      "name": "mini-erp UI",
+      "description": "MiniErp.Web, which logs the users of the UI in on the server (ADR-0033). The secret is for local development only.",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "mini-erp-web-dev",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5300/signin-oidc"
+      ],
+      "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },

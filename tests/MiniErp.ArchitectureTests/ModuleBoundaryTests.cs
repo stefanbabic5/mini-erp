@@ -62,6 +62,14 @@ public class ModuleBoundaryTests
             .ShouldBeEmpty("what it writes must pass the rules of the API, like the data of any other client");
     }
 
+    [Fact]
+    public void Web_knows_mini_erp_only_over_http()
+    {
+        ReferencedAssemblyNames(Modules.Web)
+            .Where(name => name!.StartsWith("MiniErp.", StringComparison.Ordinal))
+            .ShouldBeEmpty("it holds no business logic: the UI gets everything from the API (ADR-0033)");
+    }
+
     [Theory]
     [MemberData(nameof(Modules.Names), MemberType = typeof(Modules))]
     public void Module_exposes_only_its_registration_class_and_migrations(string moduleName)

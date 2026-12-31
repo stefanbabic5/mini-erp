@@ -40,6 +40,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0032](0032-angular-for-the-ui.md) | The UI is built with Angular | Accepted |
 | [0033](0033-login-on-the-server.md) | The login is on the server, and the browser gets only a cookie | Accepted |
 | [0034](0034-the-whole-system-in-containers.md) | The whole system starts in containers with one command | Accepted |
+| [0035](0035-every-login-asks-for-the-password.md) | Every login to the UI asks for the password (changes a detail of ADR-0033) | Accepted |
 
 ## Template
 

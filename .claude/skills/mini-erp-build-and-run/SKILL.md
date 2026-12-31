@@ -105,6 +105,7 @@ also with an order taken to its shipment reversal against the running simulator)
 | API | http://localhost:5100 | `dotnet run --project src/MiniErp.Api` | launch profile `http`, environment `Development`; logs in as `mini_erp_app` |
 | Migrator | none (runs and exits) | `dotnet run --project src/MiniErp.Migrator` | launch profile `migrate`, environment `Development`; logs in as the owner `mini_erp` |
 | Demo data | none (runs and exits) | `dotnet run --project src/MiniErp.DemoData` | needs the API and Keycloak and waits a minute for each; other addresses: `-- <API> <Keycloak>`. When a company gets no example orders, the output says why; for all of them again, recreate the volume |
+| Login of the UI | http://localhost:5300 | `dotnet run --project src/MiniErp.Web` | needs the API and Keycloak (ADR-0033); a restart logs everybody out. A login that comes back at once with `?loginFailed=true`, with "Authentication failed" in the log, means a Keycloak container from before this program: `docker compose up -d --force-recreate keycloak` |
 | E-invoice simulator | http://localhost:5200, reference on `/scalar` | `dotnet run --project src/MiniErp.EInvoiceSimulator` | stands in for SEF (ADR-0020); creates its table itself. "password authentication failed for user e_invoice_simulator" means a volume from before it: run the one command in the README, "Quick start" |
 | API reference (Scalar) | http://localhost:5100/scalar | the API, Development only | answers 302 then the UI; paste a token under *Authentication* |
 | OpenAPI document | http://localhost:5100/openapi/v1.json | the API, Development only | |
@@ -199,7 +200,7 @@ vulnerability audit when nothing changed (§7).
 - **Console of `dotnet run`**: application logs, including every SQL command.
 - **Dashboard** (http://localhost:18888): the same logs plus traces and metrics, but
   only when the API was started with the `http` launch profile, which sets
-  `OTEL_EXPORTER_OTLP_ENDPOINT`. The simulator sends its logs and traces the same way: the trace of a
+  `OTEL_EXPORTER_OTLP_ENDPOINT`. `MiniErp.Web` and the simulator send their logs and traces the same way: the trace of a
   posted invoice contains its submission and the request at the simulator (ADR-0028). Tests never export telemetry.
 - **Schema**: applied by the migrator (`src/MiniErp.Migrator`), as the owner; the API never migrates.
   Each module records its applied migrations in `<schema>.__ef_migrations_history`.
