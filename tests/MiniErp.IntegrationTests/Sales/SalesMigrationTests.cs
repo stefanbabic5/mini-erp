@@ -23,6 +23,7 @@ public class SalesMigrationTests(ApiFactory api)
         await using var services = ApiFactory.CreateMigratorServices(database.ConnectionString);
         await using var scope = services.CreateAsyncScope();
         var migrator = GetSalesMigrator(scope.ServiceProvider);
+        await ApiFactory.MigratePlatformAsync(scope.ServiceProvider, Ct);
         await migrator.MigrateAsync("CloseRemainder", cancellationToken: Ct);
         await ExecuteAsync(database, """
             INSERT INTO sales.customers (id, tenant_id, no, name, tax_id, registration_no, address, is_blocked, created_at, updated_at)
@@ -55,6 +56,7 @@ public class SalesMigrationTests(ApiFactory api)
         await using var services = ApiFactory.CreateMigratorServices(database.ConnectionString);
         await using var scope = services.CreateAsyncScope();
         var migrator = GetSalesMigrator(scope.ServiceProvider);
+        await ApiFactory.MigratePlatformAsync(scope.ServiceProvider, Ct);
         await migrator.MigrateAsync("CloseLinesOfCancelledOrders", cancellationToken: Ct);
 
         // Each of two tenants has: SO-1, whose VAT was summed line by line (0.03 + 0.03 + 0 + 0); SO-2 with one

@@ -149,6 +149,10 @@ Then:
    first migration also grants `USAGE ON SCHEMA <schema>`. Then add the table to
    `ExpectedTablePrivileges` in `tests/MiniErp.IntegrationTests/DatabasePrivilegeTests.cs`;
    without both, that test fails and the API gets `permission denied`.
+   **It also needs the trigger of the audit trail** in the same migration (ADR-0030): copy one from the module's
+   `AuditTrail` migration, with the `WHEN` clause for a table that is written only by a posting, and drop it in `Down`.
+   Name a column with a secret or a picture in the third argument, or its content is recorded.
+   `BR36_every_table_of_a_tenant_is_in_the_trail` fails without the trigger, but nothing notices a secret.
    **A migration that changes existing rows** needs its own test: the shared test database is
    migrated while empty, so such a statement never meets a row there. Migrate a separate
    database to the step before, fill it, migrate on (`Sales/SalesMigrationTests.cs`, `Invoicing/InvoicingMigrationTests.cs`). It runs as

@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using MiniErp.Migrator;
+using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Outbox;
 using Npgsql;
@@ -96,6 +98,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             .AddMiniErpMigrator(configuration)
             .BuildServiceProvider();
     }
+
+    /// <summary>For a test that migrates one module alone: its triggers call a function of Platform (ADR-0030).</summary>
+    internal static Task MigratePlatformAsync(IServiceProvider scope, CancellationToken cancellationToken) =>
+        scope.GetRequiredService<PlatformDbContext>().Database.MigrateAsync(cancellationToken);
 
     /// <summary>A client that sends a token for the given tenant and roles.</summary>
     public HttpClient CreateClientFor(Guid tenantId, params string[] roles) =>

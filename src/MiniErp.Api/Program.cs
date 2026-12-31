@@ -4,6 +4,7 @@ using MiniErp.Catalog;
 using MiniErp.Inventory;
 using MiniErp.Invoicing;
 using MiniErp.Platform;
+using MiniErp.Platform.Auditing;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Outbox;
@@ -41,6 +42,7 @@ builder.Services
     .AddEInvoicing(builder.Configuration);
 
 builder.Services.AddOutboxDispatcher(builder.Configuration);
+builder.Services.AddAuditCleanUp();
 
 var app = builder.Build();
 

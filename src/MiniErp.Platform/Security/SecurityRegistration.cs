@@ -61,8 +61,6 @@ public static class SecurityRegistration
         services.AddSingleton<IAuthorizationHandler, TenantRequirementHandler>();
         services.AddSingleton<IAuthorizationHandler, PermissionRequirementHandler>();
 
-        services.AddHttpContextAccessor();
-        services.AddScoped<MessageTenant>();
         services.AddScoped<ITenantContext, CurrentTenantContext>();
 
         return services;

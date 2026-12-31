@@ -43,7 +43,7 @@ Users belong to exactly one **tenant** (a company). Roles are per user:
 | `Admin` | Everything in the tenant, including number series and user roles |
 | `Sales` | Customers and sales orders: create, release, reopen, cancel, close the remainder |
 | `Warehouse` | Warehouses, stock receipts and adjustments, posting shipments and their reversals |
-| `Finance` | Payment terms, VAT exemption reasons, posting invoices and credit memos, e-invoice submission and status, restarting failed background work |
+| `Finance` | Payment terms, VAT exemption reasons, posting invoices and credit memos, e-invoice submission and status, restarting failed background work, reading the audit trail |
 
 Everyone in a tenant can read the catalog and stock levels.
 
@@ -68,6 +68,8 @@ Endpoints require a **permission**, never a role. Roles grant permissions throug
 | `platform.company.read` (the tenant's own company) | ✓ | ✓ | ✓ | ✓ |
 | `platform.company.manage` | ✓ | | | |
 | `platform.outbox.manage` (see and restart failed background work) | ✓ | | | ✓ |
+| `platform.audit.read` (the audit trail and its settings) | ✓ | | | ✓ |
+| `platform.audit.manage` (switch the audit trail, set how long it is kept) | ✓ | | | |
 | `inventory.warehouses.read` | ✓ | ✓ | ✓ | ✓ |
 | `inventory.warehouses.write` | ✓ | | ✓ | |
 | `inventory.stock.read` (stock receipts, adjustments, balances) | ✓ | ✓ | ✓ | ✓ |
@@ -102,7 +104,7 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 | **Inventory** | Warehouses, inventory ledger entries, balances, reservations | Location, Item Ledger Entry, Reservation Entry |
 | **Sales** | Customers, payment terms, sales orders and lines, posted shipments and their reversals | Customer, Payment Terms, Sales Header/Line, Posted Sales Shipment |
 | **Invoicing** | Posted invoices, credit memos, e-invoice submissions | Posted Sales Invoice, Posted Sales Cr. Memo |
-| **Platform** | Company information, bank accounts, number series, outbox, idempotency keys, audit fields | Company Information, Bank Account, No. Series |
+| **Platform** | Company information, bank accounts, number series, outbox, idempotency keys, audit trail | Company Information, Bank Account, No. Series, Change Log |
 
 ---
 
@@ -145,6 +147,8 @@ The system is a **modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)):
 - **BankAccount** (BC: Bank Account): `Id`, `TenantId`, `BankName`, `AccountNo` (18 digits, unique per tenant, BR-21), `IsMain`, `CreatedAt`, `UpdatedAt`, `RowVersion`. The accounts in dinars the company is paid to, entered and changed by an Admin (`/api/platform/company/bank-accounts`), never deleted. The first one is the main one; `POST /api/platform/company/bank-accounts/{id}/make-main` moves that to another account. In Business Central a sales document names its account; here every invoice is printed with the main one.
 - **NumberSeries**: `TenantId`, `Code`, `Year`, `Prefix`, `Digits`, `LastNo`, `UpdatedAt`; key `(TenantId, Code, Year)`. The series where gaps are allowed are `CUST`, `SO`, `SHIP`, `SHIPR` (shipment reversals), `RCPT` (stock receipts) and `ADJ` (stock adjustments): a tenant's series is created with its default format on first use, and an Admin can change prefix and digits (`/api/platform/number-series`); their `Year` is 0. The series of invoices (`INV`) and of credit memos (`CM`) have no gaps and start at 1 every year ([ADR-0009](adr/0009-document-numbering.md)): one row per year, because at the turn of the year two years are in use at once. The year is the one of the document's date and is always part of the number, after the prefix (`INV-26-00001`). An Admin can change prefix and digits of a year only while it has no numbers (`PUT /api/platform/number-series/INV/2026`; `409`, code `platform.number_series_in_use`); a new year takes them over from the year before.
 - **OutboxMessage** (BC: Job Queue Entry): `Id`, `TenantId`, `Type`, `Payload` (jsonb), `OccurredAt`, `Attempts`, `NextAttemptAt` (also the end of the lease while an attempt runs), `ProcessedAt`, `FailedAt`, `LastError`, `TraceParent` (the span that left it, [ADR-0028](adr/0028-traces-continue-through-the-outbox.md)) (BR-24, [ADR-0005](adr/0005-transactional-outbox.md), [ADR-0019](adr/0019-outbox-messages-are-leased.md)). `GET /api/platform/outbox/failed` lists the tenant's failed messages by cursor, newest first; `POST /api/platform/outbox/{id}/restart` gives one all its attempts again. Processed messages are deleted after 30 days, failed ones stay. The messages of today send e-invoices and corrections (BR-27, BR-33), read the decisions of one day and ask about one document (BR-30).
+- **AuditEntry** (BC: Change Log Entry): `Id`, `TenantId`, `ChangedAt`, `Origin` (`Request`, `Background`, or `Database` for a change past the application), `UserId`, `UserName`, `DatabaseUser`, `TableName`, `RowId`, `ParentId` (the document of a line), `Action`, `Changes` (jsonb, the old and the new value per column). Written by triggers only (BR-36)
+- **AuditSettings** (BC: Change Log Setup): `TenantId` (also the key), `IsEnabled`, `KeepMonths` (BR-37)
 - **IdempotencyRecord**: `TenantId`, `Key`, `RequestHash`, `ResponseStatus`, `ResponseBody` (jsonb), `ResponseLocation`, `ResponseETag`, `CreatedAt`; key `(TenantId, Key)`. Written in the transaction of the work, only for a successful response, and never changed ([ADR-0015](adr/0015-idempotency-keys.md)).
 
 ---
@@ -224,6 +228,8 @@ Each rule has an id. Tests reference these ids in their names, so any rule can b
 | **BR-33** | SEF learns of every credit memo for an invoice that it has, by a submission that is created in the posting's transaction and works as the one of an invoice (BR-27, BR-29). A credit memo for the whole invoice cancels the invoice at SEF: the buyer decides nothing, and both submissions become `Cancelled`. One for a part is sent as a credit note that names the invoice, and the buyer accepts or rejects it (BR-30). SEF does not recognise a repeated cancellation, so after a refusal it is asked whether the invoice is cancelled, and that decides ([ADR-0026](adr/0026-corrections-at-sef.md)). |
 | **BR-34** | A credited quantity can be invoiced again only when SEF has the correction: the invoice is `Cancelled`, or the credit note is `Sent` or `Accepted`. Other goods do not wait, except those that were shipped instead of credited ones that came back (BR-35): until SEF has the correction, no more can be invoiced than what is delivered beyond the old invoice. When the buyer rejects the credit note after such goods were invoiced, goods shipped later wait in the same way until the case is settled. Nothing waits when SEF never had the invoice. While a credit note is `Rejected` by the buyer, or `Cancelled` because someone cancelled it at SEF, its invoice cannot be credited further and its quantity cannot be invoiced again, until a person confirms that the case is settled. A credit note that SEF refused or did not answer can be settled too. |
 | **BR-35** | Goods of a posted shipment come back with a shipment reversal, in any quantity: together, the reversals of a shipment take back no more than it took out. What an invoice charges of that shipment comes back only after a credit memo. What came back waits for the order again and is reserved for it at once; when the order's remainder was closed (BR-16), it is closed too and the stock is available. Nothing blocked stops a reversal, and it says why the goods are back ([ADR-0027](adr/0027-shipments-are-reversed-by-quantity.md)). |
+| **BR-36** | Every change of master data, settings and sales orders is recorded with the user, the time, and the old and the new values; of stock, posted documents and e-invoice submissions, every change made past the application. The content of secrets and pictures is not recorded, only that it changed. Admin and Finance read the trail, and the application can neither change nor delete an entry ([ADR-0030](adr/0030-the-database-records-changes.md)). |
+| **BR-37** | The trail is on until an Admin switches it off for the whole tenant. Entries are kept for 12 months, or for as long as an Admin chooses, from 6 to 120 months, and are then deleted. Every change of these settings is recorded, also while the trail is off. |
 
 ---
 
@@ -292,7 +298,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 2. **Load test, first run** with Locust ([load/README.md](../load/README.md); *built*, run on 2026-12-31), before the protection of step 3 and over the documents of a year, 100,000 orders. It looks for the limit first and then holds one rate below it. It set the limit on the API's connections: 30 for one copy of the API, below what PostgreSQL accepts, so that requests under load wait for a connection instead of failing. From its numbers came the speed limit of the second run: at 40 orders a second, held for a minute three times, 95% of the requests are answered within 100 ms each time (29 to 51 ms in the first run). Among its scenarios are many releases of the same item, for the retries of [ADR-0008](adr/0008-stock-reservation-concurrency.md), and parallel invoices of one tenant, which wait for each other ([ADR-0009](adr/0009-document-numbering.md)).
 3. **Protection:**
    - Rate limiting per user ([ADR-0029](adr/0029-rate-limit-per-user.md); *built*).
-   - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log). It will be on by default; only an Admin will turn it off or on, for the whole tenant, and every such switch will be recorded, also while the trail is off. Posted documents record who posted them in either case.
+   - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log), on until an Admin switches it off for the whole tenant (BR-36, BR-37, [ADR-0030](adr/0030-the-database-records-changes.md); *built*). Posted documents record who posted them in either case.
    - PostgreSQL row-level security as a second tenant guard ([ADR-0003](adr/0003-multi-tenancy.md)).
 4. **Load test, second run,** the same as the first but with the protection on and the rate limits above its load. The README publishes the numbers of both runs, so the cost of the protection is visible.
 5. **Demo data:** a fresh clone gets a company with an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9).
