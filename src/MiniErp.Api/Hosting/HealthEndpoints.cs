@@ -14,16 +14,16 @@ internal static class HealthEndpoints
     public static IEndpointRouteBuilder MapHealthEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Probes are called by infrastructure without a token, so they opt out of the
-        // fallback authorization policy.
+        // fallback authorization policy. They have no rate limit either: a refused probe would look like a broken API.
         endpoints.MapHealthChecks("/health/live", new HealthCheckOptions
         {
             Predicate = _ => false,
-        }).AllowAnonymous();
+        }).AllowAnonymous().DisableRateLimiting();
 
         endpoints.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains(DatabaseRegistration.ReadyTag),
-        }).AllowAnonymous();
+        }).AllowAnonymous().DisableRateLimiting();
 
         return endpoints;
     }

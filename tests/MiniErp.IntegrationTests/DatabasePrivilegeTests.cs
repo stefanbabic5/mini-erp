@@ -68,6 +68,8 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["invoicing.posted_invoice_vat_amounts"] = "SELECT, INSERT",
         ["invoicing.posted_invoices"] = "SELECT, INSERT",
         ["platform.__ef_migrations_history"] = "",
+        ["platform.audit_entries"] = "SELECT",
+        ["platform.audit_settings"] = "SELECT, INSERT, UPDATE",
         ["platform.bank_accounts"] = "SELECT, INSERT, UPDATE",
         ["platform.company_information"] = "SELECT, INSERT, UPDATE",
         ["platform.idempotency_records"] = "SELECT, INSERT",

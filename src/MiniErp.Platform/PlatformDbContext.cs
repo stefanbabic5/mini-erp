@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using MiniErp.Platform.Auditing;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
@@ -26,6 +27,10 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
     public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    public DbSet<AuditSettings> AuditSettings => Set<AuditSettings>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
@@ -87,6 +92,26 @@ internal sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> opti
             message.Property(m => m.TraceParent).HasMaxLength(OutboxMessage.TraceParentLength);
             message.Property(m => m.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
             message.Property(m => m.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<AuditEntry>(entry =>
+        {
+            entry.ToTable("audit_entries");
+            entry.HasKey(e => new { e.TenantId, e.Id }); // the list of a tenant, newest first, and the clean-up
+            entry.Property(e => e.Id).HasDefaultValueSql("uuidv7()");
+            entry.Property(e => e.ChangedAt).HasDefaultValueSql("clock_timestamp()"); // now() is the start of the transaction
+            entry.HasIndex(e => new { e.TenantId, e.TableName, e.RowId, e.Id }).HasDatabaseName("ix_audit_entries_row");
+            entry.HasIndex(e => new { e.TenantId, e.ParentId, e.Id }).HasFilter("parent_id IS NOT NULL").HasDatabaseName("ix_audit_entries_parent");
+            entry.Property(e => e.Changes).HasColumnType("jsonb");
+        });
+
+        modelBuilder.Entity<AuditSettings>(settings =>
+        {
+            settings.ToTable("audit_settings", table => table.HasCheckConstraint(
+                "ck_audit_settings_keep_months", $"keep_months BETWEEN {Auditing.AuditSettings.MinKeepMonths} AND {Auditing.AuditSettings.MaxKeepMonths}"));
+            settings.HasKey(s => s.TenantId);
+            settings.Property(s => s.TenantId).ValueGeneratedNever(); // the tenant interceptor sets it
+            settings.Property(s => s.Version).IsRowVersion();
         });
     }
 }

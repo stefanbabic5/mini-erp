@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using MiniErp.Migrator;
+using MiniErp.Platform;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Outbox;
 using Npgsql;
@@ -97,6 +99,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             .BuildServiceProvider();
     }
 
+    /// <summary>For a test that migrates one module alone: its triggers call a function of Platform (ADR-0030).</summary>
+    internal static Task MigratePlatformAsync(IServiceProvider scope, CancellationToken cancellationToken) =>
+        scope.GetRequiredService<PlatformDbContext>().Database.MigrateAsync(cancellationToken);
+
     /// <summary>A client that sends a token for the given tenant and roles.</summary>
     public HttpClient CreateClientFor(Guid tenantId, params string[] roles) =>
         CreateClientWithToken(TestTokens.For(tenantId, roles));
@@ -115,6 +121,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         // Not in the profile of whoever runs the tests, and one folder for all hosts: one encrypts what another reads.
         builder.UseSetting("DataProtection:KeyDirectory", _keyDirectory);
+
+        // Many tests at once share the limit of requests without a token. RateLimitTests set their own.
+        builder.UseSetting("RateLimiting:Burst", "100000");
 
         // No dispatcher in the hosts of the tests. They share one database, and some have their clock in another
         // year, so their clean-up would delete the messages of other tests. Single: the API must register one.

@@ -19,6 +19,10 @@ SELECT * FROM (VALUES
   ('b37a0000-0000-0000-0000-000000000002'::uuid, 'Beta d.o.o.', '100002887', '07023014', uuidv7(), uuidv7())
 ) AS c (tenant, name, tax_id, registration_no, unit_id, warehouse_id);
 
+-- The audit trail (ADR-0030) stays off while the history is written: it would record every row of it.
+SET app.origin = 'Background'; -- as the API does, or every posted row would count as one written past it
+INSERT INTO platform.audit_settings (tenant_id, is_enabled, keep_months) SELECT tenant, false, 12 FROM company;
+
 INSERT INTO platform.company_information (tenant_id, name, tax_id, registration_no, address, postal_code, city, created_at, updated_at)
 SELECT tenant, name, tax_id, registration_no, 'Ulica 1', '11000', 'Beograd', now(), now() FROM company;
 
@@ -135,6 +139,8 @@ SELECT uuidv7(), tenant_id, id, request_id, 'history', 'Sent', 200, created_at, 
 INSERT INTO platform.number_series (tenant_id, code, year, prefix, digits, last_no, updated_at)
 SELECT tenant, code, CASE code WHEN 'INV' THEN extract(year FROM now())::int - 1 ELSE 0 END, code || '-', 5, last_no, now()
 FROM company CROSS JOIN (VALUES ('CUST', 1000), ('RCPT', 1), ('SO', :orders / 2), ('SHIP', :orders / 2), ('INV', :orders / 2)) AS s (code, last_no);
+
+DELETE FROM platform.audit_settings;
 
 COMMIT;
 VACUUM ANALYZE;

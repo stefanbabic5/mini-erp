@@ -10,6 +10,7 @@ using MiniErp.Platform.Companies;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Outbox;
+using MiniErp.Platform.Security;
 using Npgsql;
 
 namespace MiniErp.Platform.Database;
@@ -54,12 +55,15 @@ public static class DatabaseRegistration
         // never a span: while PostgreSQL is down, every look tries to open one.
         // The limit comes first in the connection string, because the last value of a setting counts.
         services.AddNpgsqlDataSource($"Maximum Pool Size={MaxPoolSize};{connectionString}", dataSource => dataSource.ConfigureTracing(tracing => tracing
-            .ConfigureCommandFilter(_ => Activity.Current is not null)
+            .ConfigureCommandFilter(command => Activity.Current is not null && command.CommandText != DatabaseSession.IdentifySql)
             .ConfigureBatchFilter(_ => Activity.Current is not null)
             .EnablePhysicalOpenTracing(false)));
         services.AddSingleton<ModuleDbContextRegistry>();
         services.AddScoped<TenantSaveChangesInterceptor>();
-        services.AddScoped<CrossModuleTransaction>();
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<MessageTenant>();
+        services.AddScoped<DatabaseSession>();
+        services.AddScoped(provider => new CrossModuleTransaction(provider.GetRequiredService<DatabaseSession>()));
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>("database", HealthStatus.Unhealthy, [ReadyTag]);
@@ -89,7 +93,7 @@ public static class DatabaseRegistration
         services.AddDbContext<TContext>((provider, options) => options
             .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>())
             .UseSnakeCaseNamingConvention()
-            .AddInterceptors(provider.GetRequiredService<TenantSaveChangesInterceptor>()));
+            .AddInterceptors(provider.GetRequiredService<TenantSaveChangesInterceptor>(), provider.GetRequiredService<DatabaseSession>()));
 
         ModuleDbContextRegistry.Register<TContext>(services);
         return services;

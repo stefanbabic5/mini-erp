@@ -10,8 +10,8 @@ description: >
   reference, a public type, a Contracts namespace, a cross-module call or
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
-  allowed here", and when planning phase 4 work (row-level security,
-  the audit trail) to see which decisions are taken, which are not built
+  allowed here", and when planning phase 4 work (row-level security)
+  to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
 ---
@@ -77,6 +77,8 @@ Terms, defined once:
 | Goods of a shipment come back by quantity, with a document of their own; the order decides whether they are reserved again | [0027](../../../docs/adr/0027-shipments-are-reversed-by-quantity.md) | `Sales/Shipments/ShipmentReversalEndpoints.cs`, `SalesOrder.Reverse`, `Invoicing/Invoices/InvoicedShipments.cs` | Undo Shipment, which takes back whole lines only |
 | A message keeps the span that left it, so one trace covers the request, the outbox and SEF; metrics carry no tenant. New background work starts a span, or its database commands are not traced | [0028](../../../docs/adr/0028-traces-continue-through-the-outbox.md) | `Platform/Outbox/OutboxProcessor.cs`, `Platform/Telemetry.cs`, `ObservabilityRegistration.cs` of the API and of the simulator | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
+| Triggers record every change with its user and both values, also one made past the application | [0030](../../../docs/adr/0030-the-database-records-changes.md) | `Platform/Auditing/`, `Platform/Database/DatabaseSession.cs`, the `AuditTrail` migrations | Change Log |
+| Every user has a rate limit of their own; requests without a valid token share the one of their address | [0029](../../../docs/adr/0029-rate-limit-per-user.md) | `Platform/Security/RateLimits.cs` | none |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -151,7 +153,9 @@ Consequences you must respect:
   Some migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
   `VatOfStoredOrdersPerRate` in Sales, `DueDate` and `CreditMemosAtSef` in Invoicing, and `MarkItemsWithLedgerEntries` in Inventory, which
   writes to `catalog.items` (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
-  The health check's `SELECT 1` touches none. Any new raw SQL must do the same and say
+  `AuditCleanUp` runs a function that deletes old audit entries of every tenant, on purpose (ADR-0030), and the triggers
+  take the tenant from the changed row. The health check's `SELECT 1` touches none, and neither does what `DatabaseSession`
+  sets on a connection. Any new raw SQL must do the same and say
   so in a comment.
 - `IgnoreQueryFilters()` appears in `src/` only in `OutboxProcessor`, twice (ADR-0019; check with
   `git grep -n "\.IgnoreQueryFilters()" -- src`).
@@ -164,10 +168,12 @@ Consequences you must respect:
 ## 4. How a request is authorized
 
 `Program.cs` order: `UseLogScopeOfRequest` → `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
-→ `UseUserInLogs` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
+→ `UseUserInLogs` → `UseRateLimiter` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
 entry about an unhandled exception is inside it; the user is added before the authorization, so that a refused
-request is logged with its user.
+request is logged with its user. The rate limiter needs the user, and stands before the authorization so that
+refused requests count too (ADR-0029).
 
+- Too many requests of one user, or of one address without a valid token: **429**, also instead of a 401 or 403.
 - No token, expired token, wrong audience, untrusted key: **401**.
 - Valid token without a valid tenant, or without the permission: **403**.
 - Valid token, permission granted, id belongs to another tenant: **404**.
@@ -206,7 +212,8 @@ and no EF Core, and holds only public interfaces and records.
 Each module's DbContext takes its own connection from the shared `NpgsqlDataSource`, so two
 contexts do not share a transaction by themselves; the component gives every context that
 joins one connection and one transaction, and takes them back afterwards. It is the only
-code in `src/` that opens a transaction. A contract's signature does not show that it needs
+code in `src/` that opens a transaction. A connection that writes is opened by EF Core or by `DatabaseSession`,
+which tells PostgreSQL who the user is; otherwise its changes are recorded as made past the application (ADR-0030). A contract's signature does not show that it needs
 one: its doc comment says so, and `JoinAsync` throws outside one. The operations that use it
 are listed in `CLAUDE.md`; the recipe is mini-erp-add-feature §7.
 
@@ -218,7 +225,6 @@ missing.
 | Topic | ADR | What is missing |
 |---|---|---|
 | Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | All of it: phase 4, step 3 (specification §8) |
-| Audit trail with old and new values, and a switch for the Admin | none yet | All of it: phase 4, step 3 (specification §8) |
 
 ### Open design questions
 
@@ -292,6 +298,9 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
 9. **E-invoices leave one after another**, about 3 a second in the load test, while 40 invoices a second were posted
    (load/README.md, ADR-0019). None is lost, but after a busy hour they are late. Kept on purpose
    (2026-12-31): it is over 10,000 an hour, and another copy of the API adds a dispatcher.
+10. **A connection whose user could not be set stays open** (`DatabaseSession.ConnectionOpenedAsync`): if that command fails
+   and the code saves again with the same DbContext, the audit trail records the change as made past the application.
+   No code does that today (2026-12-31). Closing the connection on a failure would remove it.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 

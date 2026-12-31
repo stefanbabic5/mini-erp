@@ -17,6 +17,8 @@ public static class Permissions
     public const string CompanyRead = "platform.company.read";
     public const string CompanyManage = "platform.company.manage";
     public const string OutboxManage = "platform.outbox.manage";
+    public const string AuditRead = "platform.audit.read";
+    public const string AuditManage = "platform.audit.manage";
     public const string WarehousesRead = "inventory.warehouses.read";
     public const string WarehousesWrite = "inventory.warehouses.write";
     public const string StockRead = "inventory.stock.read";
@@ -39,6 +41,8 @@ public static class Permissions
         CompanyRead,
         CompanyManage,
         OutboxManage,
+        AuditRead,
+        AuditManage,
         WarehousesRead,
         WarehousesWrite,
         StockRead,

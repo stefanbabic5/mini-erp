@@ -4,6 +4,7 @@ using MiniErp.Catalog;
 using MiniErp.Inventory;
 using MiniErp.Invoicing;
 using MiniErp.Platform;
+using MiniErp.Platform.Auditing;
 using MiniErp.Platform.Database;
 using MiniErp.Platform.Idempotency;
 using MiniErp.Platform.Outbox;
@@ -29,6 +30,7 @@ builder.Services.AddMiniErpDatabase(builder.Configuration);
 // The server's clock, behind TimeProvider so tests can set it (for example to half past midnight).
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMiniErpSecurity(builder.Configuration);
+builder.Services.AddRateLimits(builder.Configuration);
 
 builder.AddEncryptionKeys();
 
@@ -40,6 +42,7 @@ builder.Services
     .AddEInvoicing(builder.Configuration);
 
 builder.Services.AddOutboxDispatcher(builder.Configuration);
+builder.Services.AddAuditCleanUp();
 
 var app = builder.Build();
 
@@ -57,6 +60,7 @@ app.UseStatusCodePages();
 
 app.UseAuthentication();
 app.UseUserInLogs();
+app.UseRateLimiter(); // knows the user, and counts also what the authorization refuses
 app.UseAuthorization();
 app.UseIdempotencyKeys();
 

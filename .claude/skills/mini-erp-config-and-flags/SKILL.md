@@ -53,6 +53,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` â†
 | `AllowedHosts` | `*` | inherited | ASP.NET Core host filtering | |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability`, one in the API and one in the simulator | no telemetry is exported (by design) |
 | `Outbox:PollInterval`, `Outbox:HandlerTimeout`, `Outbox:MaxAttempts` | not set | not set | `OutboxRegistration.AddOutboxDispatcher` (`OutboxOptions`) | defaults in code: 5 seconds, 30 seconds, 8. Times are `hh:mm:ss`, at most an hour (a bare `60` means 60 days); a value out of range stops the start-up. The lease is twice `HandlerTimeout` (ADR-0019) |
+| `RateLimiting:Burst`, `RateLimiting:RequestsPerSecond` | not set | not set (the launch profile `load` sets both to 10,000) | `RateLimits.AddRateLimits` (`RateLimitOptions`) | defaults in code: 100 and 20, for each user (ADR-0029). Below 1 the API does not start. `ApiFactory` raises the burst, because tests without a token share one limit |
 | `EInvoicing:BaseUrl` | not set | `http://localhost:5200` (the simulator) | `InvoicingModule.AddEInvoicing` (`EInvoicingOptions`) | none: the API does not start without it. https, or http to this computer only, because the API key is in every request |
 | `EInvoicing:Timeout` | not set | not set | same | 15 seconds; `hh:mm:ss`, at most a minute. `Outbox:HandlerTimeout` must be at least 5 seconds longer, or the API does not start: requests cut off by the outbox would hide an outage of SEF (BR-29) |
 | `DataProtection:KeyDirectory` | not set | not set | `EncryptionKeysRegistration.AddEncryptionKeys` | in Development the user's profile; elsewhere the API does not start without it. The folder must survive a new version and be shared by all copies of the API (ADR-0021) |
@@ -105,8 +106,8 @@ environment variables, or it exits at start (reproduced 2026-11-15).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` (the dashboard container) |
 | `launchBrowser` | `false` |
 
-The second, `load`, is for the load test (load/README.md): Development, no telemetry, and only warnings in the log,
-because writing every SQL command to the console slows the API down. The simulator has the same two; its `load` never
+The second, `load`, is for the load test (load/README.md): Development, no telemetry, a rate limit of 10,000 for each
+user, and only warnings in the log, because writing every SQL command to the console slows the API down. The simulator has the same two; its `load` never
 fails on purpose.
 
 `--no-launch-profile` drops the whole
@@ -217,14 +218,15 @@ change (tests, specification), not as configuration.
 | Series format limits | `Platform/Numbering/NumberSeries.cs` | digits 3..10, prefix up to 10 characters, years 2000..2099 |
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` and `CreditMemoPdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
+| Audit trail | `Platform/Auditing/AuditSettings.cs`, and again in the `AuditTrail` migration of Platform (the check constraint and `delete_old_audit_entries`); `AuditCleanUp.cs` | kept 12 months unless the tenant chooses 6 to 120; a changed number needs a migration too. Cleaned up once an hour, 100,000 entries at a time |
 | Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
 | Circuit breakers in front of SEF, one for each kind of request | `Invoicing/EInvoicing/SefCircuit.cs` | opens after 3 requests in a row without an answer; at most one request a minute while open; the invoice that made it waits 2 to 10 minutes |
 | Reading the buyers' decisions | `Invoicing/EInvoicing/EInvoiceStatusReading.cs` | at 4:00 in Belgrade, every past day once, at most 28 days back |
 | A request to SEF may still be on its way | `EInvoiceSubmission.MayBeOnItsWay` | 2 minutes after it left; must stay longer than the maximum of `EInvoicing:Timeout` (1 minute) |
-| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `platform.outbox.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
+| Permission names | `Platform/Security/Permissions.cs` | `catalog.read`, `catalog.write`, `catalog.vat-exemption-reasons.write`, `sales.customers.read`, `sales.customers.write`, `sales.payment-terms.write`, `sales.orders.read`, `sales.orders.write`, `sales.shipments.write`, `invoicing.invoices.read`, `invoicing.invoices.write`, `platform.number-series.manage`, `platform.company.read`, `platform.company.manage`, `platform.outbox.manage`, `platform.audit.read`, `platform.audit.manage`, `inventory.warehouses.read`, `inventory.warehouses.write`, `inventory.stock.read`, `inventory.stock.write` |
 | Role names | `Platform/Security/Roles.cs` | `Admin`, `Sales`, `Warehouse`, `Finance` |
 | Claim names | `Platform/Security/MiniErpClaims.cs` | `sub`, `preferred_username`, `tenant_id`, `roles` |
-| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `UnitOfMeasureEndpoints.cs`, `VatExemptionReasonEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs`, `OutboxEndpoints.cs`, `EInvoiceEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
+| Paging limits | `ItemEndpoints.cs`, `CustomerEndpoints.cs`, `PaymentTermsEndpoints.cs`, `UnitOfMeasureEndpoints.cs`, `VatExemptionReasonEndpoints.cs`, `WarehouseEndpoints.cs`, `BalanceEndpoints.cs` (`take`); `SalesOrderEndpoints.cs`, `OutboxEndpoints.cs`, `EInvoiceEndpoints.cs`, `AuditEndpoints.cs` (`limit`, cursor) | default 50, maximum 100 |
 | Field lengths | the `Max...Length` constants in `Item.cs`, `Customer.cs`, `Warehouse.cs`, `PostedAdjustment.cs`, `PostedInvoice.cs`, `PostedCreditMemo.cs`, `PostedShipmentReversal.cs`, `InventoryLedgerEntry.cs`, `SalesOrder.cs`, `PaymentTerms.cs`, `BankAccount.cs`, `VatExemptionReason.cs`, `UnitOfMeasure.cs` | SKU 20, item name 100; customer name 100, address 200, postal code 5, city 100 (`SerbianAddress.cs`), email 254; warehouse code 10, name 100; payment terms code 10, name 100; bank name 100; VAT exemption code 30, category 2, text 500; unit of measure code 10, official code 3; reason of an adjustment, a credit memo or a shipment reversal 200; document number 20, of an invoice or a credit memo 35; posted by 255 |
 | Schema names | `<Name>DbContext.SchemaName` | `platform`, `catalog`, `sales`, `inventory`, `invoicing` |
 | Migrations history table | `ModuleDbContext.MigrationsHistoryTable` | `__ef_migrations_history` |

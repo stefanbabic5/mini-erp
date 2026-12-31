@@ -34,6 +34,8 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0026](0026-corrections-at-sef.md) | SEF learns of a credit memo as a cancellation or as a document of its own | Accepted |
 | [0027](0027-shipments-are-reversed-by-quantity.md) | Shipments are reversed by quantity, with a document of their own | Accepted |
 | [0028](0028-traces-continue-through-the-outbox.md) | Traces continue through the outbox, and metrics carry no tenant | Accepted |
+| [0029](0029-rate-limit-per-user.md) | The number of requests is limited per user | Accepted |
+| [0030](0030-the-database-records-changes.md) | The database records who changed what | Accepted |
 
 ## Template
 

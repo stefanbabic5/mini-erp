@@ -24,6 +24,7 @@ public class InvoicingMigrationTests(ApiFactory api)
         await using var scope = services.CreateAsyncScope();
         var contextType = scope.ServiceProvider.GetRequiredService<ModuleDbContextRegistry>().ContextTypes.Single(type => type.Name == "InvoicingDbContext");
         var migrator = ((DbContext)scope.ServiceProvider.GetRequiredService(contextType)).GetInfrastructure().GetRequiredService<IMigrator>();
+        await ApiFactory.MigratePlatformAsync(scope.ServiceProvider, Ct);
         await migrator.MigrateAsync("CustomerLanguage", cancellationToken: Ct);
         await ExecuteAsync(database, """
             INSERT INTO invoicing.posted_invoices (id, tenant_id, no, posting_date, sales_order_id, sales_order_no,
@@ -50,6 +51,7 @@ public class InvoicingMigrationTests(ApiFactory api)
         await using var scope = services.CreateAsyncScope();
         var contextType = scope.ServiceProvider.GetRequiredService<ModuleDbContextRegistry>().ContextTypes.Single(type => type.Name == "InvoicingDbContext");
         var migrator = ((DbContext)scope.ServiceProvider.GetRequiredService(contextType)).GetInfrastructure().GetRequiredService<IMigrator>();
+        await ApiFactory.MigratePlatformAsync(scope.ServiceProvider, Ct);
         await migrator.MigrateAsync("CreditMemos", cancellationToken: Ct);
         await ExecuteAsync(database, """
             INSERT INTO invoicing.posted_invoices (id, tenant_id, no, posting_date, due_date, sales_order_id, sales_order_no,

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using MiniErp.Platform.Auditing;
 using MiniErp.Platform.Companies;
 using MiniErp.Platform.Numbering;
 using MiniErp.Platform.Outbox;
@@ -15,6 +16,7 @@ public static class PlatformEndpoints
         endpoints.MapNumberSeriesEndpoints();
         endpoints.MapCompanyInformationEndpoints();
         endpoints.MapOutboxEndpoints();
+        endpoints.MapAuditEndpoints();
         return endpoints;
     }
 }

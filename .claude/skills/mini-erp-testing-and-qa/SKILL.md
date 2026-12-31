@@ -311,7 +311,7 @@ locking the balances in line order could deadlock. Its two techniques, for the n
 
 ## 6. Which rules have a proof today
 
-From the test names on 2026-12-30 (`dotnet test --no-build --list-tests`):
+From the test names on 2026-12-31 (`dotnet test --no-build --list-tests`):
 
 | Rule | Proven by | Limit of the proof |
 |---|---|---|
@@ -341,6 +341,8 @@ From the test names on 2026-12-30 (`dotnet test --no-build --list-tests`):
 | BR-33 | the `BR33_` tests in `EInvoiceTests` (in the file `EInvoiceCorrectionTests.cs`): with the simulator a cancellation, a credit note and a lost answer of each; with a fake SEF every kind of answer to a cancellation, the status after a refusal, a missing key, an outage, both documents, the daily reading; the stored submissions in `InvoicingMigrationTests` | complete |
 | BR-34 | the `BR34_` tests in the same file: goods wait for the correction, other goods do not, a credit note that is rejected, refused, unanswered or cancelled at SEF until it is settled, a late rejection | complete |
 | BR-35 | the `BR35` tests in `ShipmentReversalTests`: a part and all of a shipment, an open and a closed remainder, more than is left, invoiced goods before and after a credit memo, the next invoice, also while SEF does not have the correction and after a late rejection, a balance that is too large, everything blocked, 10 in parallel, an invoice at the same moment, shipments of the same items at the same moment | the credit memo's e-invoice status is set in the database by the test |
+| BR-36 | the `BR36_` tests in `AuditTrailTests`: through the API, by background work and past the application, and a check that every table of a tenant has its trigger. The owner of the database can get around it |
+| BR-37 | the `BR37_` tests in `AuditTrailTests`: the switch, who may use it, the time entries are kept, and the clean-up |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
 | BR-03 | `BR03_a_negative_adjustment_larger_than_the_available_stock_answers_409_and_posts_nothing`, `BR03_an_item_that_was_never_received_cannot_be_adjusted_down`, `BR03_the_lines_of_one_item_are_checked_together`, `BR03_parallel_negative_adjustments_never_take_the_stock_below_zero` (20 against 10 units), `BR03_the_database_refuses_a_negative_balance` | adjustments; reserved stock counts as gone (`BR03_reserved_stock_cannot_be_adjusted_away`); shipments: `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` |
 | BR-06 | `BR06_the_database_refuses_to_update_or_delete_posted_receipts`, `BR06_the_database_refuses_to_update_or_delete_posted_adjustments`, `BR06_the_database_refuses_to_update_or_delete_posted_shipments` | receipts, adjustments, shipments and their reversals, invoices and credit memos (`BR06_the_database_refuses_to_update_or_delete_posted_invoices_and_credit_memos`) |

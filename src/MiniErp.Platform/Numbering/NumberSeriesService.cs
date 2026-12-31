@@ -1,3 +1,4 @@
+using MiniErp.Platform.Database;
 using MiniErp.Platform.Security;
 using Npgsql;
 
@@ -14,7 +15,7 @@ public interface INumberSeriesService
     Task<string> NextAsync(string code, CancellationToken cancellationToken);
 }
 
-internal sealed class NumberSeriesService(NpgsqlDataSource dataSource, ITenantContext tenantContext) : INumberSeriesService
+internal sealed class NumberSeriesService(DatabaseSession database, ITenantContext tenantContext) : INumberSeriesService
 {
     // One atomic statement: create the tenant's series on first use with its default format,
     // otherwise increment it. PostgreSQL locks the row only for this statement, so concurrent
@@ -35,7 +36,8 @@ internal sealed class NumberSeriesService(NpgsqlDataSource dataSource, ITenantCo
             throw new ArgumentException($"'{code}' is not a number series where gaps are allowed.", nameof(code));
         }
 
-        await using var command = dataSource.CreateCommand(NextNumberSql);
+        await using var connection = await database.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(NextNumberSql, connection);
         command.Parameters.AddWithValue("tenant_id", tenantContext.TenantId);
         command.Parameters.AddWithValue("code", code);
         command.Parameters.AddWithValue("year", NumberSeries.NoYear);

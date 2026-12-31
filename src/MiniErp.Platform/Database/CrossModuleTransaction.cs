@@ -29,10 +29,14 @@ public enum CrossModuleOutcome
 /// saves the order's row before the line: what counts is more than one write (ADR-0016). Registered per request, like the DbContexts.
 /// </para>
 /// </summary>
-public sealed class CrossModuleTransaction(NpgsqlDataSource dataSource)
+public sealed class CrossModuleTransaction
 {
+    private readonly DatabaseSession _session;
     private readonly List<ModuleDbContext> _participants = [];
     private NpgsqlTransaction? _transaction;
+
+    // Internal, because DatabaseSession is.
+    internal CrossModuleTransaction(DatabaseSession session) => _session = session;
 
     /// <summary>
     /// Runs <paramref name="unitOfWork"/> in a transaction and commits when it returns true. False rolls
@@ -86,7 +90,7 @@ public sealed class CrossModuleTransaction(NpgsqlDataSource dataSource)
     private async Task<bool> RunOnceAsync(Func<Task<bool>> unitOfWork, CancellationToken cancellationToken)
     {
         // Disposing a transaction that was not committed rolls it back.
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var connection = await _session.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         _transaction = transaction;
 
