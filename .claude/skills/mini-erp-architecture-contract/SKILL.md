@@ -60,6 +60,7 @@ Terms, defined once:
 | Stock is reserved with optimistic concurrency and a retry of the whole unit of work | [0008](../../../docs/adr/0008-stock-reservation-concurrency.md) | `StockWriteRetry`, `CrossModuleTransaction`, `StockBalances` | Reservation Entry; BC locks the rows instead |
 | An item remembers that it was posted, so its unit of measure is fixed | [0022](../../../docs/adr/0022-items-know-that-they-were-posted.md) | `ICatalogItems.FixUnitsOfMeasureAsync`, called by receipts and adjustments | the Base Unit of Measure cannot be changed once there are ledger entries |
 | The browser gets a cookie and never a token; a change needs `X-CSRF: 1`; no CORS in `MiniErp.Web`, and no `GET` of the API changes anything | [0033](../../../docs/adr/0033-login-on-the-server.md) | `src/MiniErp.Web/` | none |
+| The whole system starts in containers by one command, beside development and with its own volumes. The simulator is in the network of the API, because an API key may leave the computer only encrypted | [0034](../../../docs/adr/0034-the-whole-system-in-containers.md) | `compose.app.yaml`, `Dockerfile` | none |
 | Every login to the UI asks for the password, so the session at Keycloak protects nothing and may outlive the one here | [0035](../../../docs/adr/0035-every-login-asks-for-the-password.md) | `LoginRegistration.UseKeycloak` in `src/MiniErp.Web/` | none |
 | SEF is replaced by a simulator, a separate program reached only over HTTP | [0020](../../../docs/adr/0020-e-invoice-simulator.md) | `src/MiniErp.EInvoiceSimulator/` | none |
 | Optimistic concurrency over HTTP (ETag / If-Match) | specification §7 | `Platform/Http/ConcurrencyHeaders.cs` | BC's "another user has modified the record" error |
@@ -232,7 +233,6 @@ A decision that is accepted before its code gets a row here, and is not describe
 | Topic | ADR | What is missing |
 |---|---|---|
 | The UI, built with Angular | [0032](../../../docs/adr/0032-angular-for-the-ui.md) | All of it: phase 4, step 7 (specification §8), which also says what is decided about its languages and tests |
-| The whole system in containers, `compose.app.yaml` | [0034](../../../docs/adr/0034-the-whole-system-in-containers.md) | All of it, also the changed readiness check of PostgreSQL in `compose.yaml` |
 
 ### Open design questions
 

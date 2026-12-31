@@ -74,7 +74,7 @@ Do not relax any of these unless the maintainer says so in the current conversat
 |---|---|---|
 | **Docs only** | README wording, a specification clarification, a skill, an editorial fix in an `Accepted` ADR that leaves its decision as it is | Links and commands in the changed text re-checked. Still a branch and a PR. |
 | **Feature inside the conventions** | a new endpoint in an existing module, built like `src/Modules/MiniErp.Catalog/Items/` | Tests per mini-erp-testing-and-qa (including the cross-tenant test), specification updated in the same change, `dotnet build` and `dotnet test` green, planted-bug check. |
-| **New dependency or major version bump** | a NuGet package, a container image, a local tool | The licence check in §5, a row in the PR's "New packages and licences" table, and the licence written next to it: a comment in `Directory.Packages.props` (package) or `compose.yaml` (image), or in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s "Repository layout" (local tool). **An ADR only when** the dependency changes the architecture (as EF Core or Keycloak did) or is an exception to ADR-0007 (as ADR-0010 is) (`CLAUDE.md`, working agreements 1 and 2). If unsure which, ask the maintainer. |
+| **New dependency or major version bump** | a NuGet package, a container image, a local tool | The licence check in §5, a row in the PR's "New packages and licences" table, and the licence written next to it: a comment in `Directory.Packages.props` (package), `compose.yaml` or the `Dockerfile` (image), or in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s "Repository layout" (local tool). **An ADR only when** the dependency changes the architecture (as EF Core or Keycloak did) or is an exception to ADR-0007 (as ADR-0010 is) (`CLAUDE.md`, working agreements 1 and 2). If unsure which, ask the maintainer. |
 | **Decision** | a new pattern, a data-shape choice, a trade-off, anything that changes or contradicts an accepted ADR | The options and their consequences go to the maintainer first. Then a new ADR (`Proposed`, then `Accepted` by the maintainer). If it replaces an old one, the old one's status line becomes `Superseded by ADR-XXXX`; its text stays. How to write it: mini-erp-docs-and-writing §3. |
 | **Business rule change** | a new BR, a changed BR, a new permission or role mapping | The maintainer's agreement on the rule before coding it (a changed rule changes behaviour). Specification §6 (or §2 for permissions) updated in the same change; a test with the id in its name. A permission touches four places: mini-erp-add-feature §7. |
 | **Schema change** | a new table, column, index, or changed mapping | A new migration for that module's DbContext (never edit a migration that is already on `main`), the model-and-migrations check clean. A new table also needs its `GRANT` in that migration and its row in `DatabasePrivilegeTests` (ADR-0012). Commands: mini-erp-add-feature §4. |
@@ -208,12 +208,12 @@ Phase N, step M: <one line>.
   4. `git push origin --delete <branch>` only if the remote branch still exists (GitHub
      normally deleted it already); `git fetch --prune`.
 
-**CI.** One job, `build-and-test`, runs on every push to `main` and every pull
+**CI.** Two jobs, `build-and-test` and `whole-system` (the containers of ADR-0034), run on every push to `main` and every pull
 request, also one stacked on another branch
 (its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>` and read the
 result, `pass` or `fail`: piped into another command, its exit code is lost. A red
 run blocks the merge: reproduce it locally, fix it on the same branch, and tell the
-maintainer. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
+maintainer. On 2026-12-31 the ruleset required only `build-and-test`, so read the result of `whole-system` yourself. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
 PR waiting for a check that never arrives: the maintainer changes the ruleset with it.
 
 ## 5. Adding a dependency: the licence check
@@ -232,7 +232,7 @@ PR waiting for a check that never arrives: the maintainer changes the ruleset wi
      the licence in a comment above it; the project file references it **without** a
      version (central package management);
    - **container image**: a comment with the licence above the `image:` line in
-     `compose.yaml` (and the same image in `ApiFactory.cs` if it is PostgreSQL);
+     `compose.yaml` or the `FROM` line in the `Dockerfile` (and the same image in `ApiFactory.cs` if it is PostgreSQL);
    - **local tool**: `dotnet-tools.json` cannot hold comments, so add the licence in
      parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s "Repository layout"
      (`local tools: dotnet-ef (MIT)`).

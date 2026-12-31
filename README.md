@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements, the hardening, the demo data, the unit tests of the domain and the login of the UI are done, the UI itself remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements, the hardening, the demo data, the unit tests of the domain, the login of the UI and the whole system in containers are done, the UI itself remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -26,7 +26,17 @@ A personal project whose aim is to get the hard parts of backend development rig
 
 ## Quick start
 
-Requirements: [.NET SDK 10](https://dotnet.microsoft.com/download) and Docker with Linux containers.
+**Only to try it**, with nothing but Docker: this builds and starts everything, with data for the two demo companies ([ADR-0034](docs/adr/0034-the-whole-system-in-containers.md)). The first start downloads and builds for some minutes.
+
+```bash
+git clone https://github.com/stefanbabic5/mini-erp.git
+cd mini-erp
+docker compose -f compose.yaml -f compose.app.yaml up --build
+```
+
+Then open http://localhost:5300 and log in as `alfa.sales` with `dev-password`. The UI is not built yet, so for now you see who the API thinks you are; the API itself is on http://localhost:5100. The programs run as in production, so the API references (`/scalar`) are not there. Ctrl+C stops everything, and the same command with `down -v` instead of `up --build` deletes it with its data. It is for one machine and not for hosting: the passwords are in this repository and there is no HTTPS.
+
+**To develop**, the programs run on the host. Both ways use the same ports, so stop one before starting the other. Requirements: [.NET SDK 10](https://dotnet.microsoft.com/download) and Docker with Linux containers.
 
 ```bash
 git clone https://github.com/stefanbabic5/mini-erp.git
@@ -172,6 +182,7 @@ Run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 | `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator, the demo data program or `MiniErp.Web`, checked on the compiled assemblies |
 | `MiniErp.UnitTests` | rules that need no database: the status a sales order gets from what was shipped, closed and invoiced, the rounding of VAT, the check digit of a PIB, when a session of the UI ends |
 | `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator, the demo data, and the login of `MiniErp.Web` with stand-ins for Keycloak and the API |
+| [`deploy/app/check.sh`](deploy/app/check.sh) | the whole system in containers, started twice: login through the real Keycloak, the demo data, the PDF of an invoice, its way to the e-invoice simulator, logout |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -203,7 +214,7 @@ After both runs the data was checked: no negative stock, every balance equal to 
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
 | 3 | Invoices with gapless numbers and their PDF, with the company, payment terms, units of measure and VAT exemption reasons they need; a transactional outbox; a deliberately flaky e-invoice simulator, sending to it with a circuit breaker and reading what the buyer decided; credit memos and shipment reversals | done |
-| 4 | Traces and metrics, a load test with published numbers, rate limiting, an audit trail, row-level security, demo data, unit tests of the domain, a small Angular UI | in progress |
+| 4 | Traces and metrics, a load test with published numbers, rate limiting, an audit trail, row-level security, demo data, unit tests of the domain, the whole system in containers, a small Angular UI | in progress |
 
 ## License
 

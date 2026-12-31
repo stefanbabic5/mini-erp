@@ -98,6 +98,22 @@ also with an order taken to its shipment reversal against the running simulator)
 5. Stop the programs started from the clone (on Windows they hold its files). Remove it: `docker compose -p mini-erp-fresh down -v`, delete the folder, then
    `docker compose start` in the regular checkout.
 
+**The whole system in containers** (ADR-0034), to try it or to repeat the CI job `whole-system`:
+
+```bash
+docker compose stop                    # the same ports
+docker compose -f compose.yaml -f compose.app.yaml up --build -d
+bash deploy/app/check.sh               # Git Bash on Windows; reads only
+docker compose -f compose.yaml -f compose.app.yaml down -v   # deletes only the volumes of the project mini-erp-app
+```
+
+- Always with `--build`: without it the images are those of an older version.
+- A program that does not start: `docker compose -f compose.yaml -f compose.app.yaml logs <service>`; most likely a new
+  required setting that is missing in `compose.app.yaml` (tried on 2026-12-31: the API exits and names it).
+- The simulator lives in the network of the API's container. After `up` for the API alone, start the simulator again too.
+- An address that Keycloak announces for browsers (`localhost:8180`) cannot be reached from a container. The logout of
+  `MiniErp.Web` failed because of that, and only there (2026-12-31).
+
 ## 3. What runs where
 
 | What | URL / port | Started by | Notes |
@@ -189,7 +205,7 @@ Inside `psql`: `\dn` lists schemas (expect `catalog`, `inventory`, `invoicing`, 
 `\dt catalog.*` lists a module's tables, `SELECT * FROM platform.number_series;` shows
 the counters.
 
-**CI** (`.github/workflows/ci.yml`, job `build-and-test`, ubuntu-latest) runs exactly:
+**CI** (`.github/workflows/ci.yml`, ubuntu-latest) has a second job, `whole-system`: it starts the containers of `compose.app.yaml` twice and runs `deploy/app/check.sh` after each. The job `build-and-test` runs exactly:
 `dotnet restore`, `dotnet build --configuration Release --no-restore`,
 `dotnet test --configuration Release --no-build`. Reproduce a CI failure locally with
 those three commands, with `dotnet restore --force` as the first: a plain restore skips the

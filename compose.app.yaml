@@ -1,0 +1,104 @@
+# The whole system in containers, to try it with nothing but Docker (ADR-0034):
+#
+#   docker compose -f compose.yaml -f compose.app.yaml up --build
+#
+# It adds our programs to the finished products of compose.yaml, as a project of its own with its own volumes, so the
+# database of development is not touched. Both use the same ports: stop one before starting the other. For one machine
+# only and never for hosting: the passwords are in the repository, Keycloak runs in development mode, there is no HTTPS.
+#
+# Every port is open to this computer only, also those that compose.yaml opens to the network ("!override").
+#
+# The programs run as in production, so a setting that is missing here stops the program at its start.
+
+name: mini-erp-app
+
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  dashboard:
+    ports: !override
+      - "127.0.0.1:18888:18888"
+
+  keycloak:
+    ports: !override
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    environment:
+      # The browser uses this address and the containers http://keycloak:8080. Tokens name this one either way.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    healthcheck:
+      # The image has no curl. Port 9000 is the one for checks (KC_HEALTH_ENABLED).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && read -r answer <&3 && [[ $$answer == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  migrator:
+    build: { context: ., target: migrator }
+    environment:
+      ConnectionStrings__MiniErpMigrations: Host=postgres;Database=${POSTGRES_DB:-mini_erp};Username=${POSTGRES_USER:-mini_erp};Password=${POSTGRES_PASSWORD:-mini_erp_dev}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ., target: api }
+    environment:
+      ASPNETCORE_HTTP_PORTS: 5100
+      ConnectionStrings__MiniErp: Host=postgres;Database=${POSTGRES_DB:-mini_erp};Username=mini_erp_app;Password=${MINI_ERP_APP_PASSWORD:-mini_erp_app_dev}
+      Authentication__Jwt__Authority: http://keycloak:8080/realms/mini-erp
+      Authentication__Jwt__RequireHttpsMetadata: "false"
+      EInvoicing__BaseUrl: http://localhost:5200 # the simulator, which is in the network of this container
+      DataProtection__KeyDirectory: /keys
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+    ports:
+      - "127.0.0.1:5100:5100"
+      - "127.0.0.1:5200:5200" # the simulator
+    volumes:
+      # Encrypts the API keys of SEF in the database, so it lives and is deleted together with it (ADR-0021).
+      - api-keys:/keys
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5100/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  e-invoice-simulator:
+    build: { context: ., target: e-invoice-simulator }
+    # An API key may leave the computer only encrypted (ADR-0021). In one network, the API reaches it at localhost.
+    network_mode: service:api
+    environment:
+      ASPNETCORE_HTTP_PORTS: 5200
+      ConnectionStrings__Simulator: Host=postgres;Database=e_invoice_simulator;Username=e_invoice_simulator;Password=${E_INVOICE_SIMULATOR_PASSWORD:-e_invoice_simulator_dev}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: { context: ., target: web }
+    environment:
+      ASPNETCORE_HTTP_PORTS: 5300
+      Api__BaseUrl: http://api:5100
+      Authentication__Oidc__Authority: http://keycloak:8080/realms/mini-erp
+      Authentication__Oidc__ClientSecret: mini-erp-web-dev # as in deploy/keycloak/realm-mini-erp.json
+      Authentication__Oidc__RequireHttpsMetadata: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+    ports:
+      - "127.0.0.1:5300:5300"
+    depends_on:
+      api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+  # Adds what is missing and changes nothing, so it runs at every start and then ends.
+  demo-data:
+    build: { context: ., target: demo-data }
+    command: ["http://api:5100", "http://keycloak:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+volumes:
+  api-keys:
