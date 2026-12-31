@@ -59,7 +59,7 @@ services:
       DASHBOARD__OTLP__AUTHMODE: Unsecured
     ports:
       - "18888:18888" # web UI: http://localhost:18888
-      - "4317:18889"  # OTLP over gRPC, where the API and the simulator send their telemetry
+      - "4317:18889"  # OTLP over gRPC, where the API, MiniErp.Web and the simulator send their telemetry
 
 volumes:
   postgres-data:

@@ -4,12 +4,13 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements, the hardening, the demo data and the unit tests of the domain are done, a small UI remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements, the hardening, the demo data, the unit tests of the domain and the login of the UI are done, the UI itself remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
 - **Tenant isolation you can't forget:** several companies share one database. In a request the tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. PostgreSQL is the second guard: row-level security shows a connection only the rows of its tenant, and a test runs queries without any filter on every table and gets no row of another tenant ([ADR-0031](docs/adr/0031-row-level-security.md)). Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
 - **Secure by default:** every endpoint requires an authenticated user with a tenant unless it explicitly opts out; endpoints require *permissions*, and roles map to permissions in one place.
+- **The browser never holds a token:** the login of the future UI is on the server. The browser gets a cookie that no script can read, and a change without a header that other sites cannot send is refused before it reaches the API; tests look for every token in everything the browser gets ([ADR-0033](docs/adr/0033-login-on-the-server.md)).
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
 - **Correct under concurrency:** numbers from a number series (customers, orders, receipts, adjustments) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers. Invoices take their number in the posting's transaction: of 16 parallel postings 8 are rolled back, and the other 8 get exactly the numbers 1 to 8 ([ADR-0009](docs/adr/0009-document-numbering.md)).
 - **Module boundaries enforced by tests:** a modular monolith whose architecture tests fail the build when a module reaches into another; modules call each other only through small contracts projects ([ADR-0011](docs/adr/0011-module-contracts-projects.md)).
@@ -48,13 +49,21 @@ curl -X PATCH -H "Content-Type: application/json" -d '{"failureRate":1,"lostResp
 curl -X PATCH -H "Content-Type: application/json" -d '{"failureRate":0.15,"lostResponseRate":0.15}' http://localhost:5200/simulator/settings   # back to the start values
 ```
 
-Its database is created with the PostgreSQL volume. For a volume from before the simulator, run `docker compose up -d` and then this once:
+The database of the simulator is created with the PostgreSQL volume. For a volume from before the simulator, run `docker compose up -d` and then this once:
 
 ```bash
 docker compose exec postgres sh -c "psql -U mini_erp -d mini_erp -f /docker-entrypoint-initdb.d/02-e-invoice-simulator.sql"
 ```
 
-Then get a token for a demo user and call the API:
+`MiniErp.Web` will serve the UI, which is not built yet. Its login works already: open http://localhost:5300, log in as a demo user, and see who the API thinks you are.
+
+```bash
+dotnet run --project src/MiniErp.Web   # http://localhost:5300, needs the API
+```
+
+A Keycloak container from before it does not know this program: `docker compose up -d --force-recreate keycloak` imports the realm again.
+
+To call the API directly, get a token for a demo user:
 
 ```bash
 TOKEN=$(curl -s http://localhost:8180/realms/mini-erp/protocol/openid-connect/token \
@@ -67,6 +76,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:5100/api/platform/me
 | | |
 |---|---|
 | API reference (Scalar, paste the token under *Authentication*) | http://localhost:5100/scalar |
+| Login of the UI | http://localhost:5300 |
 | E-invoice simulator (Scalar) | http://localhost:5200/scalar |
 | Telemetry dashboard (logs, traces, metrics) | http://localhost:18888 |
 | Keycloak admin console (`admin` / `admin`) | http://localhost:8180 |
@@ -115,6 +125,8 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details, w
 ```mermaid
 flowchart LR
   client["Client<br/>(Scalar, curl)"] -->|"Bearer JWT"| api
+  browser["Browser"] -->|"cookie"| web["MiniErp.Web<br/>login · sessions"]
+  web -->|"Bearer JWT"| api
 
   subgraph host["MiniErp.Api (one deployable)"]
     api["API host<br/>auth · Problem Details · OpenAPI · telemetry"]
@@ -134,6 +146,7 @@ flowchart LR
   end
 
   keycloak["Keycloak<br/>(OIDC)"] -.->|"signing keys"| api
+  keycloak -.->|"login, tokens"| web
   platform --> pg[("PostgreSQL<br/>one schema per module")]
   catalog --> pg
   sales --> pg
@@ -156,9 +169,9 @@ Run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | What |
 |---|---|
-| `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator or the demo data program, checked on the compiled assemblies |
-| `MiniErp.UnitTests` | rules that need no database: the status a sales order gets from what was shipped, closed and invoiced, the rounding of VAT, the check digit of a PIB |
-| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator and the demo data |
+| `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator, the demo data program or `MiniErp.Web`, checked on the compiled assemblies |
+| `MiniErp.UnitTests` | rules that need no database: the status a sales order gets from what was shipped, closed and invoiced, the rounding of VAT, the check digit of a PIB, when a session of the UI ends |
+| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator, the demo data, and the login of `MiniErp.Web` with stand-ins for Keycloak and the API |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 
@@ -178,7 +191,7 @@ After both runs the data was checked: no negative stock, every balance equal to 
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | thirty-four ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | thirty-five ADRs, each with the rejected alternatives |
 | [UI guidelines](docs/ui-guidelines.md) | how the screens of the UI, which is not built yet, look and behave |
 | [Load test](load/README.md) | the scenario, how to run it, the measured numbers and what they showed |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |

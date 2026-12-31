@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MiniErp.Platform\MiniErp.Platform.csproj" />
+    <ProjectReference Include="..\..\src\MiniErp.Web\MiniErp.Web.csproj" />
     <ProjectReference Include="..\..\src\Modules\MiniErp.Catalog.Contracts\MiniErp.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Modules\MiniErp.Sales\MiniErp.Sales.csproj" />
   </ItemGroup>

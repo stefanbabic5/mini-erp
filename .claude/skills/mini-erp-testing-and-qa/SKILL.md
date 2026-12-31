@@ -42,8 +42,8 @@ Terms, defined once:
 
 | Project | What it checks | Needs Docker |
 |---|---|---|
-| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020), and that the demo data program knows the rest only over HTTP | no |
-| `tests/MiniErp.UnitTests` | rules that need no database, called directly: the status a sales order gets from every action (`SalesOrderStatusTests`), rounding and VAT per rate (`VatTests`), the check digit of a PIB (`SerbianCompanyIdsTests`) | no |
+| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020), and that the demo data program and `MiniErp.Web` know the rest only over HTTP | no |
+| `tests/MiniErp.UnitTests` | rules that need no database, called directly: the status a sales order gets from every action (`SalesOrderStatusTests`), rounding and VAT per rate (`VatTests`), the check digit of a PIB (`SerbianCompanyIdsTests`), when a session of the UI ends (`SessionTests`) | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
 **Add a unit test wherever a rule can be decided from its input alone**: a calculation, a check of a format, the next
@@ -70,6 +70,7 @@ All are in `tests/MiniErp.IntegrationTests/`.
 | `TestTokens` | tokens shaped like Keycloak's, signed with a key only the test host trusts | `For(tenantId, roles...)`, `Create(...)` for negative cases (no tenant, other audience, expired, untrusted key), `Principal(tenantId, roles...)`, `TenantAlfa`, `TenantBeta` |
 | `TenantScope` | tests that call a service or a DbContext directly instead of HTTP | `await using var scope = TenantScope.For(api, tenantId);` then `scope.Get<T>()` |
 | `SimulatorFactory` | the e-invoice simulator in memory, with a clock and a random seed from the test | it never fails and nobody decides, unless a setting says so |
+| `WebHostUnderTest` | `MiniErp.Web` in memory (ADR-0033), between `StandInKeycloak` and `StandInApi`, two small real servers | `LoggedInBrowserAsync()`, `LogInAsync(browser)`, `Clock`; `BrowserCookies` instead of the CookieContainer of .NET, which drops the cookies of a login |
 | `FixedTimeProvider`, `MovingTimeProvider` | a clock that stands still, or that the test moves | `Now` |
 
 How they work, so failures make sense:
@@ -259,7 +260,7 @@ var first = await series.NextAsync(NumberSeriesCodes.Customer, TestContext.Curre
 first.ShouldBe("CUST-00001");
 ```
 
-Only the internals of Platform, of the e-invoice simulator and of the demo data program are visible to the test project (`InternalsVisibleTo` in
+Only the internals of Platform, of the e-invoice simulator, of the demo data program and of `MiniErp.Web` are visible to the test project (`InternalsVisibleTo` in
 their project files). A module's internal types are not: a module may open them only to `MiniErp.UnitTests` (§1), and an
 architecture test checks it.
 
@@ -396,6 +397,7 @@ the transaction across modules (`CrossModuleTransactionTests`).
 | The `--list-tests` count taken as the number of tests | it lists fewer than a run reports: the validation theories whose rows are anonymous objects are listed once | quote the run total |
 | A test class that runs the real e-invoice handlers, or leaves messages about e-invoices and expects that nobody handles them, outside the collection `EInvoiceTests.OneAtATime` | an attempt takes the due messages of its types from every tenant, so it handles those of a test in another class, and that one fails now and then (seen 2026-12-30 with `IdempotentEndpointsTests`) | `[Collection(EInvoiceTests.OneAtATime)]` |
 | Moving the clock by a number of hours ("30 hours later") to reach a daily job | the test passes in the morning and fails in the evening, when that is two days later | move it to a time of day: `EInvoiceTests.Morning(clock, days)` |
+| A test that a program passes a trace on, in this project | the telemetry of the API runs in the same process and records the traces of everybody, so the test passes also without the telemetry of the program (seen 2026-12-31 with `MiniErp.Web`) | check it by hand in the dashboard |
 | Docker stopped | every integration test fails in the fixture, with a container error rather than an assertion | start Docker; mini-erp-build-and-run §7 |
 | Parallel tasks sharing one scope or DbContext | no real concurrency; a DbContext is also not thread-safe | one scope per task |
 | A test that passes with the feature removed | it asserts too little (status code only) | planted-bug check |
@@ -419,7 +421,7 @@ what may drift:
 dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
-git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj, MiniErp.DemoData.csproj and, to the unit tests, MiniErp.Sales.csproj and every module that has some
+git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj, MiniErp.DemoData.csproj, MiniErp.Web.csproj and, to the unit tests, MiniErp.Sales.csproj and every module that has some
 git grep -n "PostgreSqlBuilder" -- tests                           # image used by the tests
 ls tests                                                           # the projects of §1
 ```
