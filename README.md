@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 (measurements, hardening and a small UI) has just started ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements and the hardening are done, the demo data and a small UI remain ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -157,6 +157,17 @@ Run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 | `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
+
+A [load test](load/README.md) is run by hand, over a history of 100,000 orders. One order is about 8 requests, from its draft to the invoice. On one computer (Ryzen 5 5600) that also ran the database and the test itself, on 2026-12-31:
+
+| | Before the protection | With the rate limit, the audit trail and row-level security |
+|---|---|---|
+| 40 orders a second, half of the requests within | 16 to 17 ms | 22 to 23 ms |
+| 40 orders a second, 95% of the requests within | 29 to 51 ms | 39 to 66 ms |
+| Failed requests (5xx or no answer) | 0 | 0 |
+| Finished a second when 80 orders a second were sent, more than this computer can do | 68 to 72 | 32 to 55 |
+
+After both runs the data was checked: no negative stock, every balance equal to its ledger, and invoice numbers without gaps.
 
 ## Documentation
 

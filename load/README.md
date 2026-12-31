@@ -49,3 +49,24 @@ What it showed:
 - **Releases of one item are not.** They took about as long as the others ([ADR-0008](../docs/adr/0008-stock-reservation-concurrency.md)).
 - **PostgreSQL that writes to disk slows everything down.** While it was still writing the history to disk, the p95 at 40 orders a second was 141 and 218 ms. The history now ends with that write.
 - **E-invoices leave far more slowly than invoices are posted**: about 3 a second, because the dispatcher handles one message after another ([ADR-0019](../docs/adr/0019-outbox-messages-are-leased.md)) and the simulator takes 0.2 s to answer. After the run 11,405 were still waiting. None was lost: they leave later.
+
+## Second run, 2026-12-31, with the protection of phase 4
+
+The same computer, history and scenario, now with the rate limit per user (raised above the load), the audit trail and row-level security.
+
+| Orders per second | Finished per second | Requests per second | p50 | p95 | p99 | 5xx |
+|---|---|---|---|---|---|---|
+| 20 | 19.9 | 161 | 18 ms | 33 ms | 42 ms | 0 |
+| 40 | 39.7 | 323 | 21 ms | 37 ms | 42 ms | 0 |
+| 60 | 59.1 | 482 | 37 ms | 79 ms | 109 ms | 0 |
+| 80 | **54.9** | 530 | 327 ms | 1352 ms | 1467 ms | 0 |
+| 40, for a minute, three times | 39.2 to 39.9 | 321 to 324 | 22 to 23 ms | **39 to 66 ms** | 57 to 150 ms | 0 |
+
+**The speed limit is kept:** at 40 orders a second, 95% of the requests were answered within 66, 39 and 40 ms, and the limit is 100 ms. No request got a 5xx or was refused by the rate limiting. After these 12,600 orders, and again after 20,400 more, all checks of the data passed.
+
+What is different from the first run:
+
+- **A typical request takes about 6 ms longer** at 40 orders a second: the p50 went from 16 to 17 ms to 22 to 23 ms.
+- **Overloaded, this computer finishes less.** When 80 orders a second were sent, it finished 32 to 55 a second in seven runs, and 68 to 72 before. When 60 were sent, it finished 59 in five of seven runs, and 51 and 53 in the other two.
+- **Switching row-level security off did not bring the earlier numbers back.** Six of those runs were made in turns with and without the policies, on the same database: at 80 they finished 47, 55 and 32 a second with them, and 55, 55 and 33 without. The runs vary too much to show a smaller cost of the policies.
+- **The cause is not proven.** The version without the protection was not run again next to this one, and why the last two runs were the slowest was not looked into. The triggers of the audit trail write about 8 entries for every order ([ADR-0030](../docs/adr/0030-the-database-records-changes.md)); what they cost under this load was not measured on its own.

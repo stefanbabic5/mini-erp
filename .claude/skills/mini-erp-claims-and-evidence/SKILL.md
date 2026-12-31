@@ -124,7 +124,7 @@ unless another command is given.
 | Dependencies, transitive ones included, are checked for known vulnerabilities, and a finding fails the build locally and in CI | NuGet Audit defaults for `net10.0` plus `TreatWarningsAsErrors`; checked 2026-11-15 with two throwaway projects (a direct and a transitive vulnerable `Newtonsoft.Json`) that failed restore and `build --no-restore -c Release` with `error NU1903` | the CI half was observed on 2026-12-22: PR #12's run failed at Restore with `error NU1903` for a transitive package (`Microsoft.Bcl.Cryptography` 10.0.2), fixed by a security pin. Repeat the probe after changing `global.json`, `Directory.Build.props` or any `NuGetAudit*` / `WarningsNotAsErrors` setting |
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | the export itself has no automated test |
 | One trace connects the posting of an invoice, its database commands, the outbox message and the request at the simulator (ADR-0028) | `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator`; `OutboxTraceTests` for repeated, postponed and planned work | work planned for later has a trace of its own |
-| Under the load of load/README.md no request failed and the data stayed right | the run of 2026-12-31, `load/verify.sql`; the limit on connections: `ConnectionLimitTests` | by hand, not in CI; on one computer |
+| Under the load of load/README.md no request failed and the data stayed right | the two runs of 2026-12-31, before and with the protection of phase 4, `load/verify.sql`; the limit on connections: `ConnectionLimitTests` | by hand, not in CI; on one computer |
 | Who changed what, when, and from which value is recorded, also when the row is changed past the application; the application cannot change or delete an entry (BR-36, BR-37, ADR-0030) | `AuditTrailTests` | not a protection from the owner of the database; nobody is warned; `updated_at` and the counters of number series are left out |
 | PostgreSQL itself shows and changes only the rows of the connection's tenant, also for SQL without a filter (BR-13, ADR-0031) | `RowLevelSecurityTests` | a guard against faults in the code: whoever has the password of the application role can name any tenant, and the owner is not bound; four functions work for every tenant |
 | A user over the rate limit gets 429 with `Retry-After`, and nobody else is refused (ADR-0029) | `RateLimitTests` | per copy of the API; not a protection against a flood from many addresses |
@@ -196,7 +196,7 @@ rows from §3 to §2. Re-verify:
 dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
 ls src/Modules/MiniErp.Invoicing                         # more than CreditMemos/, EInvoicing/, Invoices/, Migrations/ and Printing/? then revisit §3
-ls docs/adr/ | wc -l                                     # ADR count (30 records + README on 2026-12-31)
+ls docs/adr/ | wc -l                                     # ADR count (31 records + README on 2026-12-31)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds
 gh api repos/stefanbabic5/mini-erp --jq .description     # the repository description (§1, last paragraph)
