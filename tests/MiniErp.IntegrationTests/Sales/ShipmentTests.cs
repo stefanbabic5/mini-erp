@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using MiniErp.IntegrationTests.Inventory;
 using MiniErp.Inventory.Contracts;
 using MiniErp.Platform.Database;
@@ -87,7 +86,8 @@ public class ShipmentTests(ApiFactory api)
         var bolt = await _orders.CreateItemWithStockAsync(company, "BOLT", 10m);
         await _orders.CreateReleasedOrderAsync(company, (bolt, 4m));
 
-        await using var command = DataSource.CreateCommand($"UPDATE sales.sales_order_lines SET {change} WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(company.Tenant, Ct);
+        await using var command = new NpgsqlCommand($"UPDATE sales.sales_order_lines SET {change} WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", company.Tenant);
 
         (await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct))).SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
@@ -102,7 +102,8 @@ public class ShipmentTests(ApiFactory api)
         using var warehouse = api.CreateClientFor(company.Tenant, "Warehouse");
         (await ShipAsync(warehouse, order, (order.Lines[0].Id, 4m))).StatusCode.ShouldBe(HttpStatusCode.Created);
 
-        await using var command = DataSource.CreateCommand("DELETE FROM sales.sales_order_lines WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(company.Tenant, Ct);
+        await using var command = new NpgsqlCommand("DELETE FROM sales.sales_order_lines WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", company.Tenant);
 
         var error = await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
@@ -535,7 +536,4 @@ public class ShipmentTests(ApiFactory api)
         var current = await client.GetAsync(url, Ct);
         (await SendAsync(client, HttpMethod.Put, url, current.Headers.ETag!.Tag, body)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
-
-    // The tests' own SQL filters by tenant itself, because raw SQL bypasses the tenant filter (ADR-0003).
-    private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();
 }

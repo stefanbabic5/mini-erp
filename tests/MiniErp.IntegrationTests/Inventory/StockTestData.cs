@@ -87,8 +87,8 @@ internal sealed class StockTestData(ApiFactory api)
             FULL OUTER JOIN balances b ON b.item_id = l.item_id AND b.warehouse_id = l.warehouse_id
             """;
 
-        var dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
-        await using var command = dataSource.CreateCommand(sql);
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
 

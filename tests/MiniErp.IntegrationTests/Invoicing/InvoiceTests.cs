@@ -49,8 +49,6 @@ public class InvoiceTests(ApiFactory api)
 
     private static DateOnly Today => BusinessCalendar.Today(TimeProvider.System);
 
-    private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();
-
     [Fact]
     public async Task Invoicing_everything_posts_an_invoice_and_finishes_the_order()
     {
@@ -298,7 +296,8 @@ public class InvoiceTests(ApiFactory api)
         var bolt = await _invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
         await _orders.CreatePartiallyShippedOrderAsync(company, (bolt, 4m));
 
-        await using var command = DataSource.CreateCommand($"UPDATE sales.sales_order_lines SET {change} WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(company.Tenant, Ct);
+        await using var command = new NpgsqlCommand($"UPDATE sales.sales_order_lines SET {change} WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", company.Tenant);
 
         (await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct))).SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
@@ -636,7 +635,8 @@ public class InvoiceTests(ApiFactory api)
     /// <summary>The numbers of the tenant's invoices, in order. Raw SQL filters by tenant itself (ADR-0003).</summary>
     private async Task<List<string>> NumbersAsync(Guid tenant)
     {
-        await using var command = DataSource.CreateCommand("SELECT no FROM invoicing.posted_invoices WHERE tenant_id = @tenant ORDER BY no");
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("SELECT no FROM invoicing.posted_invoices WHERE tenant_id = @tenant ORDER BY no", connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
         var numbers = new List<string>();

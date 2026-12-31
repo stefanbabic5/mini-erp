@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using MiniErp.IntegrationTests.Inventory;
 using Npgsql;
 using Shouldly;
@@ -191,7 +190,8 @@ public class SalesOrderReleaseTests(ApiFactory api)
         await _orders.CreateItemWithStockAsync(company, "BOLT", 1m);
 
         // The application role may update balances, so only the check constraint stops this.
-        await using var command = DataSource.CreateCommand($"UPDATE inventory.inventory_balances SET {change} WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(company.Tenant, Ct);
+        await using var command = new NpgsqlCommand($"UPDATE inventory.inventory_balances SET {change} WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", company.Tenant);
 
         (await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct)))
@@ -384,8 +384,6 @@ public class SalesOrderReleaseTests(ApiFactory api)
         await ShouldStillBeDraftAsync(owner, orderId, etag);
         await ShouldHaveStockAsync(owner, company, bolt, onHand: 10m, reserved: 0m);
     }
-
-    private NpgsqlDataSource DataSource => api.Services.GetRequiredService<NpgsqlDataSource>();
 
     private static (string Table, Guid Id, string Url) MasterData(string kind, Company company, Guid itemId) => kind switch
     {

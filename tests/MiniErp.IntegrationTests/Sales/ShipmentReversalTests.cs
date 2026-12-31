@@ -576,10 +576,11 @@ public class ShipmentReversalTests(ApiFactory api)
     /// <summary>Raw SQL, because the modules' types are internal; it filters by tenant itself (ADR-0003).</summary>
     private async Task<List<(Guid ItemId, decimal Quantity, string DocumentNo)>> ReversalEntriesAsync(Guid tenant)
     {
-        await using var command = api.Services.GetRequiredService<NpgsqlDataSource>().CreateCommand("""
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("""
             SELECT item_id, quantity, document_no FROM inventory.inventory_ledger_entries
             WHERE tenant_id = @tenant AND entry_type = 'ShipmentReversal' AND document_type = 'ShipmentReversal'
-            """);
+            """, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
         var rows = new List<(Guid, decimal, string)>();

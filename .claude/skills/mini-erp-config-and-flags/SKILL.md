@@ -219,7 +219,7 @@ change (tests, specification), not as configuration.
 | Document languages | `Platform/Printing/DocumentLanguages.cs` | `sr` (default) and `en`; a new one also needs its texts in `InvoicePdfLabels` and `CreditMemoPdfLabels` |
 | Logo limits | `Platform/Companies/CompanyLogo.cs` | PNG, 1 MB, 2000 x 2000 pixels |
 | Audit trail | `Platform/Auditing/AuditSettings.cs`, and again in the `AuditTrail` migration of Platform (the check constraint and `delete_old_audit_entries`); `AuditCleanUp.cs` | kept 12 months unless the tenant chooses 6 to 120; a changed number needs a migration too. Cleaned up once an hour, 100,000 entries at a time |
-| Outbox | `Platform/Outbox/OutboxProcessor.cs` | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days |
+| Outbox | `Platform/Outbox/OutboxProcessor.cs`; the 30 days in `platform.delete_old_outbox_messages` (the `RowLevelSecurity` migration of Platform) | first pause 10 seconds, doubled after every attempt; processed messages are kept 30 days, and changing that needs a migration |
 | Circuit breakers in front of SEF, one for each kind of request | `Invoicing/EInvoicing/SefCircuit.cs` | opens after 3 requests in a row without an answer; at most one request a minute while open; the invoice that made it waits 2 to 10 minutes |
 | Reading the buyers' decisions | `Invoicing/EInvoicing/EInvoiceStatusReading.cs` | at 4:00 in Belgrade, every past day once, at most 28 days back |
 | A request to SEF may still be on its way | `EInvoiceSubmission.MayBeOnItsWay` | 2 minutes after it left; must stay longer than the maximum of `EInvoicing:Timeout` (1 minute) |
@@ -246,7 +246,7 @@ changes it with `PUT /api/platform/number-series/{code}`, and for a yearly serie
   `/docker-entrypoint-initdb.d` (the test project copies it to `postgres-init/` in its output);
 - before the API starts, `MigratorRegistration.AddMiniErpMigrator` applies the migrations as the owner;
 - environment `Development` (so OpenAPI is served);
-- no outbox dispatcher runs, because its clean-up would delete the messages of other tests; `OutboxTests` starts its own;
+- no outbox dispatcher runs, because it would take the messages of other tests; `OutboxTests` starts its own;
 - `DataProtection:KeyDirectory` → a temporary folder, one for all hosts, deleted at the end;
 - `ConnectionStrings:MiniErp` → the Testcontainers PostgreSQL, logged in as `mini_erp_app`;
 - JWT validation → issuer `https://tests.mini-erp.invalid`, audience `mini-erp-api`, the

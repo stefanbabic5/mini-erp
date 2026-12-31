@@ -218,10 +218,11 @@ public class CrossModuleTransactionTests(ApiFactory api)
     /// <summary>What another connection sees: rows of the tenant in each module.</summary>
     private async Task<(long Series, long Warehouses)> CountAsync(Guid tenant)
     {
-        await using var command = api.Services.GetRequiredService<NpgsqlDataSource>().CreateCommand("""
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("""
             SELECT (SELECT count(*) FROM platform.number_series WHERE tenant_id = @tenant),
                    (SELECT count(*) FROM inventory.warehouses WHERE tenant_id = @tenant)
-            """);
+            """, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
         await reader.ReadAsync(Ct);

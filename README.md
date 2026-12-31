@@ -8,7 +8,7 @@ A personal project whose aim is to get the hard parts of backend development rig
 
 ## What is built in
 
-- **Tenant isolation you can't forget:** several companies share one database. In a request the tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
+- **Tenant isolation you can't forget:** several companies share one database. In a request the tenant comes only from the access token; an EF Core query filter adds it to every query and a `SaveChanges` interceptor refuses writes to another tenant's rows. PostgreSQL is the second guard: row-level security shows a connection only the rows of its tenant, and a test runs queries without any filter on every table and gets no row of another tenant ([ADR-0031](docs/adr/0031-row-level-security.md)). Every item, customer, warehouse and sales order endpoint has a test that tries to reach another tenant's data and gets 404; the number series have their own isolation test.
 - **Secure by default:** every endpoint requires an authenticated user with a tenant unless it explicitly opts out; endpoints require *permissions*, and roles map to permissions in one place.
 - **No lost updates:** responses carry an `ETag` (PostgreSQL's row version); updates need `If-Match`, and a stale version answers 412 instead of overwriting someone else's change.
 - **Correct under concurrency:** numbers from a number series (customers, orders, receipts, adjustments) come from one atomic upsert; a test fires 50 parallel requests and gets exactly 50 distinct, consecutive numbers. Invoices take their number in the posting's transaction: of 16 parallel postings 8 are rolled back, and the other 8 get exactly the numbers 1 to 8 ([ADR-0009](docs/adr/0009-document-numbering.md)).
@@ -163,7 +163,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | thirty ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | thirty-one ADRs, each with the rejected alternatives |
 | [Load test](load/README.md) | the scenario, how to run it, the measured numbers and what they showed |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 

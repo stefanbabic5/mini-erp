@@ -330,9 +330,9 @@ public class StockAdjustmentTests(ApiFactory api)
 
         // The application role may update balances, so only the check constraint stops this.
         // Raw SQL bypasses the tenant filter, so the statement filters by tenant itself.
-        var dataSource = api.Services.GetRequiredService<NpgsqlDataSource>();
-        await using var command = dataSource.CreateCommand(
-            "UPDATE inventory.inventory_balances SET on_hand = -1 WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand(
+            "UPDATE inventory.inventory_balances SET on_hand = -1 WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", tenant);
 
         var error = await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));

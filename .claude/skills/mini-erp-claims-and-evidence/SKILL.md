@@ -54,7 +54,7 @@ A claim may be made when all four hold:
    reproduces them.
 
 If a claim fails one of these, either narrow it until it passes, or label it:
-"planned (phase 4)", "decided in ADR-0003, not built yet".
+"planned (phase 4)", "decided in ADR-NNNN, not built yet".
 
 **The GitHub repository description is a claim too.** It is the first sentence a
 visitor reads, and nothing in the repository checks it. On 2026-12-30 it reads:
@@ -115,7 +115,7 @@ unless another command is given.
 | During an outage of SEF nothing is sent, no attempt counts, and the invoices are sent by themselves afterwards (BR-29) | the `BR29_` tests in `EInvoiceTests` (two hours, one invoice and six) | with a fake SEF and one instance of the API; a new instance finds the outage out again |
 | The API key of SEF is saved encrypted and never returned | `The_api_key_is_entered_by_an_admin_saved_encrypted_and_never_returned` | whoever has the database and the folder of the encryption keys can read it |
 | The e-invoices follow the UBL 2.1 schema | 392 invoices and 4 credit notes that the tests sent, with and without a bank account, were valid against the OASIS schema on 2026-12-30, and a damaged one was not | a manual check; repeat it after a change of `EInvoiceDocument` |
-| Thirty ADRs, each with rejected alternatives | `ls docs/adr/` | |
+| Thirty-one ADRs, each with rejected alternatives | `ls docs/adr/` | |
 | Credit memos never take back more than the quantity and the price that are left of an invoice, also when 10 are sent in parallel, and their numbers have no gaps (BR-09, BR-31) | the `BR31_` tests and `BR09_credit_memos_posted_in_parallel_have_no_gap_and_their_own_series` in `CreditMemoTests` | the amounts can differ from the invoice by a few para (BR-10) |
 | The state of the e-invoice decides what can be credited (BR-32) | the `BR32_` tests in `CreditMemoTests` | the states are set in the database by the test; that SEF takes a correction only of an accepted invoice is read from the name of an error code |
 | A credit memo cancels the invoice at the simulator or corrects it with a credit note, once, also when the answer is lost (BR-33); credited goods are invoiced again only when it is there (BR-34) | the `BR33_` and `BR34_` tests in `EInvoiceTests` (`EInvoiceCorrectionTests.cs`) | the simulator, never SEF; a buyer can still reject the credit note, or someone cancel it at SEF, after the goods were invoiced again |
@@ -126,6 +126,7 @@ unless another command is given.
 | One trace connects the posting of an invoice, its database commands, the outbox message and the request at the simulator (ADR-0028) | `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator`; `OutboxTraceTests` for repeated, postponed and planned work | work planned for later has a trace of its own |
 | Under the load of load/README.md no request failed and the data stayed right | the run of 2026-12-31, `load/verify.sql`; the limit on connections: `ConnectionLimitTests` | by hand, not in CI; on one computer |
 | Who changed what, when, and from which value is recorded, also when the row is changed past the application; the application cannot change or delete an entry (BR-36, BR-37, ADR-0030) | `AuditTrailTests` | not a protection from the owner of the database; nobody is warned; `updated_at` and the counters of number series are left out |
+| PostgreSQL itself shows and changes only the rows of the connection's tenant, also for SQL without a filter (BR-13, ADR-0031) | `RowLevelSecurityTests` | a guard against faults in the code: whoever has the password of the application role can name any tenant, and the owner is not bound; four functions work for every tenant |
 | A user over the rate limit gets 429 with `Retry-After`, and nobody else is refused (ADR-0029) | `RateLimitTests` | per copy of the API; not a protection against a flood from many addresses |
 | The API measures the orders released and the time from the posting of a document until SEF has confirmed it | `MetricsTests`; `How_long_a_submission_took_is_measured_from_the_posting_over_all_attempts`, `Every_kind_of_document_is_measured_as_its_own`, `A_submission_whose_saving_is_repeated_is_measured_once` | the time contains every wait: for an API key, for a person, for the end of an outage |
 | Every log entry of a request, also about an unhandled exception, carries the tenant id and the user id; one of background work the tenant id and the message id | `TelemetryIdentityTests` | entries written outside of a request and a message (start-up, the dispatcher itself) have neither |
@@ -140,7 +141,6 @@ are the goals in specification §1.
 |---|---|---|
 | "Integrates with SEF", "SEF accepts the invoices" | the simulator checks only basic fields (ADR-0020) | an invoice accepted by the demo environment of SEF |
 | "Handles N requests per second" as a property of the system | the load test ran on one computer that also ran the database and the test itself | say the numbers of load/README.md together with that computer, or measure on a server |
-| "Row-level security" | phase 4, not built yet | policies plus a test with raw SQL |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |
 | "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
