@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements and the hardening are done, the demo data and a small UI remain ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements and the hardening are done, a small UI remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -33,11 +33,14 @@ cd mini-erp
 docker compose up -d                        # PostgreSQL, Keycloak, telemetry dashboard
 dotnet run --project src/MiniErp.Migrator   # creates or updates the schema, as the database owner
 dotnet run --project src/MiniErp.Api        # API on http://localhost:5100, as the application role
+dotnet run --project src/MiniErp.DemoData   # in a second terminal: data for the two demo companies, through the API
 ```
+
+**Alfa** gets master data, stock and five orders: a draft, a released one, a partly and a fully shipped one, and an invoiced one. **Beta** gets a few records and one draft, enough to see that the companies are separate: both have an item `BOOK-WOOD` and an order `SO-00001`, with different content. The last command can run again: it adds master data and stock that are missing, changes nothing, and writes the example orders only for a company that has no orders, when nothing they need is blocked, incomplete or short of stock; otherwise it says why not. If the API refuses something else, the command reports it, goes on with the other company and ends with an error.
 
 Stop the API and run the migrator again after pulling new migrations. A local database created before the application role existed must be recreated once: `docker compose down -v`, then the commands above.
 
-The e-invoice simulator stands in for SEF, the Serbian e-invoice system, and is slow and fails on purpose ([ADR-0020](docs/adr/0020-e-invoice-simulator.md)). The API sends posted invoices to it once an Admin has entered an API key (the simulator takes any). To run it and change how often it fails:
+The e-invoice simulator stands in for SEF, the Serbian e-invoice system, and is slow and fails on purpose ([ADR-0020](docs/adr/0020-e-invoice-simulator.md)). The API sends posted invoices to it once the company has an API key; the demo companies have one. The invoice of the demo data waits until the simulator runs. To run it and change how often it fails:
 
 ```bash
 dotnet run --project src/MiniErp.EInvoiceSimulator   # http://localhost:5200, reference on /scalar
@@ -153,8 +156,8 @@ Run on every pull request by [GitHub Actions](.github/workflows/ci.yml):
 
 | Project | What |
 |---|---|
-| `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator, checked on the compiled assemblies |
-| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator |
+| `MiniErp.ArchitectureTests` | module boundaries, contracts projects and no code shared with the e-invoice simulator or the demo data program, checked on the compiled assemblies |
+| `MiniErp.IntegrationTests` | the real API in memory against PostgreSQL in Docker, connected as the application role: authentication, the permission matrix, a permission on every endpoint, tenant isolation, database privileges, optimistic concurrency, parallel numbering, validation, health probes; and the e-invoice simulator and the demo data |
 
 Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...`). Each test works in fresh tenants, so tests never depend on each other's data.
 

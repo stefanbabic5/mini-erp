@@ -301,7 +301,10 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
    - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log), on until an Admin switches it off for the whole tenant (BR-36, BR-37, [ADR-0030](adr/0030-the-database-records-changes.md); *built*). Posted documents record who posted them in either case.
    - PostgreSQL row-level security as a second tenant guard ([ADR-0031](adr/0031-row-level-security.md); *built*).
 4. **Load test, second run,** the same as the first but with the protection on and the rate limits above its load (*done*, 2026-12-31). At 40 orders a second, 95% of the requests were answered within 39 to 66 ms, so the speed limit is kept. The README publishes the numbers of both runs, so the difference is visible.
-5. **Demo data:** a fresh clone gets a company with an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9).
+5. **Demo data** (*built*): `src/MiniErp.DemoData`, a program that fills the two demo companies through the API, each step as the user whose job it is, so what it writes passes every rule. It can run again: it adds what is missing and changes nothing.
+   - Alfa gets an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9), and an order in every state of the normal flow: draft, released, partially shipped, shipped, invoiced.
+   - Beta gets the same kinds of records, only a few of each, and one draft.
+   - The orders are written only for a company that has none, when nothing they need is blocked or incomplete and `MAIN` has enough stock; otherwise the program says why not and goes on. When a run is interrupted while it writes them, or the API refuses one for another reason, the next run does not add the rest.
 6. **A small React + TypeScript UI** with an API client generated from OpenAPI, under the prefix `/api/v1` (§7). It takes one order all the way: draft, release, shipment, invoice, status of the e-invoice. Orders, posted shipments and posted invoices have separate screens, and the posted ones are read-only; an invoice shows the status of its e-invoice and its PDF. Master data is chosen, not entered. Whether the UI is built in a container or needs Node on the machine is decided in this step, and the local start in §9 follows it.
    - The reads its screens need and the API does not have yet, each added with the screen that uses it: lists of invoices and of shipments, the shipments of an order, and a filter on the order list (status, customer).
 
@@ -338,7 +341,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 | **Isolation** | Every tenant-scoped endpoint has a cross-tenant test (BR-13). |
 | **Observability** | Structured logs carry the trace id, tenant id and user id; those of background work carry the tenant id and the id of the outbox message. OpenTelemetry traces and metrics. `/health/live` and `/health/ready`. |
 | **Security** | No secrets in the repo: local secrets come from `.env` (git-ignored) with a committed `.env.example`. Dependencies, including transitive ones, are checked for known vulnerabilities on every restore by NuGet Audit (the .NET 10 SDK default for `net10.0`: `NuGetAuditMode` `all`, `NuGetAuditLevel` `low`), and `TreatWarningsAsErrors` turns a finding (`NU1901`-`NU1904`) into an error, so `dotnet restore` and `dotnet build` fail, locally and in the CI restore step. Checked 2026-11-15 with throwaway projects using the repository's `global.json` and `Directory.Build.props`: a direct and a transitive vulnerable package each failed restore and `build --no-restore` with `error NU1903`. |
-| **Local start** | A fresh clone runs with Docker and the .NET SDK only. Seed data gives a working demo within a minute. |
+| **Local start** | A fresh clone runs with Docker and the .NET SDK only. Demo data, written by one command, gives a working demo within a minute. |
 | **Documentation** | README (what, why, how to run, architecture diagram); ADRs for every significant decision; this specification kept current. |
 
 ---
