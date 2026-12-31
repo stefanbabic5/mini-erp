@@ -153,6 +153,9 @@ Then:
    `AuditTrail` migration, with the `WHEN` clause for a table that is written only by a posting, and drop it in `Down`.
    Name a column with a secret or a picture in the third argument, or its content is recorded.
    `BR36_every_table_of_a_tenant_is_in_the_trail` fails without the trigger, but nothing notices a secret.
+   **And the policy of row-level security** (ADR-0031): copy `ENABLE ROW LEVEL SECURITY` and `CREATE POLICY tenant_isolation` from the
+   module's `RowLevelSecurity` migration. `BR13_every_table_is_protected` fails without it.
+   A new column of `platform.outbox_messages` also has to be added to the result of `platform.claim_outbox_message`.
    **A migration that changes existing rows** needs its own test: the shared test database is
    migrated while empty, so such a statement never meets a row there. Migrate a separate
    database to the step before, fill it, migrate on (`Sales/SalesMigrationTests.cs`, `Invoicing/InvoicingMigrationTests.cs`). It runs as
@@ -445,7 +448,7 @@ writes the ledger and the balances behind `IStockShipments`, so it also uses the
 | Validating before the `If-Match` check in `PUT` | a stale client gets 400 instead of 412; differs from the reference | the order in §6 |
 | Changing an entity without a migration | `has-pending-model-changes` reports changes; tests fail on a missing column | always run the check |
 | An unused `using`, parameter or variable | the build fails: warnings are errors | fix it, do not suppress |
-| Raw SQL (other than the `GRANT` of §4) | bypasses the tenant filter and the interceptor | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter; a migration that corrects existing rows covers every tenant (§4) |
+| Raw SQL (other than the `GRANT` of §4) | bypasses the tenant filter and the interceptor, so only row-level security is left (ADR-0031) | avoid; it needs the maintainer's agreement before it is written (mini-erp-change-control §7) and always a tenant parameter; a migration that corrects existing rows covers every tenant (§4) |
 
 ## When NOT to use this skill
 

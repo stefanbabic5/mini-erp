@@ -266,7 +266,8 @@ public class SalesOrderLineTests(ApiFactory api)
         var (_, _, lines) = await CreateOrderWithLinesAsync(tenant, 100m);
 
         // Past the API: a copy of the line with its own id and line number, for the same item.
-        await using var command = api.Services.GetRequiredService<NpgsqlDataSource>().CreateCommand("""
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("""
             INSERT INTO sales.sales_order_lines
                 (id, tenant_id, order_id, line_no, item_id, sku, item_name, quantity, unit_price,
                  vat_rate, vat_percent, net_amount, vat_amount, gross_amount)
@@ -274,7 +275,7 @@ public class SalesOrderLineTests(ApiFactory api)
                    vat_rate, vat_percent, net_amount, vat_amount, gross_amount
             FROM sales.sales_order_lines
             WHERE id = @line AND tenant_id = @tenant
-            """);
+            """, connection);
         command.Parameters.AddWithValue("line", lines[0].Id);
         command.Parameters.AddWithValue("tenant", tenant);
 

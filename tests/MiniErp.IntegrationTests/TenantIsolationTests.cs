@@ -88,11 +88,11 @@ public class TenantIsolationTests(ApiFactory api)
         var tenantA = Guid.NewGuid();
         var tenantB = Guid.NewGuid();
         await CreateSeriesAsync(tenantB, NumberSeriesCodes.Customer, "B-");
+        var foreign = await LoadAsItsTenantAsync(tenantB); // the database would not show it to tenant A (ADR-0031)
 
         await using var scope = TenantScope.For(api, tenantA);
         var db = scope.Get<PlatformDbContext>();
-        var foreign = await db.NumberSeries.IgnoreQueryFilters()
-            .SingleAsync(s => s.TenantId == tenantB, TestContext.Current.CancellationToken);
+        db.Attach(foreign);
         foreign.ChangeFormat("HACKED-", 5);
 
         await Should.ThrowAsync<CrossTenantWriteException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken));
@@ -104,14 +104,20 @@ public class TenantIsolationTests(ApiFactory api)
         var tenantA = Guid.NewGuid();
         var tenantB = Guid.NewGuid();
         await CreateSeriesAsync(tenantB, NumberSeriesCodes.Customer, "B-");
+        var foreign = await LoadAsItsTenantAsync(tenantB); // the database would not show it to tenant A (ADR-0031)
 
         await using var scope = TenantScope.For(api, tenantA);
         var db = scope.Get<PlatformDbContext>();
-        var foreign = await db.NumberSeries.IgnoreQueryFilters()
-            .SingleAsync(s => s.TenantId == tenantB, TestContext.Current.CancellationToken);
+        db.Attach(foreign);
         db.NumberSeries.Remove(foreign);
 
         await Should.ThrowAsync<CrossTenantWriteException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken));
+    }
+
+    private async Task<NumberSeries> LoadAsItsTenantAsync(Guid tenantId)
+    {
+        await using var scope = TenantScope.For(api, tenantId);
+        return await scope.Get<PlatformDbContext>().NumberSeries.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
     }
 
     private async Task CreateSeriesAsync(Guid tenantId, string code, string prefix)

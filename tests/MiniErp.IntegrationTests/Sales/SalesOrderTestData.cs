@@ -172,8 +172,9 @@ internal sealed class SalesOrderTestData(ApiFactory api)
 
     public async Task<List<(Guid LineId, Guid ItemId, Guid WarehouseId, decimal Quantity)>> ReservationsAsync(Guid tenant)
     {
-        await using var command = DataSource.CreateCommand(
-            "SELECT sales_order_line_id, item_id, warehouse_id, quantity FROM inventory.reservations WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT sales_order_line_id, item_id, warehouse_id, quantity FROM inventory.reservations WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
         var rows = new List<(Guid, Guid, Guid, decimal)>();
@@ -188,10 +189,11 @@ internal sealed class SalesOrderTestData(ApiFactory api)
     /// <summary>The ledger entries of shipments; the sign shows that the stock left.</summary>
     public async Task<List<(Guid ItemId, Guid WarehouseId, decimal Quantity, string DocumentNo)>> ShipmentEntriesAsync(Guid tenant)
     {
-        await using var command = DataSource.CreateCommand("""
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("""
             SELECT item_id, warehouse_id, quantity, document_no FROM inventory.inventory_ledger_entries
             WHERE tenant_id = @tenant AND entry_type = 'Shipment' AND document_type = 'Shipment'
-            """);
+            """, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         await using var reader = await command.ExecuteReaderAsync(Ct);
         var rows = new List<(Guid, Guid, decimal, string)>();
@@ -206,7 +208,8 @@ internal sealed class SalesOrderTestData(ApiFactory api)
     /// <summary>For every item and warehouse, the balance's Reserved is the sum of its reservations.</summary>
     public async Task ReservationsShouldReconcileAsync(Guid tenant)
     {
-        await using var command = DataSource.CreateCommand("""
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("""
             SELECT count(*)
             FROM (SELECT item_id, warehouse_id, SUM(quantity) AS total
                   FROM inventory.reservations WHERE tenant_id = @tenant
@@ -215,15 +218,16 @@ internal sealed class SalesOrderTestData(ApiFactory api)
                              FROM inventory.inventory_balances WHERE tenant_id = @tenant) b
                 ON b.item_id = r.item_id AND b.warehouse_id = r.warehouse_id
             WHERE COALESCE(r.total, 0) <> COALESCE(b.reserved, 0)
-            """);
+            """, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         ((long)(await command.ExecuteScalarAsync(Ct))!).ShouldBe(0, "balances whose Reserved differs from their reservations");
     }
 
     public async Task<long> ReleasedOrdersAsync(Guid tenant)
     {
-        await using var command = DataSource.CreateCommand(
-            "SELECT count(*) FROM sales.sales_orders WHERE tenant_id = @tenant AND status = 'Released'");
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM sales.sales_orders WHERE tenant_id = @tenant AND status = 'Released'", connection);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
@@ -231,7 +235,7 @@ internal sealed class SalesOrderTestData(ApiFactory api)
     /// <summary>Another user's transaction, left open after its first statement. Disposing it rolls it back.</summary>
     public async Task<OpenTransaction> OpenTransactionAsync(string sql, Guid id, Guid tenant)
     {
-        var connection = await DataSource.OpenConnectionAsync(Ct);
+        var connection = await api.OpenConnectionForAsync(tenant, Ct);
         var open = new OpenTransaction(connection, await connection.BeginTransactionAsync(Ct));
         await ExecuteAsync(open, sql, id, tenant);
         return open;

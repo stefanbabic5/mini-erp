@@ -299,7 +299,7 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
 3. **Protection:**
    - Rate limiting per user ([ADR-0029](adr/0029-rate-limit-per-user.md); *built*).
    - Audit trail: who did what and when, with the old and the new values of a change (BC equivalent: Change Log), on until an Admin switches it off for the whole tenant (BR-36, BR-37, [ADR-0030](adr/0030-the-database-records-changes.md); *built*). Posted documents record who posted them in either case.
-   - PostgreSQL row-level security as a second tenant guard ([ADR-0003](adr/0003-multi-tenancy.md)).
+   - PostgreSQL row-level security as a second tenant guard ([ADR-0031](adr/0031-row-level-security.md); *built*).
 4. **Load test, second run,** the same as the first but with the protection on and the rate limits above its load. The README publishes the numbers of both runs, so the cost of the protection is visible.
 5. **Demo data:** a fresh clone gets a company with an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9).
 6. **A small React + TypeScript UI** with an API client generated from OpenAPI, under the prefix `/api/v1` (§7). It takes one order all the way: draft, release, shipment, invoice, status of the e-invoice. Orders, posted shipments and posted invoices have separate screens, and the posted ones are read-only; an invoice shows the status of its e-invoice and its PDF. Master data is chosen, not entered. Whether the UI is built in a container or needs Node on the machine is decided in this step, and the local start in §9 follows it.
@@ -312,7 +312,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 - One trace connects the request that posts an invoice, its database work, the outbox message and the request at the simulator. The logs of a request carry the tenant id and the user id. Releasing an order and submitting an invoice change their metrics.
 - A client over the rate limit gets 429.
 - The audit trail holds the user, the time, and the old and the new values of a change. Only an Admin can switch it, and a switch is recorded also while the trail is off.
-- As the application role, a raw SQL query without a tenant filter returns no row of another tenant. The outbox dispatcher, which serves every tenant ([ADR-0019](adr/0019-outbox-messages-are-leased.md)), is the exception; how it gets its messages is decided in step 3.
+- As the application role, a raw SQL query without a tenant filter returns no row of another tenant. The outbox dispatcher, which serves every tenant ([ADR-0019](adr/0019-outbox-messages-are-leased.md)), is the exception: a function in the database gives it only the next message ([ADR-0031](adr/0031-row-level-security.md)).
 - Fresh clone, by hand: the demo data is usable within a minute of the start, and with the simulator running one order is taken in the UI from its draft to an invoice that the simulator has.
 
 ### Later, optional

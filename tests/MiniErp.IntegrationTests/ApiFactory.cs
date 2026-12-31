@@ -85,6 +85,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>The test database, logged in as its owner. Only for tests of the migrations themselves.</summary>
     internal string OwnerConnectionString => _postgres.GetConnectionString();
 
+    /// <summary>
+    /// A connection of the application role that works for the tenant, for raw SQL in tests. It says nothing about the user,
+    /// so what it changes is recorded as changed past the application (ADR-0030).
+    /// </summary>
+    internal async Task<NpgsqlConnection> OpenConnectionForAsync(Guid tenant, CancellationToken cancellationToken)
+    {
+        var connection = await Services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("SELECT set_config('app.tenant_id', $1, false)", connection);
+        command.Parameters.Add(new() { Value = tenant.ToString() });
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return connection;
+    }
+
     internal static ServiceProvider CreateMigratorServices(string ownerConnectionString)
     {
         var configuration = new ConfigurationBuilder()
@@ -125,8 +138,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Many tests at once share the limit of requests without a token. RateLimitTests set their own.
         builder.UseSetting("RateLimiting:Burst", "100000");
 
-        // No dispatcher in the hosts of the tests. They share one database, and some have their clock in another
-        // year, so their clean-up would delete the messages of other tests. Single: the API must register one.
+        // No dispatcher in the hosts of the tests. They share one database, so each would take the messages of other
+        // tests, and some have their clock in another year. Single: the API must register one.
         builder.ConfigureTestServices(services =>
             services.Remove(services.Single(service => service.ImplementationType == typeof(OutboxDispatcher))));
 

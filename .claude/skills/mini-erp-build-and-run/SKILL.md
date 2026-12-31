@@ -170,7 +170,7 @@ Reading a response code:
 | Restore the local tools (`dotnet-ef`) | `dotnet tool restore` |
 | List a module's migrations | `dotnet ef migrations list --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext` |
 | Model and migrations in sync? | `dotnet ef migrations has-pending-model-changes --project src/Modules/MiniErp.Catalog --startup-project src/MiniErp.Api --context CatalogDbContext` |
-| SQL prompt | `docker compose exec postgres psql -U mini_erp -d mini_erp` (owner); as the API sees it: `docker compose exec -e PGPASSWORD=mini_erp_app_dev postgres psql -h localhost -U mini_erp_app -d mini_erp` |
+| SQL prompt | `docker compose exec postgres psql -U mini_erp -d mini_erp` (owner); as the API sees it: `docker compose exec -e PGPASSWORD=mini_erp_app_dev postgres psql -h localhost -U mini_erp_app -d mini_erp`. There, first `SET app.tenant_id = '<tenant id>';`, or every table answers with an error (ADR-0031) |
 | What CI did on a PR | `gh pr checks <number>` |
 
 For Sales use `src/Modules/MiniErp.Sales` and `SalesDbContext`, for Inventory

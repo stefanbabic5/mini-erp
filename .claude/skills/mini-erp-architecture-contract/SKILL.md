@@ -10,7 +10,7 @@ description: >
   reference, a public type, a Contracts namespace, a cross-module call or
   transaction, a background job, IgnoreQueryFilters, raw SQL or AllowAnonymous, when
   an architecture test fails, when asked "why is it built this way" or "is this design
-  allowed here", and when planning phase 4 work (row-level security)
+  allowed here", and when planning phase 4 work
   to see which decisions are taken, which are not built
   and which design questions are still open. Not a how-to: the
   step-by-step recipe for a feature is mini-erp-add-feature.
@@ -78,6 +78,7 @@ Terms, defined once:
 | A message keeps the span that left it, so one trace covers the request, the outbox and SEF; metrics carry no tenant. New background work starts a span, or its database commands are not traced | [0028](../../../docs/adr/0028-traces-continue-through-the-outbox.md) | `Platform/Outbox/OutboxProcessor.cs`, `Platform/Telemetry.cs`, `ObservabilityRegistration.cs` of the API and of the simulator | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
 | Triggers record every change with its user and both values, also one made past the application | [0030](../../../docs/adr/0030-the-database-records-changes.md) | `Platform/Auditing/`, `Platform/Database/DatabaseSession.cs`, the `AuditTrail` migrations | Change Log |
+| PostgreSQL shows a connection only the rows of its tenant; work for every tenant goes through functions of the owner | [0031](../../../docs/adr/0031-row-level-security.md) | `Platform/Database/DatabaseSession.cs`, the `RowLevelSecurity` migrations | a security filter, enforced by the database |
 | Every user has a rate limit of their own; requests without a valid token share the one of their address | [0029](../../../docs/adr/0029-rate-limit-per-user.md) | `Platform/Security/RateLimits.cs` | none |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
@@ -119,6 +120,7 @@ check (mini-erp-change-control §6).
 | I28 | An item with ledger entries is marked in Catalog, so its unit cannot change (BR-28, ADR-0022). A new kind of posting that can be the first one of an item must call `ICatalogItems.FixUnitsOfMeasureAsync`. | receipts and adjustments call it before they touch the balances; items are locked in the order of their ids | `BR28_an_item_keeps_its_unit_from_the_first_receipt_on_also_without_stock`, `BR28_a_positive_adjustment_fixes_the_unit_and_a_refused_one_does_not`, `BR28_items_are_locked_in_the_order_of_their_ids` |
 | I29 | Credited goods are not invoiced again before SEF has the correction, nor what was shipped instead of them after they came back (BR-34, BR-35, ADR-0026, ADR-0027). A rejection or a cancellation at SEF that comes after that can still leave them on two invoices. A refused cancellation is decided by the status of the invoice, never by the refusal. | `EInvoiceSubmission.IsCorrectionOpen`, read in `InvoiceEndpoints.PostAsync` after Sales locked the order; `ShipmentAllocation.Free`; `SubmitEInvoiceHandler.FindOutWhetherCancelledAsync` | `BR34_a_credited_quantity_is_invoiced_again_only_when_SEF_has_the_correction`, `BR34_BR35_goods_shipped_instead_of_returned_ones_are_invoiced_only_when_SEF_has_the_correction`, `BR33_a_refused_cancellation_asks_SEF_whether_the_invoice_is_cancelled`, `BR33_a_cancellation_whose_answer_was_lost_is_found_out_by_the_status` |
 | I30 | No more of a shipment comes back than it took out, and nothing that an invoice charges of it (BR-05, BR-35, ADR-0027). | `ShipmentReversalEndpoints.PostAsync` locks the order's row, then adds up the reversals and asks `IInvoicedShipments`; postings of invoices and credit memos take the same row. The check constraints on `sales_order_lines` guard only the order line, not the shipment | `BR35_no_more_comes_back_than_the_shipment_took_over_all_of_its_reversals`, `BR05_BR35_an_invoiced_shipment_comes_back_only_after_a_credit_memo`, `BR05_BR35_a_parallel_invoice_and_reversal_never_take_the_same_goods`, `BR35_parallel_reversals_of_one_shipment_bring_the_goods_back_once` |
+| I31 | The application role reads and changes only rows of the tenant its connection works for, and gets an error when it works for none (BR-13, ADR-0031). | the policy `tenant_isolation` on every table; `DatabaseSession`, which closes a connection it could not tell its tenant and user | `RowLevelSecurityTests` |
 
 Run them all: `dotnet test`. Run the boundary tests alone:
 `dotnet test --project tests/MiniErp.ArchitectureTests`.
@@ -138,6 +140,8 @@ Run them all: `dotnet test`. Run the boundary tests alone:
    `ConfigureModel`, and cannot forget the filter.
 5. On save, the interceptor stamps `TenantId` on added rows whose tenant is empty, and
    refuses every other mismatch.
+6. `DatabaseSession` tells every opened connection the tenant, and the policy of each table hides and refuses the
+   rows of the others, whatever the SQL says (ADR-0031). A connection without a tenant gets an error.
 
 Consequences you must respect:
 
@@ -146,10 +150,10 @@ Consequences you must respect:
   starts with `TenantId` (`(TenantId, Sku)`, `(TenantId, TaxId)`), except one that starts with
   the parent document's id (`(ReceiptId, LineNo)`, `(OrderId, ItemId)`), which already belongs to
   one tenant.
-- **Raw SQL bypasses the filter and the interceptor.** The raw
+- **Raw SQL bypasses the filter and the interceptor**; only row-level security still guards it. The raw
   statements that touch tenant data today are `NumberSeriesService`, `GaplessNumberSeries` and the three `FOR SHARE`
   reads of ADR-0014 (`git grep -n "FromSql" -- src`); each passes `tenant_id` as a parameter. The exception is
-  `OutboxProcessor.ClaimAsync`, which takes the messages of every tenant on purpose (ADR-0019).
+  `OutboxProcessor`, which takes the next message and deletes old ones of every tenant on purpose, through two functions of the owner (ADR-0019, ADR-0031).
   Some migrations change tenant data, in every tenant on purpose: `CloseLinesOfCancelledOrders` and
   `VatOfStoredOrdersPerRate` in Sales, `DueDate` and `CreditMemosAtSef` in Invoicing, and `MarkItemsWithLedgerEntries` in Inventory, which
   writes to `catalog.items` (`git grep -n "UPDATE " -- "src/**/Migrations/*.cs"`).
@@ -157,7 +161,7 @@ Consequences you must respect:
   take the tenant from the changed row. The health check's `SELECT 1` touches none, and neither does what `DatabaseSession`
   sets on a connection. Any new raw SQL must do the same and say
   so in a comment.
-- `IgnoreQueryFilters()` appears in `src/` only in `OutboxProcessor`, twice (ADR-0019; check with
+- `IgnoreQueryFilters()` appears in `src/` only in `OutboxProcessor`, once (ADR-0019; check with
   `git grep -n "\.IgnoreQueryFilters()" -- src`).
 - New raw SQL, `IgnoreQueryFilters()` or `AllowAnonymous()` in `src/` needs the maintainer's
   agreement before it is written: mini-erp-change-control §7.
@@ -213,18 +217,14 @@ Each module's DbContext takes its own connection from the shared `NpgsqlDataSour
 contexts do not share a transaction by themselves; the component gives every context that
 joins one connection and one transaction, and takes them back afterwards. It is the only
 code in `src/` that opens a transaction. A connection that writes is opened by EF Core or by `DatabaseSession`,
-which tells PostgreSQL who the user is; otherwise its changes are recorded as made past the application (ADR-0030). A contract's signature does not show that it needs
+which tells PostgreSQL the tenant and the user; otherwise every table answers with an error (ADR-0031). A contract's signature does not show that it needs
 one: its doc comment says so, and `JoinAsync` throws outside one. The operations that use it
 are listed in `CLAUDE.md`; the recipe is mini-erp-add-feature §7.
 
 ## 6. Decided but not built
 
-Do not describe the missing part of any of these as existing; the last column says what is
-missing.
-
-| Topic | ADR | What is missing |
-|---|---|---|
-| Row-level security as a second tenant guard | [0003](../../../docs/adr/0003-multi-tenancy.md) | All of it: phase 4, step 3 (specification §8) |
+Nothing today: the last one, row-level security, was built on 2026-12-31 (ADR-0031). A decision that is accepted before its code
+gets a row here, and is not described as existing.
 
 ### Open design questions
 
@@ -298,9 +298,8 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
 9. **E-invoices leave one after another**, about 3 a second in the load test, while 40 invoices a second were posted
    (load/README.md, ADR-0019). None is lost, but after a busy hour they are late. Kept on purpose
    (2026-12-31): it is over 10,000 an hour, and another copy of the API adds a dispatcher.
-10. **A connection whose user could not be set stays open** (`DatabaseSession.ConnectionOpenedAsync`): if that command fails
-   and the code saves again with the same DbContext, the audit trail records the change as made past the application.
-   No code does that today (2026-12-31). Closing the connection on a failure would remove it.
+10. *(Resolved 2026-12-31 with ADR-0031: `DatabaseSession` closes it.)* **A connection whose user could not be set stayed open**, and
+   a second attempt with the same DbContext would have been recorded as made past the application.
 
 Fixing any of these is a normal change through change control, not a silent cleanup.
 
@@ -322,7 +321,7 @@ test suite; updated 2026-12-30. Re-verify what may drift:
 ```bash
 dotnet test --project tests/MiniErp.ArchitectureTests            # I1-I3
 dotnet test --project tests/MiniErp.IntegrationTests --filter-method "*BR13*"   # I5-I7
-git grep -n "\.IgnoreQueryFilters()" -- src                       # expect two, both in OutboxProcessor.cs
+git grep -n "\.IgnoreQueryFilters()" -- src                       # expect one, in OutboxProcessor.cs
 git grep -n "\.AllowAnonymous()" -- src                         # expect HealthEndpoints.cs and Program.cs only
 git grep -l "ITenantOwned" -- src                                # every tenant-scoped entity (plus Platform/Database)
 git grep -n "IOutboxHandler" -- src/Modules               # expect SubmitEInvoiceHandler.cs, CheckEInvoiceStatusHandler.cs and ReadStatusChangesHandler.cs

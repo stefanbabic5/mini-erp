@@ -74,7 +74,7 @@ public class DatabasePrivilegeTests(ApiFactory api)
         ["platform.company_information"] = "SELECT, INSERT, UPDATE",
         ["platform.idempotency_records"] = "SELECT, INSERT",
         ["platform.number_series"] = "SELECT, INSERT, UPDATE",
-        ["platform.outbox_messages"] = "SELECT, INSERT, UPDATE, DELETE",
+        ["platform.outbox_messages"] = "SELECT, INSERT, UPDATE",
         ["sales.__ef_migrations_history"] = "",
         ["sales.customers"] = "SELECT, INSERT, UPDATE, DELETE",
         ["sales.payment_terms"] = "SELECT, INSERT, UPDATE",
@@ -265,7 +265,8 @@ public class DatabasePrivilegeTests(ApiFactory api)
     // Raw SQL bypasses the tenant filter, so every statement here filters by tenant itself (ADR-0003).
     private async Task ShouldBeRefusedAsync(string sql, Guid tenant)
     {
-        await using var command = DataSource.CreateCommand(sql);
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("tenant", tenant);
 
         var error = await Should.ThrowAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
@@ -275,7 +276,8 @@ public class DatabasePrivilegeTests(ApiFactory api)
 
     private async Task<long> CountAsync(string table, Guid tenant)
     {
-        await using var command = DataSource.CreateCommand($"SELECT count(*) FROM {table} WHERE tenant_id = @tenant");
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand($"SELECT count(*) FROM {table} WHERE tenant_id = @tenant", connection);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }

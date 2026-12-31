@@ -12,9 +12,9 @@ namespace MiniErp.Platform.Outbox;
 /// a short transaction leases the message, the handler works with no transaction open, and a second short
 /// transaction saves how it ended.
 /// <para>
-/// This is the only class that reaches past the tenant filter (<c>IgnoreQueryFilters</c>): the dispatcher
-/// serves every tenant and has no token. The handler, and everything saved after it, runs as the tenant of
-/// the message.
+/// This is the only class that reaches past the tenant filter (<c>IgnoreQueryFilters</c>) and, through two functions,
+/// past row-level security (ADR-0031): the dispatcher serves every tenant and has no token. The handler, and
+/// everything saved after it, runs as the tenant of the message.
 /// </para>
 /// </summary>
 internal sealed class OutboxProcessor(
@@ -27,7 +27,6 @@ internal sealed class OutboxProcessor(
     private static readonly ActivitySource Spans = new(Telemetry.Outbox);
 
     public static readonly TimeSpan FirstPause = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan KeepProcessed = TimeSpan.FromDays(30);
 
     // Throws at start-up when two handlers are registered for one type.
     private readonly Dictionary<string, OutboxHandlerRegistration> _handlers = handlers.ToDictionary(handler => handler.Type);
@@ -107,9 +106,9 @@ internal sealed class OutboxProcessor(
 
     /// <summary>
     /// Leases the message that is due the longest: counts the attempt and hides the message until the lease
-    /// ends. SKIP LOCKED passes over a row that another dispatcher is claiming at this moment, so dispatchers
-    /// neither wait for each other nor take the same message. A type without a handler here is left for an
-    /// instance that has one (during a deployment, the newer version).
+    /// ends. The function passes over a row that another dispatcher is claiming at this moment (SKIP LOCKED), so
+    /// dispatchers neither wait for each other nor take the same message. A type without a handler here is left for
+    /// an instance that has one (during a deployment, the newer version).
     /// </summary>
     internal async Task<OutboxMessage?> ClaimAsync(CancellationToken cancellationToken)
     {
@@ -125,35 +124,25 @@ internal sealed class OutboxProcessor(
         var leasedUntil = now + Lease;
         var types = _handlers.Keys.ToArray();
 
-        // Messages of every tenant, on purpose (ADR-0019).
+        // Messages of every tenant, on purpose (ADR-0019). This scope works for no tenant, so the tables are closed to it
+        // and only the function can reach them (ADR-0031).
         var claimed = await db.OutboxMessages
-            .FromSql($"""
-                UPDATE platform.outbox_messages
-                SET attempts = attempts + 1, next_attempt_at = {leasedUntil}
-                WHERE id = (
-                    SELECT id
-                    FROM platform.outbox_messages
-                    WHERE processed_at IS NULL AND failed_at IS NULL AND next_attempt_at <= {now} AND type = ANY ({types})
-                    ORDER BY next_attempt_at, id
-                    LIMIT 1
-                    FOR UPDATE SKIP LOCKED)
-                RETURNING *, xmin
-                """)
+            .FromSql($"SELECT * FROM platform.claim_outbox_message({types}, {now}, {leasedUntil})")
             .IgnoreQueryFilters()
             .AsNoTracking()
             .ToListAsync(CancellationToken.None); // cancelled halfway, it could count an attempt that nobody makes
         return claimed.SingleOrDefault();
     }
 
-    /// <summary>Deletes messages of every tenant that were processed long ago. Failed ones stay.</summary>
-    public async Task<int> DeleteOldAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Deletes messages of every tenant that were processed more than 30 days ago. Failed ones stay. The function in the
+    /// database decides what is old; the application has no right to delete messages itself (ADR-0031).
+    /// </summary>
+    public async Task DeleteOldAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var before = clock.GetUtcNow() - KeepProcessed;
-        return await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().OutboxMessages
-            .IgnoreQueryFilters()
-            .Where(message => message.ProcessedAt < before)
-            .ExecuteDeleteAsync(cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().Database
+            .ExecuteSqlAsync($"SELECT platform.delete_old_outbox_messages()", cancellationToken);
     }
 
     /// <summary>One span for every attempt, in the trace of the work that left the message (ADR-0028). Null when nobody listens.</summary>

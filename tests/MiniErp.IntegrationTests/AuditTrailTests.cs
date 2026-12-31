@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MiniErp.IntegrationTests.Invoicing;
 using MiniErp.IntegrationTests.Sales;
 using MiniErp.Platform.Auditing;
 using MiniErp.Platform.Numbering;
@@ -111,8 +112,7 @@ public class AuditTrailTests(ApiFactory api)
 
         await ExecuteAsOwnerAsync("UPDATE sales.customers SET name = 'Someone else' WHERE tenant_id = @tenant", company.Tenant);
         // The same connections as the API uses: the identity of an earlier request must not stay on them.
-        await ExecuteAsync(
-            api.Services.GetRequiredService<NpgsqlDataSource>(), "UPDATE sales.customers SET name = 'Another' WHERE tenant_id = @tenant", company.Tenant);
+        await ExecuteAsApplicationAsync("UPDATE sales.customers SET name = 'Another' WHERE tenant_id = @tenant", company.Tenant);
 
         var entries = (await ReadAsync(company.Tenant, "sales.customers", company.CustomerId)).ToList();
         entries.Take(2).ShouldAllBe(entry => entry.Origin == "Database" && entry.UserId == null && entry.UserName == null);
@@ -178,6 +178,38 @@ public class AuditTrailTests(ApiFactory api)
         {
             (await ReadAsync(company.Tenant, table)).ShouldHaveSingleItem().Origin.ShouldBe("Database");
         }
+    }
+
+    /// <summary>One line of a document of each module, which is found by its document, and one e-invoice.</summary>
+    [Fact]
+    public async Task BR36_lines_of_posted_documents_and_e_invoices_are_recorded_when_changed_past_the_application()
+    {
+        var invoices = new InvoiceTestData(api);
+        var company = await invoices.CreateSellerAsync();
+        var bolt = await invoices.CreateItemAsync(company, "BOLT", 1m, "Standard");
+        var order = await _orders.CreatePartiallyShippedOrderAsync(company, (bolt, 4m));
+        using var admin = api.CreateClientFor(company.Tenant, "Admin");
+        var posted = await InvoiceTestData.InvoiceAsync(admin, order, null, (order.Lines[0].Id, 1m));
+        var invoiceId = (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        (string Table, string Change)[] tables =
+        [
+            ("sales.posted_shipment_lines", "quantity = quantity + 1"),
+            ("invoicing.posted_invoice_lines", "quantity = quantity + 1"),
+            ("invoicing.e_invoice_submissions", "status = 'Withdrawn'"),
+        ];
+
+        foreach (var (table, change) in tables)
+        {
+            (await ReadAsync(company.Tenant, table)).ShouldBeEmpty(table);
+            await ExecuteAsOwnerAsync($"UPDATE {table} SET {change} WHERE tenant_id = @tenant", company.Tenant);
+        }
+
+        var shipmentLine = (await ReadAsync(company.Tenant, "sales.posted_shipment_lines")).ShouldHaveSingleItem();
+        (shipmentLine.Origin, shipmentLine.ParentId).ShouldBe(("Database", await ShipmentIdAsync(company.Tenant)));
+        var invoiceLine = (await ReadAsync(company.Tenant, "invoicing.posted_invoice_lines")).ShouldHaveSingleItem();
+        (invoiceLine.Origin, invoiceLine.ParentId).ShouldBe(("Database", invoiceId));
+        var submission = (await ReadAsync(company.Tenant, "invoicing.e_invoice_submissions")).ShouldHaveSingleItem();
+        (submission.Origin, submission.RowId, submission.New("status")).ShouldBe(("Database", invoiceId.ToString(), "Withdrawn"));
     }
 
     [Fact]
@@ -274,7 +306,6 @@ public class AuditTrailTests(ApiFactory api)
     public async Task BR36_the_application_cannot_write_change_or_delete_entries()
     {
         var company = await _orders.CreateCompanyAsync();
-        var application = api.Services.GetRequiredService<NpgsqlDataSource>();
 
         foreach (var sql in new[]
         {
@@ -283,7 +314,7 @@ public class AuditTrailTests(ApiFactory api)
             "INSERT INTO platform.audit_entries (tenant_id) VALUES (@tenant)",
         })
         {
-            (await Should.ThrowAsync<PostgresException>(() => ExecuteAsync(application, sql, company.Tenant)))
+            (await Should.ThrowAsync<PostgresException>(() => ExecuteAsApplicationAsync(sql, company.Tenant)))
                 .SqlState.ShouldBe(InsufficientPrivilege);
         }
     }
@@ -530,15 +561,30 @@ public class AuditTrailTests(ApiFactory api)
         return (await response.Content.ReadFromJsonAsync<Page>(Ct))!.Entries;
     }
 
+    private async Task<Guid> ShipmentIdAsync(Guid tenant)
+    {
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await using var command = new NpgsqlCommand("SELECT id FROM sales.posted_shipments WHERE tenant_id = @tenant", connection);
+        command.Parameters.AddWithValue("tenant", tenant);
+        return (Guid)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
     private async Task ExecuteAsOwnerAsync(string sql, Guid tenant)
     {
         await using var owner = NpgsqlDataSource.Create(api.OwnerConnectionString);
-        await ExecuteAsync(owner, sql, tenant);
+        await using var connection = await owner.OpenConnectionAsync(Ct);
+        await ExecuteAsync(connection, sql, tenant);
     }
 
-    private static async Task ExecuteAsync(NpgsqlDataSource database, string sql, Guid tenant)
+    private async Task ExecuteAsApplicationAsync(string sql, Guid tenant)
     {
-        await using var command = database.CreateCommand(sql);
+        await using var connection = await api.OpenConnectionForAsync(tenant, Ct);
+        await ExecuteAsync(connection, sql, tenant);
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, Guid tenant)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue("tenant", tenant);
         (await command.ExecuteNonQueryAsync(Ct)).ShouldBeGreaterThan(0);
     }
