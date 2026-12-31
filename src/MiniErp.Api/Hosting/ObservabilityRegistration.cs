@@ -44,7 +44,8 @@ internal static class ObservabilityRegistration
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation());
+                .AddRuntimeInstrumentation()
+                .AddMeter($"{Telemetry.Prefix}*"));
 
         // Export only when an endpoint is configured, so tests and plain `dotnet run`
         // without the dashboard don't try to reach a collector that isn't there.

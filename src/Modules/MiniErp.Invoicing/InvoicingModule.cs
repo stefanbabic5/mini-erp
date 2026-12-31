@@ -61,6 +61,8 @@ public static class InvoicingModule
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
             .RedactLoggedHeaders([SefClient.ApiKeyHeader]);
 
+        services.AddMetrics();
+        services.AddSingleton<EInvoicingMetrics>();
         services.AddSingleton<SefCircuits>();
         services.AddScoped<EInvoicingKeyProtector>();
         services.AddScoped<EInvoicingKeyReader>();

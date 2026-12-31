@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MiniErp.IntegrationTests.Sales;
+using MiniErp.IntegrationTests.Telemetry;
 using MiniErp.Platform.Time;
 using Shouldly;
 using static MiniErp.IntegrationTests.Invoicing.InvoiceTestData;
@@ -557,6 +558,7 @@ public partial class EInvoiceTests
         await using var host = Host(sef);
         var sale = await SellAsync(host, "Sent");
         var memo = await CreditOkAsync(sale, 10m);
+        using var measured = new CollectedMeasurements(host.Services);
         await using var decision = await _orders.OpenTransactionAsync(
             "UPDATE invoicing.e_invoice_submissions SET status = 'Accepted' WHERE id = @id AND tenant_id = @tenant", sale.InvoiceId, sale.Company.Tenant);
 
@@ -567,6 +569,7 @@ public partial class EInvoiceTests
 
         (await CorrectionAsync(sale, memo)).ShouldSatisfyAllConditions(c => c.Status.ShouldBe("Cancelled"), c => c.Attempts.Length.ShouldBe(1));
         (await ReadAsync(sale.Company, sale.InvoiceId)).Status.ShouldBe("Cancelled");
+        measured.All.ShouldHaveSingleItem().Tags["document"].ShouldBe("Cancellation"); // saved twice, committed once
     }
 
     [Theory]

@@ -22,6 +22,8 @@ public static class SalesModule
     {
         services.AddModuleDbContext<SalesDbContext>();
         services.AddScoped<ISalesOrderInvoicing, SalesOrderInvoicing>();
+        services.AddMetrics();
+        services.AddSingleton<SalesMetrics>();
         return services;
     }
 

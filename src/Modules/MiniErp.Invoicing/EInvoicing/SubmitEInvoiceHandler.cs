@@ -22,7 +22,8 @@ internal sealed class EInvoiceNotSentException(string documentNo, string message
 /// invoice is cancelled, and a submission that is already sent is left alone.
 /// </summary>
 internal sealed class SubmitEInvoiceHandler(
-    InvoicingDbContext db, EInvoicingKeyReader keys, SefClient sef, SefCircuits circuits, CrossModuleTransaction transaction, IOutbox outbox, TimeProvider clock) : IOutboxHandler
+    InvoicingDbContext db, EInvoicingKeyReader keys, SefClient sef, SefCircuits circuits, CrossModuleTransaction transaction, IOutbox outbox, TimeProvider clock,
+    EInvoicingMetrics metrics) : IOutboxHandler
 {
     public async Task HandleAsync(OutboxDelivery delivery, CancellationToken cancellationToken)
     {
@@ -89,6 +90,7 @@ internal sealed class SubmitEInvoiceHandler(
 
                 submission.Sent(sent.SalesInvoiceId, clock.GetUtcNow());
                 await SaveAttemptAsync(submission, EInvoiceAttemptOutcome.Sent, sent.HttpStatus, null, null, startedAt);
+                metrics.Submitted(submission);
                 return;
 
             case SefAnswer.Cancelled cancelled:
@@ -197,10 +199,11 @@ internal sealed class SubmitEInvoiceHandler(
     /// </summary>
     private async Task SaveSentAfterLostAnswerAsync(SubmitEInvoice message, SefAnswer.Sent sent, DateTimeOffset startedAt)
     {
+        EInvoiceSubmission submission = null!;
         var outcome = await transaction.RunAsync(async () =>
         {
             await transaction.JoinAsync(db, CancellationToken.None);
-            var submission = await db.EInvoiceSubmissions.SingleAsync(s => s.Id == message.SubmissionId, CancellationToken.None);
+            submission = await db.EInvoiceSubmissions.SingleAsync(s => s.Id == message.SubmissionId, CancellationToken.None);
             if (submission.RequestId != message.RequestId || submission.Status is not (EInvoiceStatus.Pending or EInvoiceStatus.Unanswered))
             {
                 return false; // another message has finished it
@@ -215,6 +218,11 @@ internal sealed class SubmitEInvoiceHandler(
         {
             throw new InvalidOperationException("The submission was being changed at the same time."); // the repeated request gets the same answer
         }
+
+        if (outcome == CrossModuleOutcome.Committed)
+        {
+            metrics.Submitted(submission);
+        }
     }
 
     /// <summary>
@@ -223,10 +231,11 @@ internal sealed class SubmitEInvoiceHandler(
     /// </summary>
     private async Task SaveCancelledAsync(SubmitEInvoice message, SefAnswer.Cancelled cancelled, DateTimeOffset startedAt)
     {
+        EInvoiceSubmission submission = null!;
         var outcome = await transaction.RunAsync(async () =>
         {
             await transaction.JoinAsync(db, CancellationToken.None);
-            var submission = await db.EInvoiceSubmissions.SingleAsync(s => s.Id == message.SubmissionId, CancellationToken.None);
+            submission = await db.EInvoiceSubmissions.SingleAsync(s => s.Id == message.SubmissionId, CancellationToken.None);
             if (submission.RequestId != message.RequestId || submission.Status is not (EInvoiceStatus.Pending or EInvoiceStatus.Unanswered))
             {
                 return false; // another message has finished it
@@ -241,6 +250,11 @@ internal sealed class SubmitEInvoiceHandler(
         if (outcome == CrossModuleOutcome.Conflict)
         {
             throw new InvalidOperationException("The submissions were being changed at the same time."); // the repeat finds out again
+        }
+
+        if (outcome == CrossModuleOutcome.Committed)
+        {
+            metrics.Submitted(submission);
         }
     }
 
