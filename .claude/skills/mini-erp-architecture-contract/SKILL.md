@@ -228,7 +228,9 @@ A decision that is accepted before its code gets a row here, and is not describe
 
 | Topic | ADR | What is missing |
 |---|---|---|
-| The UI, built with Angular | [0032](../../../docs/adr/0032-angular-for-the-ui.md) | All of it: phase 4, step 7 (specification §8), which also says what is decided about its login, containers, languages and tests |
+| The UI, built with Angular | [0032](../../../docs/adr/0032-angular-for-the-ui.md) | All of it: phase 4, step 7 (specification §8), which also says what is decided about its languages and tests |
+| The login on the server, `MiniErp.Web` | [0033](../../../docs/adr/0033-login-on-the-server.md) | All of it |
+| The whole system in containers, `compose.app.yaml` | [0034](../../../docs/adr/0034-the-whole-system-in-containers.md) | All of it, also the changed readiness check of PostgreSQL in `compose.yaml` |
 
 ### Open design questions
 

@@ -43,6 +43,7 @@ maintenance".
 | `README.md` | what the project is, what is built in, how to run it, what works today, roadmap | a visitor with five minutes | a feature lands, a phase's status changes. Only claims with proof (mini-erp-claims-and-evidence) |
 | `docs/specification.md` | the intended behaviour of all four phases (its sections: §4 below) | someone who needs the intended behaviour | behaviour, a rule, a permission, an entity, a phase's scope or status changes |
 | `docs/adr/NNNN-*.md` | one significant decision each, with rejected alternatives | someone asking "why this way" | a new decision is taken; an accepted one only for editorial fixes |
+| `docs/ui-guidelines.md` | how the screens of the UI look and behave | whoever builds or reviews a screen | a rule for all screens changes |
 | `docs/adr/README.md` | the ADR index, status values and template | | an ADR is added or changes status |
 | `CLAUDE.md` | working agreements, architecture in one screen, endpoint conventions, layout, commands, URLs | an AI session or a new contributor | a rule, a convention, the layout, a command or a URL changes |
 | `.claude/skills/*/SKILL.md` | runbooks that add the how, the checklists and the traps | a contributor or an AI coding session | a fact a skill states stops being true (each skill ends with re-verification commands) |
