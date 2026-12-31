@@ -1,0 +1,8 @@
+# Only what the programs are built from goes into the images (Dockerfile): no tests, no .git and no .env.
+*
+!src
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+**/bin
+**/obj

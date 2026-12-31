@@ -108,9 +108,10 @@ after the login (`Sessions.cs`); the realm allows a pause of 35 minutes (`ssoSes
 HTTPS has to end in this program: behind a proxy that ends it, the cookies would not be `Secure` and Keycloak would send the
 browser back to an `http` address, because the headers of a proxy are not read.
 
-There is no production configuration and no deployment. Outside Development the API
-needs at least `ConnectionStrings__MiniErp` and `Authentication__Jwt__Authority` as
-environment variables, or it exits at start (reproduced 2026-11-15).
+`compose.app.yaml` gives every program its settings as environment variables and runs it outside Development (ADR-0034). A new
+required setting goes there too, or the CI job `whole-system` fails. There is no deployment. Outside Development the API
+needs at least `ConnectionStrings__MiniErp`, `Authentication__Jwt__Authority`, `EInvoicing__BaseUrl` and
+`DataProtection__KeyDirectory` as environment variables, or it exits at start.
 
 ## 2. Launch profile
 
@@ -150,23 +151,25 @@ to it; `.env.example` lists them.
 `load/compose.yaml` adds the containers of the load test, with `HISTORY_ORDERS` (100000), `RATES` (5; orders per second,
 a list looks for the limit) and `STEP_SECONDS` (60).
 
-Not overridable (fixed in the file): the dashboard ports `18888` (UI) and `4317` (OTLP),
+Not overridable (fixed in the files): in `compose.app.yaml` the ports `5100` (API), `5200` (simulator) and `5300` (`MiniErp.Web`), all of its ports open to this computer only; the dashboard ports `18888` (UI) and `4317` (OTLP),
 the image versions, the volume name `postgres-data`.
 
-| Image | Version (2026-11-15) | Licence (comment above it in `compose.yaml`) |
+| Image | Version (2026-11-15) | Licence (comment above it in the file) |
 |---|---|---|
 | `postgres` | `18.7-alpine` | PostgreSQL licence |
 | `quay.io/keycloak/keycloak` | `26.8.2` | Apache-2.0 |
 | `mcr.microsoft.com/dotnet/aspire-dashboard` | `13.6.5` | MIT |
 | `locustio/locust` (in `load/compose.yaml`) | `2.49.0` | MIT |
+| `mcr.microsoft.com/dotnet/sdk` (in `Dockerfile`, only for building) | `10.0.405-alpine3.25` | MIT; the packages of Alpine mostly MIT and GPL-2.0 |
+| `mcr.microsoft.com/dotnet/aspnet` (in `Dockerfile`) | `10.0.16-alpine3.25-extra` | the same |
 
-**Trap: `.env` does not reach the API.** The API reads `appsettings.Development.json`,
+**Trap: `.env` does not reach programs on the host.** (In containers it does: `compose.app.yaml` passes its values on.) The API reads `appsettings.Development.json`,
 not `.env`. If you change `POSTGRES_PORT`, `POSTGRES_PASSWORD`, `POSTGRES_USER` or
 `POSTGRES_DB`, also set `ConnectionStrings__MiniErp` for the API; if you change
 `KEYCLOAK_PORT`, also set `Authentication__Jwt__Authority` for the API and `Authentication__Oidc__Authority` for `MiniErp.Web`, and give the new address to the demo data program. Otherwise the API talks to
 the old address. If you change `MINI_ERP_APP_PASSWORD`, set `ConnectionStrings__MiniErp`; if
 you change the owner's, set `ConnectionStrings__MiniErpMigrations` for the migrator. The
-simulator does not read `.env` either: another port or `E_INVOICE_SIMULATOR_PASSWORD` also needs
+simulator on the host does not read `.env` either: another port or `E_INVOICE_SIMULATOR_PASSWORD` also needs
 `ConnectionStrings__Simulator`. The two `POSTGRES_*` values and the passwords of the two other roles
 take effect only when the volume is created.
 

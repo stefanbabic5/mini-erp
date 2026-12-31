@@ -14,6 +14,8 @@ internal sealed class KeycloakClient(IOptionsMonitor<OpenIdConnectOptions> login
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
+    private OpenIdConnectOptions Options => login.Get(OpenIdConnectDefaults.AuthenticationScheme);
+
     /// <summary>
     /// Ends the whole session at Keycloak, also for other programs, with the refresh token in a request of this server. The
     /// usual way sends the browser there with the ID token in the address, and no token may reach the browser. When Keycloak
@@ -21,11 +23,12 @@ internal sealed class KeycloakClient(IOptionsMonitor<OpenIdConnectOptions> login
     /// </summary>
     public async Task EndSessionAsync(Session session)
     {
+        // The address that Keycloak announces is the one for browsers, which this server may not reach (ADR-0034).
         // Not cancelled with the request: a user who closes the window right after the click still wants to be logged out.
         using var timeout = new CancellationTokenSource(Timeout);
         try
         {
-            using var response = await SendAsync(keycloak => keycloak.EndSessionEndpoint, new()
+            using var response = await SendAsync(_ => $"{Options.Authority!.TrimEnd('/')}/protocol/openid-connect/logout", new()
             {
                 ["refresh_token"] = session.Tokens.RefreshToken,
             }, timeout.Token);
@@ -86,7 +89,7 @@ internal sealed class KeycloakClient(IOptionsMonitor<OpenIdConnectOptions> login
     private async Task<HttpResponseMessage> SendAsync(
         Func<OpenIdConnectConfiguration, string> address, Dictionary<string, string> form, CancellationToken cancellationToken)
     {
-        var options = login.Get(OpenIdConnectDefaults.AuthenticationScheme);
+        var options = Options;
         var keycloak = await options.ConfigurationManager!.GetConfigurationAsync(cancellationToken);
         form["client_id"] = options.ClientId!;
         form["client_secret"] = options.ClientSecret!;

@@ -57,7 +57,8 @@ internal sealed class StandInKeycloak : IAsyncDisposable
             [TakesPushedRequests ? "pushed_authorization_request_endpoint" : "not_supported"] = $"{Url}/par",
             ["token_endpoint"] = $"{Url}/token",
             ["jwks_uri"] = $"{Url}/certs",
-            ["end_session_endpoint"] = $"{Url}/protocol/openid-connect/logout",
+            // The address for browsers, as Keycloak gives it. Between containers this program cannot reach it (ADR-0034).
+            ["end_session_endpoint"] = "http://only-for-browsers.invalid/protocol/openid-connect/logout",
         }));
         _app.MapGet("/certs", () =>
         {

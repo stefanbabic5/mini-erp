@@ -48,7 +48,7 @@ maintenance".
 | `CLAUDE.md` | working agreements, architecture in one screen, endpoint conventions, layout, commands, URLs | an AI session or a new contributor | a rule, a convention, the layout, a command or a URL changes |
 | `.claude/skills/*/SKILL.md` | runbooks that add the how, the checklists and the traps | a contributor or an AI coding session | a fact a skill states stops being true (each skill ends with re-verification commands) |
 | `.claude/agents/*.md` | a role that needs its own context (today the reviewer): its task, limits and report | the session that starts it | its task or its limits change |
-| `Directory.Packages.props`, `compose.yaml`, `CLAUDE.md` "Repository layout" | the licence of every package and image (in a comment) and of every local tool (in parentheses on the `dotnet-tools.json` line) | | a package, image or tool is added or bumped |
+| `Directory.Packages.props`, `compose.yaml`, `Dockerfile`, `CLAUDE.md` "Repository layout" | the licence of every package and image (in a comment) and of every local tool (in parentheses on the `dotnet-tools.json` line) | | a package, image or tool is added or bumped |
 | PR descriptions | what changed, new packages and licences, test evidence | the maintainer at review; later, the history | every PR (shape in mini-erp-change-control §4) |
 | Code comments and XML doc comments | why, not what; the rule or ADR a type implements | the reader of the file | the code they describe changes |
 
@@ -65,7 +65,7 @@ change. A skill never overrides `CLAUDE.md`, the specification or an ADR.
 | New endpoint or feature | `README.md` "What works today"; specification §4 if an entity or field is new; `CLAUDE.md` only if a convention is new |
 | New or changed business rule | specification §6 (new id, never reused); the test name carries the id |
 | New permission or role mapping | specification §2 table (it must equal `RolePermissions` and `PermissionMatrixTests.Matrix`) |
-| New package, image or tool | the licence next to it (a comment in `Directory.Packages.props` or `compose.yaml`; for a tool, in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s layout); a row in the PR's package table; specification §10 if it is a technology choice; an ADR only if it changes the architecture or is an exception to ADR-0007 (mini-erp-change-control §2) |
+| New package, image or tool | the licence next to it (a comment in `Directory.Packages.props`, `compose.yaml` or the `Dockerfile`; for a tool, in parentheses on the `dotnet-tools.json` line of `CLAUDE.md`'s layout); a row in the PR's package table; specification §10 if it is a technology choice; an ADR only if it changes the architecture or is an exception to ADR-0007 (mini-erp-change-control §2) |
 | New module, project or top-level file | `CLAUDE.md` "Repository layout"; `README.md` architecture diagram if the picture changes |
 | New command, port or URL | `CLAUDE.md` "Commands" and its URL table; `README.md` quick start if a visitor needs it |
 | A phase finishes | specification §8 (dated "Done" note, as the finished phases have); `README.md` status line and roadmap; `CLAUDE.md` status line; the GitHub repository description (a repository setting: the maintainer's go-ahead first; mini-erp-claims-and-evidence §1) |
