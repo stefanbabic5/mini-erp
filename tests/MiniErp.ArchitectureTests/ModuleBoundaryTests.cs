@@ -53,6 +53,14 @@ public class ModuleBoundaryTests
             .ShouldNotContain(Modules.EInvoiceSimulator.GetName().Name);
     }
 
+    [Fact]
+    public void Demo_data_knows_mini_erp_only_over_http()
+    {
+        ReferencedAssemblyNames(Modules.DemoData)
+            .Where(name => name!.StartsWith("MiniErp.", StringComparison.Ordinal))
+            .ShouldBeEmpty("what it writes must pass the rules of the API, like the data of any other client");
+    }
+
     [Theory]
     [MemberData(nameof(Modules.Names), MemberType = typeof(Modules))]
     public void Module_exposes_only_its_registration_class_and_migrations(string moduleName)

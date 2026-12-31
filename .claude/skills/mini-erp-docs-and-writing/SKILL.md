@@ -223,16 +223,13 @@ not about the people who work on it or how they work.
 
 ## 7. Known disagreements between documents and code
 
-One is open:
+None is open (2026-12-31).
 
-| Document says | Reality (2026-12-30) |
-|---|---|
-| Specification §9, "Local start": seed data gives a working demo within a minute | only the Keycloak users and their two tenants are seeded; the company, items, customers and stock have to be entered |
-
-The last one that was resolved, together with ADR-0012:
+The last ones that were resolved:
 
 | Was | Resolved by |
 |---|---|
+| Specification §9, "Local start": seed data gives a working demo within a minute, while only the Keycloak users existed | `src/MiniErp.DemoData` writes it (2026-12-31) |
 | `CLAUDE.md`, the README, code comments and two skills said items, customers and warehouses are "never deleted"; specification BR-12 forbids deleting only an item or warehouse **with ledger entries** | BR-12 is the rule. The other texts now say there is no delete endpoint (master data is blocked instead) and that BR-12 forbids deleting an item or warehouse with ledger entries; the database grants `DELETE` on the three tables (ADR-0012) |
 
 The ten recorded at the end of phase 1 were resolved in one docs change on 2026-11-15:

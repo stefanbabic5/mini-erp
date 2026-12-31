@@ -67,6 +67,10 @@ dotnet run --project src/MiniErp.Migrator
 ```bash
 dotnet run --project src/MiniErp.Api
 ```
+In a second terminal, for data to work with:
+```bash
+dotnet run --project src/MiniErp.DemoData
+```
 
 Expected: build ends with `0 Warning(s) 0 Error(s)`; the test summary shows
 `failed: 0`; the migrator
@@ -87,7 +91,8 @@ also with an order taken to its shipment reversal against the running simulator)
    own empty volume), then `dotnet run --project src/MiniErp.Migrator` and
    `dotnet run --project src/MiniErp.Api`.
 4. Check: `/health/ready` answers 200; the README's token command, copied as written,
-   returns a token; `/api/platform/me` shows `alfa.sales`; `dotnet test` passes. At the end of a
+   returns a token; `/api/platform/me` shows `alfa.sales`; `dotnet run --project src/MiniErp.DemoData` ends with
+   "ready, with 5 example order(s)" for Alfa and 1 for Beta; `dotnet test` passes. At the end of a
    phase also take a document through what the phase added, over HTTP; for e-invoices start the
    simulator from the clone too.
 5. Stop the programs started from the clone (on Windows they hold its files). Remove it: `docker compose -p mini-erp-fresh down -v`, delete the folder, then
@@ -99,6 +104,7 @@ also with an order taken to its shipment reversal against the running simulator)
 |---|---|---|---|
 | API | http://localhost:5100 | `dotnet run --project src/MiniErp.Api` | launch profile `http`, environment `Development`; logs in as `mini_erp_app` |
 | Migrator | none (runs and exits) | `dotnet run --project src/MiniErp.Migrator` | launch profile `migrate`, environment `Development`; logs in as the owner `mini_erp` |
+| Demo data | none (runs and exits) | `dotnet run --project src/MiniErp.DemoData` | needs the API and Keycloak and waits a minute for each; other addresses: `-- <API> <Keycloak>`. When a company gets no example orders, the output says why; for all of them again, recreate the volume |
 | E-invoice simulator | http://localhost:5200, reference on `/scalar` | `dotnet run --project src/MiniErp.EInvoiceSimulator` | stands in for SEF (ADR-0020); creates its table itself. "password authentication failed for user e_invoice_simulator" means a volume from before it: run the one command in the README, "Quick start" |
 | API reference (Scalar) | http://localhost:5100/scalar | the API, Development only | answers 302 then the UI; paste a token under *Authentication* |
 | OpenAPI document | http://localhost:5100/openapi/v1.json | the API, Development only | |

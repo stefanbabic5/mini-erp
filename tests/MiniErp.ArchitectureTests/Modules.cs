@@ -25,6 +25,9 @@ internal static class Modules
     /// <summary>Stands in for an external system (ADR-0020). Loaded by name, because it has no public types.</summary>
     public static readonly Assembly EInvoiceSimulator = Assembly.Load("MiniErp.EInvoiceSimulator");
 
+    /// <summary>Fills the demo companies as a client of the API. Loaded by name, because it has no public types.</summary>
+    public static readonly Assembly DemoData = Assembly.Load("MiniErp.DemoData");
+
     public static readonly IReadOnlyDictionary<string, Assembly> All = new Dictionary<string, Assembly>
     {
         ["Catalog"] = typeof(CatalogModule).Assembly,

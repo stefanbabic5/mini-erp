@@ -42,7 +42,7 @@ Terms, defined once:
 
 | Project | What it checks | Needs Docker |
 |---|---|---|
-| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020) | no |
+| `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020), and that the demo data program knows the rest only over HTTP | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
 There is **no unit test project** (specification §9 asks for unit tests on the domain;
@@ -253,7 +253,7 @@ var first = await series.NextAsync(NumberSeriesCodes.Customer, TestContext.Curre
 first.ShouldBe("CUST-00001");
 ```
 
-Only the internals of Platform and of the e-invoice simulator are visible to the test project (`InternalsVisibleTo` in
+Only the internals of Platform, of the e-invoice simulator and of the demo data program are visible to the test project (`InternalsVisibleTo` in
 their project files). A module's internal types are not; do not add
 `InternalsVisibleTo` to a module without asking the maintainer.
 
@@ -413,7 +413,7 @@ what may drift:
 dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
-git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj and MiniErp.EInvoiceSimulator.csproj
+git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj and MiniErp.DemoData.csproj
 git grep -n "PostgreSqlBuilder" -- tests                           # image used by the tests
 ls tests                                                           # a unit test project would change §1
 ```

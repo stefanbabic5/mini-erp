@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MiniErp.Api\MiniErp.Api.csproj" />
     <ProjectReference Include="..\..\src\MiniErp.Migrator\MiniErp.Migrator.csproj" />
+    <ProjectReference Include="..\..\src\MiniErp.DemoData\MiniErp.DemoData.csproj" />
     <ProjectReference Include="..\..\src\MiniErp.EInvoiceSimulator\MiniErp.EInvoiceSimulator.csproj" />
     <ProjectReference Include="..\..\src\MiniErp.Platform\MiniErp.Platform.csproj" />
     <ProjectReference Include="..\..\src\Modules\MiniErp.Catalog\MiniErp.Catalog.csproj" />

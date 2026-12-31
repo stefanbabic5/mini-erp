@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Fills the two demo companies with data to work with. It knows mini-erp only over HTTP, like any other
+    client, so everything it writes passes the rules of the API, and it shares no code with the rest.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiniErp.IntegrationTests" />
+  </ItemGroup>
+
+</Project>
