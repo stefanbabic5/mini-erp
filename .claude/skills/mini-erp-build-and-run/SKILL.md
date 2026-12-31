@@ -192,7 +192,8 @@ vulnerability audit when nothing changed (§7).
 - **Console of `dotnet run`**: application logs, including every SQL command.
 - **Dashboard** (http://localhost:18888): the same logs plus traces and metrics, but
   only when the API was started with the `http` launch profile, which sets
-  `OTEL_EXPORTER_OTLP_ENDPOINT`. Tests never export telemetry.
+  `OTEL_EXPORTER_OTLP_ENDPOINT`. The simulator sends its logs and traces the same way: the trace of a
+  posted invoice contains its submission and the request at the simulator (ADR-0028). Tests never export telemetry.
 - **Schema**: applied by the migrator (`src/MiniErp.Migrator`), as the owner; the API never migrates.
   Each module records its applied migrations in `<schema>.__ef_migrations_history`.
 - **Build output**: `bin/` and `obj/` under each project, git-ignored.

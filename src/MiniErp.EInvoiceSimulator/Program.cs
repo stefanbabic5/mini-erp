@@ -23,6 +23,7 @@ internal sealed class Program
             throw new InvalidOperationException($"The section '{SimulatorSettings.SectionName}' of the configuration is not valid: {error}");
         }
 
+        builder.AddObservability();
         builder.Services.AddNpgsqlDataSource(connectionString);
         builder.Services.AddSingleton<InvoiceStore>();
         builder.Services.AddSingleton(new CurrentSettings(settings));

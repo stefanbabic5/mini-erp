@@ -1,3 +1,4 @@
+using MiniErp.Platform;
 using MiniErp.Platform.Security;
 using Npgsql;
 using OpenTelemetry;
@@ -38,7 +39,8 @@ internal static class ObservabilityRegistration
                     options.EnrichWithHttpResponse = (activity, response) => RequestIdentity.AddTo(activity, response.HttpContext);
                 })
                 .AddHttpClientInstrumentation()
-                .AddNpgsql())
+                .AddNpgsql()
+                .AddSource($"{Telemetry.Prefix}*"))
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()

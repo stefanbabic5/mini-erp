@@ -11,6 +11,7 @@ internal sealed class OutboxMessage : ITenantOwned
 {
     public const int MaxTypeLength = 100;
     public const int MaxErrorLength = 1000;
+    public const int TraceParentLength = 55;
 
     private const string NoAttemptLeft = "No attempt is left. If the last one was interrupted, its work may have been done.";
 
@@ -22,13 +23,15 @@ internal sealed class OutboxMessage : ITenantOwned
     }
 
     /// <param name="notBefore">When the work may start. A moment in the past puts the message before no other.</param>
-    public OutboxMessage(string type, string payload, DateTimeOffset occurredAt, DateTimeOffset? notBefore = null)
+    /// <param name="traceParent">The current span. Not kept for work that is planned for later.</param>
+    public OutboxMessage(string type, string payload, DateTimeOffset occurredAt, DateTimeOffset? notBefore = null, string? traceParent = null)
     {
         Id = Guid.CreateVersion7();
         Type = type;
         Payload = payload;
         OccurredAt = occurredAt;
         NextAttemptAt = notBefore > occurredAt ? notBefore.Value : occurredAt;
+        TraceParent = notBefore > occurredAt ? null : traceParent;
     }
 
     public Guid Id { get; private set; }
@@ -43,6 +46,13 @@ internal sealed class OutboxMessage : ITenantOwned
     public string Payload { get; private set; }
 
     public DateTimeOffset OccurredAt { get; private set; }
+
+    /// <summary>
+    /// The span that left the message, as W3C writes it (<c>traceparent</c>): the attempts continue its trace (ADR-0028).
+    /// Null when nothing was traced, and for work that is planned for later, which begins a trace of its own: a message
+    /// that leaves the next one every day would never end the trace.
+    /// </summary>
+    public string? TraceParent { get; private set; }
 
     /// <summary>How many times a dispatcher has taken the message, counted before the work starts.</summary>
     public int Attempts { get; private set; }
