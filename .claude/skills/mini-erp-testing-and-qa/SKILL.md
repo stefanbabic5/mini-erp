@@ -8,7 +8,7 @@ description: >
   ApiFactory, TestTokens, TenantScope, Testcontainers, PermissionMatrixTests or the
   architecture tests' Modules.cs; when writing a cross-tenant (BR-13) test, an ETag /
   If-Match test, a validation theory or a parallel concurrency test (BR-02, BR-09);
-  when asked "is this proven" or "which test covers BR-xx"; and before reporting test results. Covers the two test projects, the
+  when asked "is this proven" or "which test covers BR-xx"; and before reporting test results. Covers the three test projects, the
   fixtures, naming rules, the required test set with code templates, the standard
   for a concurrency proof, and which rules have a test today. Commands to run tests:
   mini-erp-build-and-run. The planted-bug procedure and PR reporting:
@@ -38,16 +38,18 @@ Terms, defined once:
 - **Planted-bug check**: breaking the code on purpose to see the tests fail
   (mini-erp-change-control §6).
 
-## 1. The two test projects
+## 1. The three test projects
 
 | Project | What it checks | Needs Docker |
 |---|---|---|
 | `tests/MiniErp.ArchitectureTests` | module boundaries (ADR-0001) and contracts projects (ADR-0011) by reflection over the compiled assemblies: `ModuleBoundaryTests`, with the lists of modules, contracts and host programs in `Modules.cs`; also that no project shares code with the e-invoice simulator (ADR-0020), and that the demo data program knows the rest only over HTTP | no |
+| `tests/MiniErp.UnitTests` | rules that need no database, called directly: the status a sales order gets from every action (`SalesOrderStatusTests`), rounding and VAT per rate (`VatTests`), the check digit of a PIB (`SerbianCompanyIdsTests`) | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
-There is **no unit test project** (specification §9 asks for unit tests on the domain;
-that is an open gap, not a convention to copy). Until one exists, pure rules such as the
-PIB check digit are tested through the endpoint that uses them.
+A **unit test** is for a rule that can be decided from its input alone and has many cases. It does not replace the
+endpoint's test: `SalesOrder` sets the next status without asking whether the action is allowed, which the endpoints
+decide. Test what a caller sees (the status, the quantities, the amounts), not private steps, so that a change of the
+code without a change of behaviour breaks no test. A module opens its internals to this project only (`InternalsVisibleTo`).
 
 Stack: xUnit v3 on Microsoft.Testing.Platform, Shouldly for assertions. Not allowed:
 FluentAssertions v8+ (commercial licence, ADR-0007), an in-memory or mocked database.
@@ -254,8 +256,8 @@ first.ShouldBe("CUST-00001");
 ```
 
 Only the internals of Platform, of the e-invoice simulator and of the demo data program are visible to the test project (`InternalsVisibleTo` in
-their project files). A module's internal types are not; do not add
-`InternalsVisibleTo` to a module without asking the maintainer.
+their project files). A module's internal types are not: a module may open them only to `MiniErp.UnitTests` (§1), and an
+architecture test checks it.
 
 ## 5. The standard for a concurrency proof
 
@@ -322,8 +324,8 @@ From the test names on 2026-12-31 (`dotnet test --no-build --list-tests`):
 | BR-17 | `BR17_block_and_unblock_change_the_flag`, `BR17_a_blocked_warehouse_refuses_receipts_until_it_is_unblocked`, `BR17_a_blocked_warehouse_still_takes_adjustments_both_ways`, `BR17_a_blocked_warehouse_gets_no_new_order`, `BR11_BR17_a_draft_with_something_blocked_is_released_only_after_unblocking`, `BR11_BR17_a_release_waits_for_a_block_in_progress_and_then_refuses`, `BR11_BR17_a_block_waits_for_a_release_in_progress`, `BR11_BR17_an_order_with_everything_blocked_can_still_give_its_stock_back`, `BR11_BR17_a_blocked_item_or_warehouse_does_not_stop_a_shipment` | complete |
 | BR-08 | `BR08_an_order_and_its_invoice_keep_the_language_the_customer_had`, `BR08_the_copy_of_the_customer_does_not_follow_later_changes`, `BR08_a_line_keeps_the_items_name_price_and_vat_after_the_item_changes`, `BR08_a_shipment_keeps_its_copies_when_the_customer_and_the_item_change`, `BR08_a_shipment_copies_the_customer_and_the_items_from_the_order_not_from_the_master_data` | sales orders, shipments and invoices (`BR08_an_invoice_keeps_its_copies_when_the_seller_the_customer_and_the_item_change`) |
 | BR-13 | the `BR13_` tests: the database (`RowLevelSecurityTests`), data layer (`TenantIsolationTests`), items, customers, warehouses, stock receipts, stock adjustments, sales orders, shipments, shipment reversals, invoices, credit memos, e-invoices and the API key, failed outbox messages, idempotency keys, number series, company information and its logo, payment terms, bank accounts, units of measure, VAT exemption reasons | per feature; a new entity is unproven until its own test exists |
-| BR-15 | `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits`, `BR15_the_company_needs_a_valid_pib_and_registration_number` | complete: customers and the tenant's own company |
-| BR-10 | the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_vat_of_an_order_is_calculated_from_the_sum_of_its_lines_not_line_by_line`, `BR10_every_vat_rate_is_rounded_on_its_own_also_after_a_change_and_a_removal`, `BR10_orders_stored_before_the_rule_changed_get_their_vat_per_rate_in_every_tenant`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders, and invoices: `BR10_vat_of_an_invoice_is_calculated_per_rate_from_the_sum_of_its_lines`, `BR10_every_invoice_calculates_its_vat_from_its_own_lines`, `BR10_a_line_invoiced_in_parts_rounds_the_net_amount_of_every_part` |
+| BR-15 | without a database `SerbianCompanyIdsTests`; `BR15_valid_pib_is_accepted`, `BR15_invalid_pib_answers_400`, `BR15_registration_number_must_be_8_digits`, `BR15_the_company_needs_a_valid_pib_and_registration_number` | complete: customers and the tenant's own company |
+| BR-10 | without a database `VatTests`; the 2-decimal price rule is tested inside `Invalid_item_answers_400_naming_the_field`, without the id in a name; `BR10_vat_of_an_order_is_calculated_from_the_sum_of_its_lines_not_line_by_line`, `BR10_every_vat_rate_is_rounded_on_its_own_also_after_a_change_and_a_removal`, `BR10_orders_stored_before_the_rule_changed_get_their_vat_per_rate_in_every_tenant`, `BR10_half_a_para_is_rounded_away_from_zero` | sales orders, and invoices: `BR10_vat_of_an_invoice_is_calculated_per_rate_from_the_sum_of_its_lines`, `BR10_every_invoice_calculates_its_vat_from_its_own_lines`, `BR10_a_line_invoiced_in_parts_rounds_the_net_amount_of_every_part` |
 | BR-18 | `BR18_an_item_already_on_the_order_answers_409_and_changes_nothing`, `BR18_the_database_refuses_a_second_line_for_the_same_item` | complete |
 | BR-19 | `BR19_an_invoice_cannot_be_dated_before_a_shipment_it_charges`; the future date inside `An_invalid_invoice_answers_400_naming_the_field` | complete |
 | BR-20 | `BR20_without_payment_terms_an_invoice_is_due_on_its_posting_date`, `BR20_the_due_date_is_the_posting_date_and_the_days_the_order_has_at_that_moment`, `BR20_invoices_posted_before_payment_terms_existed_are_due_on_their_posting_date_in_every_tenant` | complete |
@@ -337,11 +339,11 @@ From the test names on 2026-12-31 (`dotnet test --no-build --list-tests`):
 | BR-28 | the `BR28_` tests in `FixedUnitOfMeasureTests`: receipts and adjustments, without stock, an item without a unit, a change and a first posting at the same time in both orders, parallel first receipts, the order of the locks, an order line in the old unit | complete, except that a missing `ORDER BY` in the locks is not caught (PostgreSQL happens to read by the primary key then); the marking of older items in the migration was checked by hand |
 | BR-29 | the `BR29_` tests in `EInvoiceTests`, with a clock that the test moves: an outage of two hours with one invoice and with six, restarts of the API in the middle, an error of our own, a request that we cut off, 429, up to four invoices at which SEF always fails, refusals; the postponed message in `OutboxTests` | complete for one instance of the API; the thresholds themselves are not tested |
 | BR-30 | the `BR30_` tests in `EInvoiceTests`: with the simulator both decisions, a lost answer, the check of one invoice and the acceptance test of phase 3; with a fake SEF missed days, a day that could not be read or saved, a key from before the reading, an outage, another tenant | complete; the time zone in which SEF counts a day is an assumption |
-| BR-31 | the `BR31_` tests in `CreditMemoTests`: quantities, prices, a quantity after a reduction, more than is left, the shipments, 10 in parallel, the dates, invoicing again at the order's price | complete |
+| BR-31 | without a database `SalesOrderStatusTests`; the `BR31_` tests in `CreditMemoTests`: quantities, prices, a quantity after a reduction, more than is left, the shipments, 10 in parallel, the dates, invoicing again at the order's price | complete |
 | BR-32 | the `BR32_` tests in `CreditMemoTests`: every status of the e-invoice, an invoice without a submission, a submission that is never sent, one that starts during the credit | the statuses are set in the database by the test, not reached through SEF |
 | BR-33 | the `BR33_` tests in `EInvoiceTests` (in the file `EInvoiceCorrectionTests.cs`): with the simulator a cancellation, a credit note and a lost answer of each; with a fake SEF every kind of answer to a cancellation, the status after a refusal, a missing key, an outage, both documents, the daily reading; the stored submissions in `InvoicingMigrationTests` | complete |
 | BR-34 | the `BR34_` tests in the same file: goods wait for the correction, other goods do not, a credit note that is rejected, refused, unanswered or cancelled at SEF until it is settled, a late rejection | complete |
-| BR-35 | the `BR35` tests in `ShipmentReversalTests`: a part and all of a shipment, an open and a closed remainder, more than is left, invoiced goods before and after a credit memo, the next invoice, also while SEF does not have the correction and after a late rejection, a balance that is too large, everything blocked, 10 in parallel, an invoice at the same moment, shipments of the same items at the same moment | the credit memo's e-invoice status is set in the database by the test |
+| BR-35 | without a database `SalesOrderStatusTests`; the `BR35` tests in `ShipmentReversalTests`: a part and all of a shipment, an open and a closed remainder, more than is left, invoiced goods before and after a credit memo, the next invoice, also while SEF does not have the correction and after a late rejection, a balance that is too large, everything blocked, 10 in parallel, an invoice at the same moment, shipments of the same items at the same moment | the credit memo's e-invoice status is set in the database by the test |
 | BR-36 | the `BR36_` tests in `AuditTrailTests`: through the API, by background work and past the application, and a check that every table of a tenant has its trigger. The owner of the database can get around it |
 | BR-37 | the `BR37_` tests in `AuditTrailTests`: the switch, who may use it, the time entries are kept, and the clean-up |
 | BR-01 | `BR01_the_database_refuses_to_update_or_delete_ledger_entries` | PostgreSQL refuses as the application role (42501); a role with more rights is not prevented |
@@ -350,7 +352,7 @@ From the test names on 2026-12-31 (`dotnet test --no-build --list-tests`):
 | BR-02 | `BR02_parallel_releases_never_make_available_negative` (20 releases, stock for 8), `BR02_parallel_releases_of_one_order_reserve_it_once`, `BR02_a_release_that_lacks_stock_on_any_line_reserves_nothing_and_names_the_short_lines`, `BR02_stock_reserved_by_one_order_is_not_available_to_another`, `BR02_parallel_reopens_and_cancels_of_one_order_give_its_stock_back_once`, `BR02_parallel_releases_reopens_and_cancels_keep_the_balances_exact`, `BR02_the_database_refuses_to_reserve_more_than_is_on_hand_or_less_than_nothing`, `BR02_BR03_parallel_shipments_and_releases_of_the_same_items_keep_the_balances_exact` | complete |
 | BR-07 | `BR07_a_released_order_cannot_be_changed_or_released_again`, `BR07_a_reopened_order_can_be_changed_and_released_again`, `BR07_a_cancelled_order_is_final`, `BR07_an_order_with_something_shipped_cannot_be_changed_reopened_or_cancelled` | complete; invoiced orders: `BR07_an_invoiced_order_is_final` |
 | BR-04 | `BR04_more_than_is_outstanding_answers_409_and_ships_nothing`, `BR04_parallel_shipments_of_one_order_ship_it_once`, `BR04_inventory_refuses_to_ship_more_than_is_reserved`, `BR04_the_database_refuses_to_ship_and_close_more_than_was_ordered_or_less_than_nothing` | complete |
-| BR-16 | `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`, `BR16_a_cancelled_order_has_nothing_outstanding_and_a_reopened_one_has_everything` | complete |
+| BR-16 | without a database `SalesOrderStatusTests`; `BR16_a_partial_shipment_keeps_the_rest_reserved_until_it_is_shipped`, `BR16_closing_ends_the_back_order_of_every_line_and_gives_back_only_its_own_stock`, `BR16_a_closed_remainder_cannot_be_shipped_closed_again_reopened_or_cancelled`, `BR16_a_shipment_and_a_closing_at_the_same_moment_let_exactly_one_through`, `BR16_the_second_of_a_shipment_and_a_closing_waits_for_the_first_and_answers_412`, `BR16_a_cancelled_order_has_nothing_outstanding_and_a_reopened_one_has_everything` | complete |
 | BR-14 | `IdempotencyKeyTests` (how the key works), `IdempotentEndpointsTests` (every `POST`) | complete |
 | BR-05 | `BR05_more_than_was_shipped_and_not_invoiced_answers_409_and_posts_nothing`, `BR05_parallel_invoices_of_one_order_charge_it_once`, `BR05_the_database_refuses_to_invoice_more_than_was_shipped_or_less_than_nothing`; with reversals the `BR05_BR35_` tests in `ShipmentReversalTests` | complete |
 
@@ -413,7 +415,7 @@ what may drift:
 dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
-git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj and MiniErp.DemoData.csproj
+git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj, MiniErp.DemoData.csproj and MiniErp.Sales.csproj (to the unit tests)
 git grep -n "PostgreSqlBuilder" -- tests                           # image used by the tests
-ls tests                                                           # a unit test project would change §1
+ls tests                                                           # the projects of §1
 ```

@@ -12,6 +12,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The rules of a sales order are tested without the API and the database. Nothing else gets the internals. -->
+    <InternalsVisibleTo Include="MiniErp.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\MiniErp.Platform\MiniErp.Platform.csproj" />
     <ProjectReference Include="..\MiniErp.Sales.Contracts\MiniErp.Sales.Contracts.csproj" />
     <!-- Other modules only through their contracts (ADR-0011): the item on an order line, the order's warehouse, what is invoiced of a shipment. -->
