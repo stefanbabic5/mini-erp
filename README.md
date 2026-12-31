@@ -178,7 +178,7 @@ After both runs the data was checked: no negative stock, every balance equal to 
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | thirty-two ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | thirty-four ADRs, each with the rejected alternatives |
 | [UI guidelines](docs/ui-guidelines.md) | how the screens of the UI, which is not built yet, look and behave |
 | [Load test](load/README.md) | the scenario, how to run it, the measured numbers and what they showed |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |

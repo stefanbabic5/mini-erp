@@ -38,6 +38,8 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0030](0030-the-database-records-changes.md) | The database records who changed what | Accepted |
 | [0031](0031-row-level-security.md) | The database shows a connection only the rows of its tenant | Accepted |
 | [0032](0032-angular-for-the-ui.md) | The UI is built with Angular | Accepted |
+| [0033](0033-login-on-the-server.md) | The login is on the server, and the browser gets only a cookie | Accepted |
+| [0034](0034-the-whole-system-in-containers.md) | The whole system starts in containers with one command | Accepted |
 
 ## Template
 

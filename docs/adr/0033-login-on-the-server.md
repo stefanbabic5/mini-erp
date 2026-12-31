@@ -1,6 +1,6 @@
 # ADR-0033: The login is on the server, and the browser gets only a cookie
 
-**Status:** Proposed · **Date:** 2026-12-31
+**Status:** Accepted · **Date:** 2026-12-31
 
 ## Context
 The UI ([ADR-0032](0032-angular-for-the-ui.md)) needs a logged-in user, and the API takes only access tokens of Keycloak ([ADR-0006](0006-keycloak-for-identity.md)). A token that lives in the browser can be read and taken away by any script that gets into the page (XSS), and then used from anywhere until it expires. So the token stays on the server and the browser gets a cookie.

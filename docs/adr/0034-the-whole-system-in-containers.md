@@ -1,6 +1,6 @@
 # ADR-0034: The whole system starts in containers with one command
 
-**Status:** Proposed · **Date:** 2026-12-31
+**Status:** Accepted · **Date:** 2026-12-31
 
 ## Context
 Trying the system takes the .NET SDK and several terminals: the containers, the migrator, the API, the simulator and the demo data. With the UI, Node would join them. Somebody who only wants to see it should need Docker and nothing else (specification §8).
