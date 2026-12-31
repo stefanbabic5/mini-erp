@@ -46,10 +46,14 @@ Terms, defined once:
 | `tests/MiniErp.UnitTests` | rules that need no database, called directly: the status a sales order gets from every action (`SalesOrderStatusTests`), rounding and VAT per rate (`VatTests`), the check digit of a PIB (`SerbianCompanyIdsTests`) | no |
 | `tests/MiniErp.IntegrationTests` | everything else, through HTTP or through the real DI container | yes |
 
-A **unit test** is for a rule that can be decided from its input alone and has many cases. It does not replace the
-endpoint's test: `SalesOrder` sets the next status without asking whether the action is allowed, which the endpoints
-decide. Test what a caller sees (the status, the quantities, the amounts), not private steps, so that a change of the
-code without a change of behaviour breaks no test. A module opens its internals to this project only (`InternalsVisibleTo`).
+**Add a unit test wherever a rule can be decided from its input alone**: a calculation, a check of a format, the next
+status. The many variants of one rule go there. It comes on top of the endpoint's tests of §4, which all stay: every
+field rule and every transition still has its case through the endpoint, because `SalesOrder` sets the next status
+without asking whether the action is allowed, which the endpoints decide. Do not split code or fake the database only
+to get a unit test. Test what a caller sees (the status, the quantities, the amounts), not private steps, so that a
+change of the code without a change of behaviour breaks no test. The first unit test of a module's internals needs
+`InternalsVisibleTo` for `MiniErp.UnitTests` in the module's project file and a reference to the module in
+`MiniErp.UnitTests.csproj`; a module opens its internals to no other project. Platform's internals need the same line.
 
 Stack: xUnit v3 on Microsoft.Testing.Platform, Shouldly for assertions. Not allowed:
 FluentAssertions v8+ (commercial licence, ADR-0007), an in-memory or mocked database.
@@ -415,7 +419,7 @@ what may drift:
 dotnet test                                                        # all green
 dotnet test --no-build --list-tests | grep -oE "BR[0-9]+" | sort | uniq -c   # rule ids present in test names
 ls tests/MiniErp.IntegrationTests tests/MiniErp.IntegrationTests/*/           # test classes
-git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj, MiniErp.DemoData.csproj and MiniErp.Sales.csproj (to the unit tests)
+git grep -n "InternalsVisibleTo" -- src                            # expect MiniErp.Platform.csproj, MiniErp.EInvoiceSimulator.csproj, MiniErp.DemoData.csproj and, to the unit tests, MiniErp.Sales.csproj and every module that has some
 git grep -n "PostgreSqlBuilder" -- tests                           # image used by the tests
 ls tests                                                           # the projects of §1
 ```
