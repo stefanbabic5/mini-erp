@@ -46,7 +46,7 @@ to skip something, check that part anyway and say so in the report.
    - **Time and numbers**: calendar days through `BusinessCalendar`, not UTC; quantities and
      amounts that do not fit the column.
    - **Tests**: each new behaviour has a test that would fail without it; a test named `BRxx_`
-     proves that rule.
+     proves that rule. A rule that can be decided from its input alone has a unit test (mini-erp-testing-and-qa §1).
 4. Check the documents against the code: `README.md`, `CLAUDE.md`, `docs/specification.md` and
    every skill in `.claude/skills/`, not only the files in the diff. Look for sentences this
    change made false, such as "not built", "only", "there are no", "open question", and lists

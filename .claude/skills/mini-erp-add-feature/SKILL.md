@@ -68,7 +68,8 @@ call in `<Name>Module.Map<Name>Module`, a migration, and tests under
 5. **Endpoints** (§6), then register them in the module class.
 6. **Permission**, if a new one is needed (§7).
 7. **Tests** (mini-erp-testing-and-qa): happy path, permissions, validation, concurrency,
-   the cross-tenant test that tries every endpoint, rule ids in names.
+   the cross-tenant test that tries every endpoint, rule ids in names; and a unit test for every rule that can
+   be decided from its input alone (mini-erp-testing-and-qa §1).
 8. `dotnet build`, `dotnet test`, the planted-bug check, then update `README.md`
    ("What works today") and `CLAUDE.md` if a convention or the layout changed.
 
