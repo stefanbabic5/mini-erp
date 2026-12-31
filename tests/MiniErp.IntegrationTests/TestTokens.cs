@@ -28,6 +28,10 @@ public static class TestTokens
     public static string For(Guid tenantId, params string[] roles) =>
         Create(tenantId.ToString(), roles);
 
+    /// <summary>For the tests in which several tokens belong to one user.</summary>
+    public static string ForUser(string userId, Guid tenantId, params string[] roles) =>
+        Create(tenantId.ToString(), roles, userId: userId);
+
     /// <summary>Full control over every part of the token, for the negative cases.</summary>
     public static string Create(
         string? tenantId,
@@ -35,11 +39,12 @@ public static class TestTokens
         string userName = "test.user",
         string audience = Audience,
         DateTime? expires = null,
-        bool signWithUntrustedKey = false)
+        bool signWithUntrustedKey = false,
+        string? userId = null)
     {
         var claims = new Dictionary<string, object>
         {
-            [MiniErpClaims.Subject] = Guid.NewGuid().ToString(),
+            [MiniErpClaims.Subject] = userId ?? Guid.NewGuid().ToString(),
             [MiniErpClaims.UserName] = userName,
             [MiniErpClaims.Roles] = roles,
         };

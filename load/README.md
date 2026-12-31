@@ -22,7 +22,7 @@ docker compose -f compose.yaml -f load/compose.yaml -p mini-erp-load run --rm ve
 docker compose -f compose.yaml -f load/compose.yaml -p mini-erp-load down -v            # deletes the database of the test
 ```
 
-`locust` fails when a request got a 5xx, no answer or an unexpected status, and when an order was not started, was lost or did not end within a minute. A 409 or 412 is an answer to a competing change; it is counted under `conflicts`, and that order goes no further. `verify` fails when the data breaks one of its rules. On Linux the containers reach the API only when it listens on more than `localhost` (`ASPNETCORE_URLS`); this was not tried.
+`locust` fails when a request got a 5xx, no answer or an unexpected status, and when an order was not started, was lost or did not end within a minute. The profile `load` raises the rate limit of the API ([ADR-0029](../docs/adr/0029-rate-limit-per-user.md)), because six users send everything. A 409 or 412 is an answer to a competing change; it is counted under `conflicts`, and that order goes no further. `verify` fails when the data breaks one of its rules. On Linux the containers reach the API only when it listens on more than `localhost` (`ASPNETCORE_URLS`); this was not tried.
 
 ## First run, 2026-12-31, before the protection of phase 4
 

@@ -18,7 +18,9 @@
       "applicationUrl": "http://localhost:5100",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "Logging__LogLevel__Default": "Warning"
+        "Logging__LogLevel__Default": "Warning",
+        "RateLimiting__Burst": "10000",
+        "RateLimiting__RequestsPerSecond": "10000"
       }
     }
   }

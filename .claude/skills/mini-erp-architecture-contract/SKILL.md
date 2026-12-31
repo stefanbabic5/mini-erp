@@ -77,6 +77,7 @@ Terms, defined once:
 | Goods of a shipment come back by quantity, with a document of their own; the order decides whether they are reserved again | [0027](../../../docs/adr/0027-shipments-are-reversed-by-quantity.md) | `Sales/Shipments/ShipmentReversalEndpoints.cs`, `SalesOrder.Reverse`, `Invoicing/Invoices/InvoicedShipments.cs` | Undo Shipment, which takes back whole lines only |
 | A message keeps the span that left it, so one trace covers the request, the outbox and SEF; metrics carry no tenant. New background work starts a span, or its database commands are not traced | [0028](../../../docs/adr/0028-traces-continue-through-the-outbox.md) | `Platform/Outbox/OutboxProcessor.cs`, `Platform/Telemetry.cs`, `ObservabilityRegistration.cs` of the API and of the simulator | none |
 | Work after a commit goes through an outbox; messages are leased, and one class reads them for every tenant | [0005](../../../docs/adr/0005-transactional-outbox.md), [0019](../../../docs/adr/0019-outbox-messages-are-leased.md) | `Platform/Outbox/` | Job Queue and Job Queue Entry |
+| Every user has a rate limit of their own; requests without a valid token share the one of their address | [0029](../../../docs/adr/0029-rate-limit-per-user.md) | `Platform/Security/RateLimits.cs` | none |
 | Free dependencies only | [0007](../../../docs/adr/0007-free-dependencies-only.md) | `Directory.Packages.props` | see mini-erp-change-control |
 
 ## 2. Invariants and their proofs
@@ -164,10 +165,12 @@ Consequences you must respect:
 ## 4. How a request is authorized
 
 `Program.cs` order: `UseLogScopeOfRequest` → `UseExceptionHandler` → `UseStatusCodePages` → `UseAuthentication`
-→ `UseUserInLogs` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
+→ `UseUserInLogs` → `UseRateLimiter` → `UseAuthorization` → `UseIdempotencyKeys` → endpoints. The log scope is first, so that the
 entry about an unhandled exception is inside it; the user is added before the authorization, so that a refused
-request is logged with its user.
+request is logged with its user. The rate limiter needs the user, and stands before the authorization so that
+refused requests count too (ADR-0029).
 
+- Too many requests of one user, or of one address without a valid token: **429**, also instead of a 401 or 403.
 - No token, expired token, wrong audience, untrusted key: **401**.
 - Valid token without a valid tenant, or without the permission: **403**.
 - Valid token, permission granted, id belongs to another tenant: **404**.

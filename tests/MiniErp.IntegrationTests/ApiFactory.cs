@@ -116,6 +116,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Not in the profile of whoever runs the tests, and one folder for all hosts: one encrypts what another reads.
         builder.UseSetting("DataProtection:KeyDirectory", _keyDirectory);
 
+        // Many tests at once share the limit of requests without a token. RateLimitTests set their own.
+        builder.UseSetting("RateLimiting:Burst", "100000");
+
         // No dispatcher in the hosts of the tests. They share one database, and some have their clock in another
         // year, so their clean-up would delete the messages of other tests. Single: the API must register one.
         builder.ConfigureTestServices(services =>

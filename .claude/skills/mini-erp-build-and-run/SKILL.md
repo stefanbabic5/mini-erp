@@ -144,6 +144,7 @@ Reading a response code:
 | Code | Meaning here | First thing to check |
 |---|---|---|
 | 401 | no token, expired token, wrong audience or signing key | get a fresh token; is Keycloak up? |
+| 429 | the user sent more than 100 requests at once or 20 a second (ADR-0029) | wait for the seconds in `Retry-After`; a script needs higher `RateLimiting` settings |
 | 403 | the token has no valid `tenant_id`, or the role lacks the permission | `/api/platform/me`; specification §2 |
 | 404 | wrong route, or the id belongs to another tenant (BR-13, by design) | are you using the tenant that created the row? |
 | 412 | `If-Match` does not match the current version | `GET` again, use the new `ETag` |

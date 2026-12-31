@@ -161,7 +161,7 @@ Tests that prove a business rule carry its id in the name (`BR13_...`, `BR15_...
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | twenty-eight ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | twenty-nine ADRs, each with the rejected alternatives |
 | [Load test](load/README.md) | the scenario, how to run it, the measured numbers and what they showed |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 

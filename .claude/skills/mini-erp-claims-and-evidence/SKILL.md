@@ -115,7 +115,7 @@ unless another command is given.
 | During an outage of SEF nothing is sent, no attempt counts, and the invoices are sent by themselves afterwards (BR-29) | the `BR29_` tests in `EInvoiceTests` (two hours, one invoice and six) | with a fake SEF and one instance of the API; a new instance finds the outage out again |
 | The API key of SEF is saved encrypted and never returned | `The_api_key_is_entered_by_an_admin_saved_encrypted_and_never_returned` | whoever has the database and the folder of the encryption keys can read it |
 | The e-invoices follow the UBL 2.1 schema | 392 invoices and 4 credit notes that the tests sent, with and without a bank account, were valid against the OASIS schema on 2026-12-30, and a damaged one was not | a manual check; repeat it after a change of `EInvoiceDocument` |
-| Twenty-eight ADRs, each with rejected alternatives | `ls docs/adr/` | |
+| Twenty-nine ADRs, each with rejected alternatives | `ls docs/adr/` | |
 | Credit memos never take back more than the quantity and the price that are left of an invoice, also when 10 are sent in parallel, and their numbers have no gaps (BR-09, BR-31) | the `BR31_` tests and `BR09_credit_memos_posted_in_parallel_have_no_gap_and_their_own_series` in `CreditMemoTests` | the amounts can differ from the invoice by a few para (BR-10) |
 | The state of the e-invoice decides what can be credited (BR-32) | the `BR32_` tests in `CreditMemoTests` | the states are set in the database by the test; that SEF takes a correction only of an accepted invoice is read from the name of an error code |
 | A credit memo cancels the invoice at the simulator or corrects it with a credit note, once, also when the answer is lost (BR-33); credited goods are invoiced again only when it is there (BR-34) | the `BR33_` and `BR34_` tests in `EInvoiceTests` (`EInvoiceCorrectionTests.cs`) | the simulator, never SEF; a buyer can still reject the credit note, or someone cancel it at SEF, after the goods were invoiced again |
@@ -125,6 +125,7 @@ unless another command is given.
 | OpenTelemetry logs, traces and metrics to a local dashboard | `ObservabilityRegistration.cs`; PR #4's manual check | the export itself has no automated test |
 | One trace connects the posting of an invoice, its database commands, the outbox message and the request at the simulator (ADR-0028) | `One_trace_connects_the_posting_of_an_invoice_with_the_request_at_the_simulator`; `OutboxTraceTests` for repeated, postponed and planned work | work planned for later has a trace of its own |
 | Under the load of load/README.md no request failed and the data stayed right | the run of 2026-12-31, `load/verify.sql`; the limit on connections: `ConnectionLimitTests` | by hand, not in CI; on one computer |
+| A user over the rate limit gets 429 with `Retry-After`, and nobody else is refused (ADR-0029) | `RateLimitTests` | per copy of the API; not a protection against a flood from many addresses |
 | The API measures the orders released and the time from the posting of a document until SEF has confirmed it | `MetricsTests`; `How_long_a_submission_took_is_measured_from_the_posting_over_all_attempts`, `Every_kind_of_document_is_measured_as_its_own`, `A_submission_whose_saving_is_repeated_is_measured_once` | the time contains every wait: for an API key, for a person, for the end of an outage |
 | Every log entry of a request, also about an unhandled exception, carries the tenant id and the user id; one of background work the tenant id and the message id | `TelemetryIdentityTests` | entries written outside of a request and a message (start-up, the dispatcher itself) have neither |
 
@@ -194,7 +195,7 @@ rows from §3 to §2. Re-verify:
 dotnet test                                              # every proof in §2 still passes
 dotnet test --no-build --list-tests | grep -c "BR13"     # cross-tenant proofs still present
 ls src/Modules/MiniErp.Invoicing                         # more than CreditMemos/, EInvoicing/, Invoices/, Migrations/ and Printing/? then revisit §3
-ls docs/adr/ | wc -l                                     # ADR count (27 records + README on 2026-12-30)
+ls docs/adr/ | wc -l                                     # ADR count (29 records + README on 2026-12-31)
 grep -n "claims what the code" README.md                 # the README's own promise is still there
 dotnet msbuild src/MiniErp.Api/MiniErp.Api.csproj -getProperty:NuGetAuditMode -getProperty:TreatWarningsAsErrors   # all / true, or the audit row in §2 no longer holds
 gh api repos/stefanbabic5/mini-erp --jq .description     # the repository description (§1, last paragraph)

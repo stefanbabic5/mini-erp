@@ -53,6 +53,7 @@ Sources, later ones override earlier ones: `src/MiniErp.Api/appsettings.json` â†
 | `AllowedHosts` | `*` | inherited | ASP.NET Core host filtering | |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | not set | not set | `ObservabilityRegistration.AddObservability`, one in the API and one in the simulator | no telemetry is exported (by design) |
 | `Outbox:PollInterval`, `Outbox:HandlerTimeout`, `Outbox:MaxAttempts` | not set | not set | `OutboxRegistration.AddOutboxDispatcher` (`OutboxOptions`) | defaults in code: 5 seconds, 30 seconds, 8. Times are `hh:mm:ss`, at most an hour (a bare `60` means 60 days); a value out of range stops the start-up. The lease is twice `HandlerTimeout` (ADR-0019) |
+| `RateLimiting:Burst`, `RateLimiting:RequestsPerSecond` | not set | not set (the launch profile `load` sets both to 10,000) | `RateLimits.AddRateLimits` (`RateLimitOptions`) | defaults in code: 100 and 20, for each user (ADR-0029). Below 1 the API does not start. `ApiFactory` raises the burst, because tests without a token share one limit |
 | `EInvoicing:BaseUrl` | not set | `http://localhost:5200` (the simulator) | `InvoicingModule.AddEInvoicing` (`EInvoicingOptions`) | none: the API does not start without it. https, or http to this computer only, because the API key is in every request |
 | `EInvoicing:Timeout` | not set | not set | same | 15 seconds; `hh:mm:ss`, at most a minute. `Outbox:HandlerTimeout` must be at least 5 seconds longer, or the API does not start: requests cut off by the outbox would hide an outage of SEF (BR-29) |
 | `DataProtection:KeyDirectory` | not set | not set | `EncryptionKeysRegistration.AddEncryptionKeys` | in Development the user's profile; elsewhere the API does not start without it. The folder must survive a new version and be shared by all copies of the API (ADR-0021) |
@@ -105,8 +106,8 @@ environment variables, or it exits at start (reproduced 2026-11-15).
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` (the dashboard container) |
 | `launchBrowser` | `false` |
 
-The second, `load`, is for the load test (load/README.md): Development, no telemetry, and only warnings in the log,
-because writing every SQL command to the console slows the API down. The simulator has the same two; its `load` never
+The second, `load`, is for the load test (load/README.md): Development, no telemetry, a rate limit of 10,000 for each
+user, and only warnings in the log, because writing every SQL command to the console slows the API down. The simulator has the same two; its `load` never
 fails on purpose.
 
 `--no-launch-profile` drops the whole
