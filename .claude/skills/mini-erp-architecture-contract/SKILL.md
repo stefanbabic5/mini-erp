@@ -199,7 +199,8 @@ Adding a permission touches four places: mini-erp-add-feature §7.
   be added to `MigratorRegistration` too.
 - Each context keeps its own `__ef_migrations_history` table in its own schema, so
   modules migrate independently.
-- Platform has `InternalsVisibleTo("MiniErp.IntegrationTests")`; modules do not. Module
+- Platform has `InternalsVisibleTo("MiniErp.IntegrationTests")`; modules do not. A module may open its internals only to
+  `MiniErp.UnitTests` (`ModuleBoundaryTests.Module_opens_its_internals_only_to_the_unit_tests`); today Sales does. Except for the rules those tests call directly, module
   behaviour is tested through HTTP.
 
 ### Cross-module calls (ADR-0011) and transactions (ADR-0013)
@@ -284,8 +285,7 @@ Stated plainly, so nobody discovers them by surprise or claims the opposite.
    while `items` has one unique index; a second one would produce a wrong message.
    Customers check the constraint name (`ix_customers_tenant_id_tax_id`), which in turn
    depends on the snake_case naming convention.
-4. **One requirement of specification §9 is not met yet** (§9 says so): unit tests
-   on the domain. Places where documents say more
+4. *(Resolved 2026-12-31 with `tests/MiniErp.UnitTests`.)* **There were no unit tests on the domain.** Places where documents say more
    than the code does are tracked in mini-erp-docs-and-writing §7.
 5. *(Resolved 2026-12-23 by ADR-0012: the migrator is the separate step; the API never
    migrates.)* **Migrations run at start-up in Development only.** `Program.cs` said other

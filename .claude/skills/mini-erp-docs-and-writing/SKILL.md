@@ -238,7 +238,7 @@ The ten recorded at the end of phase 1 were resolved in one docs change on 2026-
 |---|---|
 | Specification §9: dependencies scanned in CI | the requirement was already met by NuGet Audit plus `TreatWarningsAsErrors` (checked 2026-11-15); §9 now says how |
 | Specification §7: `.http` files cover the main flows | §7 says they are planned |
-| Specification §9 and §10: unit tests on the domain, NSubstitute | §9 says business rules are proven by tests carrying the rule id and that unit tests are planned; §10 says NSubstitute is not a dependency yet; the phase 1 list says "architecture tests" instead of "unit tests" |
+| Specification §9 and §10: unit tests on the domain, NSubstitute | §9 says business rules are proven by tests carrying the rule id and called unit tests planned until phase 4; they are built since 2026-12-31; §10 says NSubstitute is not a dependency yet; the phase 1 list says "architecture tests" instead of "unit tests" |
 | Specification §9: logs carry tenant id and user id | §9 said until phase 4 that these were not added yet; they are built since 2026-12-30 |
 | Specification §8: `docker compose up` starts the API | §8 says the API runs on the host with `dotnet run` |
 | README: every endpoint has a 404 cross-tenant test | the README says "every item, customer and warehouse endpoint", and names the number series' own isolation test |

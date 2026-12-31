@@ -19,5 +19,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/MiniErp.ArchitectureTests/MiniErp.ArchitectureTests.csproj" />
     <Project Path="tests/MiniErp.IntegrationTests/MiniErp.IntegrationTests.csproj" />
+    <Project Path="tests/MiniErp.UnitTests/MiniErp.UnitTests.csproj" />
   </Folder>
 </Solution>

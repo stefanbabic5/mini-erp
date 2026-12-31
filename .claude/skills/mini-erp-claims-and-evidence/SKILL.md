@@ -143,7 +143,7 @@ are the goals in specification §1.
 | "Integrates with SEF", "SEF accepts the invoices" | the simulator checks only basic fields (ADR-0020) | an invoice accepted by the demo environment of SEF |
 | "Handles N requests per second" as a property of the system | the load test ran on one computer that also ran the database and the test itself | say the numbers of load/README.md together with that computer, or measure on a server |
 | "Every endpoint has a 404 cross-tenant test" (as an absolute) | number-series endpoints are keyed by code and are covered by a different test (`BR13_one_tenants_change_is_invisible_to_another_tenant`); `/api/platform/me` has no id | either say "every endpoint that takes an id", or word it per feature (the README does since 2026-11-15) |
-| "Unit and integration tests" | there is no unit test project (specification §9 marks it planned) | a unit test project |
+| "The domain is covered by unit tests" | they cover three rules: the status of a sales order, the rounding of VAT, the check of a PIB (`tests/MiniErp.UnitTests`) | name what they cover |
 | "Production-ready", "deployed", "used by" | it runs locally only; no hosting, no users | not a goal before phase 4, and then only what is true |
 | "Complete ERP", or "e-invoicing" without naming the simulator | there is no purchasing, accounting or payments, and e-invoices go only to the simulator | never for the first; for the second an invoice accepted by the demo environment of SEF |
 | The invoice PDF "meets the VAT law" or "has everything an invoice needs" | no test and no tax adviser has checked it against the whole law; say what it shows (specification §5) | a check of every item of article 42 by someone who may confirm it |

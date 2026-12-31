@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Shouldly;
 
 namespace MiniErp.ArchitectureTests;
@@ -81,6 +82,16 @@ public class ModuleBoundaryTests
         // What other modules may use lives in a separate MiniErp.<Name>.Contracts project (ADR-0011).
         unexpectedPublicTypes.ShouldBeEmpty(
             $"everything in the {moduleName} module except {registrationClass} and its migrations must be internal");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modules.Names), MemberType = typeof(Modules))]
+    public void Module_opens_its_internals_only_to_the_unit_tests(string moduleName)
+    {
+        Modules.All[moduleName].GetCustomAttributes<InternalsVisibleToAttribute>()
+            .Select(attribute => attribute.AssemblyName)
+            .Where(name => name != "MiniErp.UnitTests")
+            .ShouldBeEmpty($"the integration tests know the {moduleName} module only through the API, and other modules through its contracts");
     }
 
     [Theory]
