@@ -212,8 +212,8 @@ Phase N, step M: <one line>.
 request, also one stacked on another branch
 (its commands: mini-erp-build-and-run §5). Check it with `gh pr checks <number>` and read the
 result, `pass` or `fail`: piped into another command, its exit code is lost. A red
-run blocks the merge: reproduce it locally, fix it on the same branch, and tell the
-maintainer. On 2026-12-31 the ruleset required only `build-and-test`, so read the result of `whole-system` yourself. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
+`build-and-test` blocks the merge: reproduce it locally, fix it on the same branch, and tell the
+maintainer. `whole-system` is not required (decided on 2026-12-31): it downloads images, so it can fail for reasons outside the change. When it is red, read its log and tell the maintainer the cause: a fault of ours is fixed on the branch before the merge, a failure from outside is run again (`gh run rerun <id> --failed`) and does not hold the merge up. The ruleset names the job, so renaming `build-and-test` in `ci.yml` leaves every
 PR waiting for a check that never arrives: the maintainer changes the ruleset with it.
 
 ## 5. Adding a dependency: the licence check

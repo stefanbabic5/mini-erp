@@ -6,34 +6,22 @@
 # database of development is not touched. Both use the same ports: stop one before starting the other. For one machine
 # only and never for hosting: the passwords are in the repository, Keycloak runs in development mode, there is no HTTPS.
 #
-# Every port is open to this computer only, also those that compose.yaml opens to the network ("!override").
-#
 # The programs run as in production, so a setting that is missing here stops the program at its start.
 
 name: mini-erp-app
 
 services:
-  postgres:
-    ports: !override
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
-
   dashboard:
+    # Without the port for telemetry: the programs send it inside the network of the containers.
     ports: !override
       - "127.0.0.1:18888:18888"
+      - "[::1]:18888:18888"
 
   keycloak:
-    ports: !override
-      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
     environment:
       # The browser uses this address and the containers http://keycloak:8080. Tokens name this one either way.
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-    healthcheck:
-      # The image has no curl. Port 9000 is the one for checks (KC_HEALTH_ENABLED).
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && read -r answer <&3 && [[ $$answer == *' 200 '* ]]"]
-      interval: 5s
-      timeout: 3s
-      retries: 40
 
   migrator:
     build: { context: ., target: migrator }
@@ -54,7 +42,9 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
     ports:
       - "127.0.0.1:5100:5100"
+      - "[::1]:5100:5100"
       - "127.0.0.1:5200:5200" # the simulator
+      - "[::1]:5200:5200"
     volumes:
       # Encrypts the API keys of SEF in the database, so it lives and is deleted together with it (ADR-0021).
       - api-keys:/keys
@@ -88,6 +78,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
     ports:
       - "127.0.0.1:5300:5300"
+      - "[::1]:5300:5300"
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }

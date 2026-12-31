@@ -151,7 +151,7 @@ to it; `.env.example` lists them.
 `load/compose.yaml` adds the containers of the load test, with `HISTORY_ORDERS` (100000), `RATES` (5; orders per second,
 a list looks for the limit) and `STEP_SECONDS` (60).
 
-Not overridable (fixed in the files): in `compose.app.yaml` the ports `5100` (API), `5200` (simulator) and `5300` (`MiniErp.Web`), all of its ports open to this computer only; the dashboard ports `18888` (UI) and `4317` (OTLP),
+Not overridable (fixed in the files): in `compose.app.yaml` the ports `5100` (API), `5200` (simulator) and `5300` (`MiniErp.Web`); that every port of both files is open to this computer only (`127.0.0.1` and `[::1]`; a new port needs both, see the comment in `compose.yaml`); the dashboard ports `18888` (UI) and `4317` (OTLP),
 the image versions, the volume name `postgres-data`.
 
 | Image | Version (2026-11-15) | Licence (comment above it in the file) |

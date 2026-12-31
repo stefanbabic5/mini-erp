@@ -3,6 +3,8 @@
 # The API itself runs on the host with `dotnet run` (see README). Values below have
 # development defaults, so a fresh clone works without any setup; copy .env.example
 # to .env to override them. Never use these defaults outside a developer machine.
+# Because of them, every port is open to this computer only. "localhost" is 127.0.0.1 and ::1, and Windows tries ::1
+# first: with only the other one open, every new connection waits for two seconds.
 
 name: mini-erp
 
@@ -20,7 +22,8 @@ services:
       # Password of e_invoice_simulator, the role and database of the e-invoice simulator (ADR-0020).
       E_INVOICE_SIMULATOR_PASSWORD: ${E_INVOICE_SIMULATOR_PASSWORD:-e_invoice_simulator_dev}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "[::1]:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
       # Creates mini_erp_app and the database of the e-invoice simulator. Runs only when the volume is
@@ -46,9 +49,16 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HEALTH_ENABLED: "true"
     ports:
-      - "${KEYCLOAK_PORT:-8180}:8080"
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+      - "[::1]:${KEYCLOAK_PORT:-8180}:8080"
     volumes:
       - ./deploy/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl. Port 9000 is the one for checks (KC_HEALTH_ENABLED).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && read -r answer <&3 && [[ $$answer == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
 
   # Receives logs, traces and metrics over OTLP and shows them in a web UI.
   dashboard:
@@ -59,8 +69,10 @@ services:
       DASHBOARD__FRONTEND__AUTHMODE: Unsecured
       DASHBOARD__OTLP__AUTHMODE: Unsecured
     ports:
-      - "18888:18888" # web UI: http://localhost:18888
-      - "4317:18889"  # OTLP over gRPC, where the API, MiniErp.Web and the simulator send their telemetry
+      - "127.0.0.1:18888:18888" # web UI: http://localhost:18888
+      - "[::1]:18888:18888"
+      - "127.0.0.1:4317:18889"  # OTLP over gRPC, where the API, MiniErp.Web and the simulator send their telemetry
+      - "[::1]:4317:18889"
 
 volumes:
   postgres-data:
