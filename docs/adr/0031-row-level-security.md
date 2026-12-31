@@ -1,6 +1,6 @@
 # ADR-0031: The database shows a connection only the rows of its tenant
 
-**Status:** Proposed · **Date:** 2026-12-31
+**Status:** Accepted · **Date:** 2026-12-31
 
 ## Context
 The tenant filter of EF Core and the write guard ([ADR-0003](0003-multi-tenancy.md)) live in the application. A raw SQL statement goes past both, and one forgotten condition would show a tenant the rows of another, the worst bug this system can have (BR-13). ADR-0003 therefore planned PostgreSQL's row-level security as a second guard, with a setting per transaction.

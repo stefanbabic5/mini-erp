@@ -36,7 +36,7 @@ Each significant decision gets a short record: the context, the decision, the al
 | [0028](0028-traces-continue-through-the-outbox.md) | Traces continue through the outbox, and metrics carry no tenant | Accepted |
 | [0029](0029-rate-limit-per-user.md) | The number of requests is limited per user | Accepted |
 | [0030](0030-the-database-records-changes.md) | The database records who changed what | Accepted |
-| [0031](0031-row-level-security.md) | The database shows a connection only the rows of its tenant | Proposed |
+| [0031](0031-row-level-security.md) | The database shows a connection only the rows of its tenant | Accepted |
 
 ## Template
 
