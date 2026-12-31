@@ -4,7 +4,7 @@ A multi-tenant ERP backend on .NET 10: **catalog → inventory → sales orders 
 
 A personal project whose aim is to get the hard parts of backend development right: concurrency, transactional integrity, isolation between companies, and resilience to an unreliable external system.
 
-> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements and the hardening are done, a small UI remains ([roadmap](#roadmap)). This README only claims what the code and its tests show.
+> **Status:** phases 1 to 3 of 4 are complete: the foundation, authentication and tenant isolation, number series, items and customers; warehouses, stock receipts and adjustments on a database-enforced append-only ledger, and sales orders from draft through release with stock reservation to partial shipments and closing the remainder; then invoicing: invoices can be posted for what was shipped, with numbers without gaps, and downloaded as a PDF in Serbian or English with the company's logo and bank account; posted invoices are sent as e-invoices to a simulator of the Serbian e-invoice system, and what the buyer decided is read back; an invoice can be corrected with a credit memo, which cancels or corrects the e-invoice too; goods of a shipment can be taken back into the warehouse. Phase 4 is in progress: the measurements, the hardening and the demo data are done, unit tests of the domain and a small UI remain ([roadmap](#roadmap)). This README only claims what the code and its tests show.
 
 ## What is built in
 
@@ -114,7 +114,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details, w
 
 ```mermaid
 flowchart LR
-  client["Client<br/>(Scalar, curl, later a UI)"] -->|"Bearer JWT"| api
+  client["Client<br/>(Scalar, curl)"] -->|"Bearer JWT"| api
 
   subgraph host["MiniErp.Api (one deployable)"]
     api["API host<br/>auth · Problem Details · OpenAPI · telemetry"]
@@ -177,7 +177,7 @@ After both runs the data was checked: no negative stock, every balance equal to 
 | Document | Contents |
 |---|---|
 | [Specification](docs/specification.md) | scope, roles and permissions, domain model, business rules (BR-xx), order lifecycle, API conventions, phases |
-| [Architecture decisions](docs/adr/README.md) | thirty-one ADRs, each with the rejected alternatives |
+| [Architecture decisions](docs/adr/README.md) | thirty-two ADRs, each with the rejected alternatives |
 | [Load test](load/README.md) | the scenario, how to run it, the measured numbers and what they showed |
 | [CLAUDE.md](CLAUDE.md) | working agreements, repository layout, commands and endpoint conventions |
 
@@ -188,7 +188,7 @@ After both runs the data was checked: no negative stock, every balance equal to 
 | 1 | Foundation, auth, tenancy, number series, items, customers | done |
 | 2 | Warehouses with blocking, stock receipts and adjustments, an inventory ledger enforced as append-only by the database, sales orders (lines, release with stock reservation under concurrency, reopen, cancel), partial shipments with back order, closing the remainder, idempotency keys on every `POST` | done |
 | 3 | Invoices with gapless numbers and their PDF, with the company, payment terms, units of measure and VAT exemption reasons they need; a transactional outbox; a deliberately flaky e-invoice simulator, sending to it with a circuit breaker and reading what the buyer decided; credit memos and shipment reversals | done |
-| 4 | Traces and metrics, a load test with published numbers, rate limiting, an audit trail, row-level security, demo data, a small React UI | in progress |
+| 4 | Traces and metrics, a load test with published numbers, rate limiting, an audit trail, row-level security, demo data, unit tests of the domain, a small Angular UI | in progress |
 
 ## License
 

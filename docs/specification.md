@@ -305,7 +305,12 @@ Each phase ends with something that runs, is tested and can be shown. A phase is
    - Alfa gets an API key for e-invoicing (BR-27), units of measure, items, customers, a warehouse and stock to work with (§9), and an order in every state of the normal flow: draft, released, partially shipped, shipped, invoiced.
    - Beta gets the same kinds of records, only a few of each, and one draft.
    - The orders are written only for a company that has none, when nothing they need is blocked or incomplete and `MAIN` has enough stock; otherwise the program says why not and goes on. When a run is interrupted while it writes them, or the API refuses one for another reason, the next run does not add the rest.
-6. **A small React + TypeScript UI** with an API client generated from OpenAPI, under the prefix `/api/v1` (§7). It takes one order all the way: draft, release, shipment, invoice, status of the e-invoice. Orders, posted shipments and posted invoices have separate screens, and the posted ones are read-only; an invoice shows the status of its e-invoice and its PDF. Master data is chosen, not entered. Whether the UI is built in a container or needs Node on the machine is decided in this step, and the local start in §9 follows it.
+6. **Unit tests of the domain** (§9), before the UI: the transitions between the statuses of a sales order, the rounding of VAT (BR-10) and the check of a PIB (BR-15).
+7. **A small Angular + TypeScript UI** ([ADR-0032](adr/0032-angular-for-the-ui.md)) with an API client generated from OpenAPI, under the prefix `/api/v1` (§7). It takes one order all the way: draft, release, shipment, invoice, status of the e-invoice. Orders, posted shipments and posted invoices have separate screens, and the posted ones are read-only; an invoice shows the status of its e-invoice and its PDF. Master data is chosen, not entered.
+   - The login is on the server: the browser gets a cookie and never the token. It needs a protection against requests from other sites (CSRF). How it is built gets its own ADR in this step.
+   - The whole system starts with one command, in containers: PostgreSQL, Keycloak, the migrator, the API, the e-invoice simulator and the UI. The demo data can be written then too, without the .NET SDK. Development stays with `dotnet run`. How it is built gets its own ADR in this step, because [ADR-0020](adr/0020-e-invoice-simulator.md) keeps our own programs out of `compose.yaml`. The local start in §9 follows it.
+   - The texts are in Serbian and English, like the printed documents, and an error is translated by its `code`. Some errors have none today: the fields of a `400`, a `404`, and the `412` and `428` of the `ETag`. How the UI translates those, and whether the API gets codes for them, is decided in this step.
+   - Tests: most of them of functions (amounts and dates by language, errors, which actions a status allows, no missing translation), fewer of components, a few of the login and its cookie, a check in CI that the generated client fits the API, and one in a real browser that takes an order from its draft to the invoice at the simulator.
    - The reads its screens need and the API does not have yet, each added with the screen that uses it: lists of invoices and of shipments, the shipments of an order, and a filter on the order list (status, customer).
 
 A hosted demo on a free tier stays optional; whether it is made is decided at the end of the phase.
@@ -314,6 +319,11 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 - Load test, by hand, because the speed of shared CI machines varies from run to run; its command is published. No request ends with a 5xx or is refused by the rate limiting, stock and what is available are never negative, every balance equals the sum of its ledger entries, and invoice numbers have no gaps and no duplicates. The second run also stays within the speed limit: 95% of the requests within 100 ms at 40 orders a second.
 - One trace connects the request that posts an invoice, its database work, the outbox message and the request at the simulator. The logs of a request carry the tenant id and the user id. Releasing an order and submitting an invoice change their metrics.
 - A client over the rate limit gets 429.
+- The unit tests of step 6 pass.
+- The browser never gets a token, and a request from another site that would change something is refused.
+- Every text of the UI exists in Serbian and in English, and the generated client fits the API.
+- In a real browser, one order goes from its draft to an invoice that the simulator has.
+- The whole system starts in containers with one command.
 - The audit trail holds the user, the time, and the old and the new values of a change. Only an Admin can switch it, and a switch is recorded also while the trail is off.
 - As the application role, a raw SQL query without a tenant filter returns no row of another tenant. The outbox dispatcher, which serves every tenant ([ADR-0019](adr/0019-outbox-messages-are-leased.md)), is the exception: a function in the database gives it only the next message ([ADR-0031](adr/0031-row-level-security.md)).
 - Fresh clone, by hand: the demo data is usable within a minute of the start, and with the simulator running one order is taken in the UI from its draft to an invoice that the simulator has.
@@ -337,7 +347,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 
 | Area | Requirement |
 |---|---|
-| **Testing** | Business rules are covered by tests whose names carry the rule id. Every endpoint has integration tests against real PostgreSQL (Testcontainers). Concurrency rules (BR-02, BR-09) have parallel tests. No mocks of the database. Unit tests on the domain are planned for logic that grows beyond what an endpoint test covers well; phase 1 has none. |
+| **Testing** | Business rules are covered by tests whose names carry the rule id. Every endpoint has integration tests against real PostgreSQL (Testcontainers). Concurrency rules (BR-02, BR-09) have parallel tests. No mocks of the database. Unit tests on the domain are planned as step 6 of phase 4 (§8); there are none yet. |
 | **Isolation** | Every tenant-scoped endpoint has a cross-tenant test (BR-13). |
 | **Observability** | Structured logs carry the trace id, tenant id and user id; those of background work carry the tenant id and the id of the outbox message. OpenTelemetry traces and metrics. `/health/live` and `/health/ready`. |
 | **Security** | No secrets in the repo: local secrets come from `.env` (git-ignored) with a committed `.env.example`. Dependencies, including transitive ones, are checked for known vulnerabilities on every restore by NuGet Audit (the .NET 10 SDK default for `net10.0`: `NuGetAuditMode` `all`, `NuGetAuditLevel` `low`), and `TreatWarningsAsErrors` turns a finding (`NU1901`-`NU1904`) into an error, so `dotnet restore` and `dotnet build` fail, locally and in the CI restore step. Checked 2026-11-15 with throwaway projects using the repository's `global.json` and `Directory.Build.props`: a direct and a transitive vulnerable package each failed restore and `build --no-restore` with `error NU1903`. |
@@ -359,6 +369,7 @@ A hosted demo on a free tier stays optional; whether it is made is decided at th
 | Observability | OpenTelemetry → .NET Aspire dashboard (standalone container) | |
 | Tests | xUnit, Testcontainers, `WebApplicationFactory`, Shouldly; NSubstitute when a unit test first needs a fake (not a dependency yet) | No FluentAssertions v8+ (commercial) |
 | PDF | PeachPDF (HTML and CSS to PDF, in process), Fluid (Liquid templates), Noto Sans; tests read the PDF with PdfPig | [ADR-0017](adr/0017-invoice-pdf-from-an-html-layout.md) |
+| UI | Angular (MIT), TypeScript (Apache 2.0) | Decided, not built yet; [ADR-0032](adr/0032-angular-for-the-ui.md) |
 | Load test | Locust | MIT; runs as a container ([load/README.md](../load/README.md)) |
 | CI | GitHub Actions | |
 
